@@ -14,16 +14,20 @@
 //!
 //! 書き込みそのもの（ディスクに触ること）はしない。接続層が [`WriteJob`] を受け取って書き、
 //! 結果を [`AutoSave::finish_write`] で返す。
+//!
+//! 本文は `Arc<str>` で持ち、`pending`・`latest`・`writing` で同じ本文を共有する。
+//! 保存のたびに本文を複製しない（詳細設計 8.1）。
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// 書き込みの仕事。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteJob {
     /// 書き込みごとの番号（古い結果の取り違えを防ぐ）
     pub id: u64,
-    /// 書く中身
-    pub content: String,
+    /// 書く中身（`latest` と共有する）
+    pub content: Arc<str>,
     /// 書く先のフォルダ
     pub dir: PathBuf,
 }
@@ -54,9 +58,9 @@ pub enum FinishOutcome {
 /// 自動保存の状態。
 #[derive(Debug, Clone)]
 pub struct AutoSave {
-    pending: Option<String>,
+    pending: Option<Arc<str>>,
     writing: Option<WriteJob>,
-    latest: String,
+    latest: Arc<str>,
     target: PathBuf,
     phase: Phase,
     next_id: u64,
@@ -65,7 +69,7 @@ pub struct AutoSave {
 
 impl AutoSave {
     /// 起動時の状態。`initial` は読み込んだメモ（ディスクにある中身）。
-    pub fn new(target: impl Into<PathBuf>, initial: impl Into<String>) -> AutoSave {
+    pub fn new(target: impl Into<PathBuf>, initial: impl Into<Arc<str>>) -> AutoSave {
         AutoSave {
             pending: None,
             writing: None,
@@ -81,12 +85,12 @@ impl AutoSave {
     ///
     /// 仕様では `Flush` のあとに画面は送らない。実装では、接続層が待ちきれずに先へ進んだあと
     /// 遅れて届いた要求も、終わる前なら受け付ける（より新しい中身なので、受け付けて困ることはない）。
-    pub fn submit(&mut self, content: impl Into<String>) -> bool {
+    pub fn submit(&mut self, content: impl Into<Arc<str>>) -> bool {
         if self.phase == Phase::Done {
             return false;
         }
         let content = content.into();
-        self.latest.clone_from(&content);
+        self.latest = Arc::clone(&content);
         self.pending = Some(content);
         true
     }
@@ -139,7 +143,7 @@ impl AutoSave {
         }
         self.target = dir;
         if self.pending.is_none() {
-            self.pending = Some(self.latest.clone());
+            self.pending = Some(Arc::clone(&self.latest));
         }
         true
     }
@@ -193,6 +197,11 @@ impl AutoSave {
         &self.latest
     }
 
+    /// 受け取った最新の中身を、複製せずに共有して渡す。
+    pub fn latest_shared(&self) -> Arc<str> {
+        Arc::clone(&self.latest)
+    }
+
     pub fn target(&self) -> &Path {
         &self.target
     }
@@ -231,7 +240,7 @@ mod tests {
         s.submit("a");
         s.submit("ab");
         let job = s.start_write().unwrap();
-        assert_eq!(job.content, "ab");
+        assert_eq!(&*job.content, "ab");
         assert_eq!(job.dir, Path::new("/a"));
         assert!(s.pending().is_none());
     }
@@ -245,7 +254,7 @@ mod tests {
         assert!(s.start_write().is_none(), "書き込み中は 2 本目を始めない");
         assert_eq!(s.finish_write(first.id, Ok(())), FinishOutcome::Saved);
         let second = s.start_write().unwrap();
-        assert_eq!(second.content, "b");
+        assert_eq!(&*second.content, "b");
         assert_ne!(first.id, second.id);
     }
 
@@ -281,7 +290,7 @@ mod tests {
         assert_eq!(s.pending(), Some("a"));
         assert_eq!(s.last_error(), Some("読み取り専用"));
         let retry = s.start_write().unwrap();
-        assert_eq!(retry.content, "a");
+        assert_eq!(&*retry.content, "a");
         s.finish_write(retry.id, Ok(()));
         assert_eq!(s.last_error(), None);
     }
@@ -302,7 +311,7 @@ mod tests {
         assert!(s.change_dir("/b"));
         let job = s.start_write().unwrap();
         assert_eq!(job.dir, Path::new("/b"));
-        assert_eq!(job.content, "start");
+        assert_eq!(&*job.content, "start");
     }
 
     #[test]
@@ -320,10 +329,7 @@ mod tests {
         assert!(s.change_dir("/b"));
         assert_eq!(s.finish_write(old.id, Ok(())), FinishOutcome::Saved);
         let new = s.start_write().unwrap();
-        assert_eq!(
-            (new.dir.as_path(), new.content.as_str()),
-            (Path::new("/b"), "x")
-        );
+        assert_eq!((new.dir.as_path(), &*new.content), (Path::new("/b"), "x"));
     }
 
     #[test]
@@ -362,6 +368,19 @@ mod tests {
         assert_eq!(s.phase(), Phase::Done);
         assert!(!s.submit("late"), "終わったあとは受け付けない");
         assert_eq!(s.latest(), "final");
+    }
+
+    #[test]
+    fn content_is_shared_not_copied() {
+        let mut s = saver();
+        s.submit(String::from("本文"));
+        let job = s.start_write().unwrap();
+        // latest・writing・仕事の 3 つが同じ本文を指す（複製していない）
+        assert!(Arc::ptr_eq(&job.content, &s.latest_shared()));
+        assert!(Arc::ptr_eq(&job.content, &s.writing().unwrap().content));
+        s.finish_write(job.id, Err("x".into()));
+        // 失敗して要求に戻しても、同じ本文のまま
+        assert_eq!(s.pending().unwrap().as_ptr(), job.content.as_ptr());
     }
 
     #[test]
