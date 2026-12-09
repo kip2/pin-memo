@@ -18,3 +18,4 @@
   - サンドボックス（書き込みはプロジェクト内のみ、通信は許可したドメインのみ）
   - 権限ルール（パッケージ操作の禁止、通信・依存追加・commit の事前確認）
   - git のフック（main / develop への直接の push・commit を拒否）
+- 2026-12-09: サンドボックスの許可ドメインに crates.io・index.crates.io・static.crates.io を追加（Tauri の Rust ライブラリの取得用）。

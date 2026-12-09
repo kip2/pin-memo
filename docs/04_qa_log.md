@@ -22,6 +22,7 @@
 - **決定**:
   - プロジェクト名: pin-memo
   - 概要: Windows でも使える Tauri 製のメモツール。Notey のようなメモで、ウィンドウを最前面に固定したまま動かせる
-  - 追加で許可した通信先: （記入）
-  - GitHub: （記入。Public / Private / 上げない）
+  - 追加で許可した通信先: crates.io、index.crates.io、static.crates.io（Tauri の Rust ライブラリの取得用）
+  - GitHub: Public で上げる
+  - コミットのメールアドレス: このリポジトリだけ GitHub の noreply アドレスに設定した（Public で公開されるため）
 - **反映先**: [README.md](../README.md), [CLAUDE.md](../CLAUDE.md), [05_safety.md](05_safety.md)
