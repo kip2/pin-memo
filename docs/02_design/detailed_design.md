@@ -63,6 +63,7 @@ pin-memo/
 │       ├── tray.rs          # タスクトレイ
 │       ├── shortcut.rs      # グローバルホットキーの登録
 │       ├── browser_args.rs  # feature `e2e` のときだけ: WebDriver の引数を WebView2 に届ける
+│       ├── perf.rs          # 時間の記録（PIN_MEMO_PERF=1 のときだけ。8 章）
 │       └── e2e.rs           # feature `e2e` のときだけ入るテスト用のコマンド
 ├── spec/                    # TLA+（AutoSave.tla、AutoSave.cfg）
 ├── e2e/                     # WebdriverIO + tauri-driver の E2E
@@ -100,19 +101,20 @@ pin-memo/
 | `tray.rs` | トレイのアイコンとメニュー（表示／隠す、設定を開く、終了） |
 | `shortcut.rs` | core の `Hotkey` を Tauri の `Shortcut` に変えて登録。失敗したら知らせを出す |
 | `browser_args.rs` | feature `e2e` のときだけ。環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`（msedgedriver が渡す）を wry の既定の引数につなげて `additional_browser_args` に、`--user-data-dir` は `data_directory` に渡す。WebView2 はアプリが引数を明示すると環境変数を無視するため（Q&A Q-015） |
+| `perf.rs` | 環境変数 `PIN_MEMO_PERF=1` のときだけ、時間を設定のフォルダの `perf.log` に書く（8.2）。オフのときは何もしない。Tauri に依存しない |
 | `e2e.rs` | feature `e2e` のときだけ。`e2e_toggle_visibility`（ホットキー・トレイと同じ処理）、`e2e_window_state`（表示・最前面・枠・大きさ・中央からのずれ）、`e2e_disk_state`（ディスクのメモと設定）、`e2e_set_size`（端のドラッグの代わり）を提供する |
 
 ### 2.3 画面
 
 | モジュール | 責務 | 主な関数 |
 |---|---|---|
-| `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text)`、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
+| `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
 | `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
 | `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`themeVars(theme, scheme, opacity)`、`contrastRatio(a, b)` |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
 | `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま） |
-| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text)`、`.openSettings()`、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice`・`applyStyle`・`setReadOnly` |
+| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice`・`applyStyle`・`setReadOnly` |
 
 メモ画面の決めごと（`memo/controller.ts`）:
 
@@ -137,6 +139,7 @@ pin-memo/
 | `open_settings` | なし | `void` | 設定ウィンドウを開く（1 つだけ） |
 | `hotkey_status` | なし | `{ hotkey: string, registered: bool }` | バーの表示と知らせ |
 | `flush_done` | なし | `void` | 終了前の保存を送り終えた（core の `flush_received`） |
+| `perf_mark` | `{ name: "ready" \| "shown" }` | `bool`（計測が有効か） | 計測（8.2）。`ready` は起動して入力を受け付けたとき、`shown` は `perf-ping` のあと画面が描かれたとき。計測が無効なら何もせず `false` |
 
 知らせ（接続層 → 画面。`emit`）:
 
@@ -146,6 +149,7 @@ pin-memo/
 | `hotkey-status` | `{ hotkey, registered }` | バーの表示と、登録できなかったときの知らせ |
 | `flush-request` | `{ reason: "hide" \| "quit" }` | 隠す前・終了前に、待たずに保存してもらう |
 | `save-error` | `{ message: string \| null }` | 書き込みに失敗した（バーに知らせを出す）。失敗のあと書けたら `null` で知らせを消す |
+| `perf-ping` | なし | 計測が有効なときだけ、ホットキーで出したあとに送る。画面は次の描画で `perf_mark("shown")` を返す（8.2） |
 
 ### 3.2 自動保存（core の `AutoSave` と TLA+ の対応）
 
@@ -172,9 +176,9 @@ sequenceDiagram
 
 | 項目 | 意味 |
 |---|---|
-| `pending: Option<String>` | まだ書いていない最新の要求（新しい要求が来たら置き換える） |
-| `writing: Option<WriteJob>` | 書き込み中の仕事（1 つまで） |
-| `latest: Option<String>` | 受け取った最新の中身（保存先を変えたとき、新しい場所に書く） |
+| `pending: Option<Arc<str>>` | まだ書いていない最新の要求（新しい要求が来たら置き換える） |
+| `writing: Option<WriteJob>` | 書き込み中の仕事（1 つまで）。`WriteJob.content` も `Arc<str>` で、`pending`・`latest` と同じ本文を共有する（複製しない。8.1） |
+| `latest: Arc<str>` | 受け取った最新の中身（保存先を変えたとき、新しい場所に書く） |
 | `target: PathBuf` | 今の保存先のフォルダ |
 | `phase: Running \| Quitting { flushed } \| Done` | 終了の進み具合 |
 
@@ -183,8 +187,9 @@ sequenceDiagram
 | TLA+ の動作 | core（`autosave.rs`） | 画面 | モデルベーステストの操作 |
 |---|---|---|---|
 | `Type(v)` | —（画面の中だけ） | `autosaver.input` | `Type` |
-| `TimerFire` | `submit` | デバウンスの時間切れ → `save_memo` | `Tick` |
-| `Hide` | `submit`（`flush-request` hide のあと） | `autosaver.flush` | `Hide` |
+| `Revert` | —（画面の中だけ） | `autosaver.input`（前に送った中身に戻す入力。例: 打って消す） | `Type`（同じ文字列を打つ） |
+| `TimerFire` | `submit`（前に送った中身と同じなら送らない） | デバウンスの時間切れ → `save_memo` | `Tick` |
+| `Hide` | `submit`（`flush-request` hide のあと。同じなら送らない） | `autosaver.flush` | `Hide` |
 | `StartWrite` | `start_write` | — | `StartWrite` |
 | `FinishWrite` | `finish_write(Ok)` | — | `FinishWrite` |
 | `ChangeDir(p)` | `change_dir` | `choose_save_dir` | `ChangeDir` |
@@ -198,6 +203,7 @@ sequenceDiagram
 - `DiskHoldsTypedContent`: どの保存先のディスクの中身も、いつか入力された中身（または空）
 - `QuitSavesLatest`: 終了が終わったら、今の保存先のディスクの中身は最後に入力した中身
 - `IdleMeansSaved`: 要求も書き込み中もないとき、今の保存先には受け取った最新の中身がある（保存先を変えた直後も含む）
+- `SentIsLatest`: 画面が前に送った中身は、core が受け取った最新の中身と同じ（同じ中身を送らなくてよい根拠）
 - `QuitEventuallyDone`（活性）: 終了を求めたら、いつか終わる（公平性の下で）
 
 仕様の変数と実装の項目の対応:
@@ -207,6 +213,7 @@ sequenceDiagram
 | `editor` | 画面の本文（`autosaver` が持つ今の中身） | 中身は版番号で表す。0 は起動時の中身、入力のたびに 1 増える |
 | `typed` | —（仕様だけの記録） | これまでに画面にあった中身の集合。`DiskHoldsTypedContent` に使う |
 | `timerArmed` | 画面のデバウンスのタイマー | 真なら、まだ送っていない入力がある |
+| `sent` | `autosaver` の前に送った中身 | 同じ中身なら送らない判定に使う。`SentIsLatest`（`sent = latest`）が成り立つので、送らなくても core はその中身を持っている。IPC の失敗は仕様で扱わず、画面は失敗したら `sent` を忘れる（次は送る） |
 | `pending` | `AutoSave.pending` | `None` は `Option::None` |
 | `writing` | `AutoSave.writing`（`WriteJob` の中身・保存先） | |
 | `disk` | 保存先ごとのファイルの中身 | 書き込みはアトミック（`FinishWrite` で一度に置き換わる） |
@@ -219,7 +226,8 @@ sequenceDiagram
 
 - 画面が固まっている場合は、`RequestQuit` で `frontendFrozen` が真になる並びとして扱う。そのときの `Flush` は「接続層が 2 秒待って先へ進む」を表し、新しい中身は届かない。このため `QuitSavesLatest` は「ディスク = `latest`」を常に、「ディスク = `editor`」は画面が応答していたときだけ求める。
 - `Flush` のあと、画面は入力を受け付けない（`Type`・`TimerFire` は `running` と `flushing` の間だけ）。
-- `Hide` は、まだ送っていない入力があるときだけ送る。
+- `Hide` は、まだ送っていない入力があるときだけ送る。`TimerFire` と `Hide` は、本文が前に送った中身（`sent`）と同じなら送らない（タイマーだけ止める）。終了の `Flush` は同じでも送る。
+- `Revert` は、本文を前に送った中身に戻す入力（打って消すなど）。同じ中身を送らない判定が働く並びを作るために置く。
 - `ChangeDir` は `running` の間だけ。書き込み中の仕事は古い保存先に書き終え、新しい保存先へは `pending`（なければ `latest`）を書く。
 - 終了したあとは `Terminated`（足踏み）だけが起きる。これで TLC のデッドロックの検査を有効のまま使える（`-deadlock` は付けない。本当に動けなくなる状態は見つけられる）。
 - `AtMostOneWrite` は、`writing` が 1 つの値なので今の形では必ず成り立つ。書き込みを複数持つ形に変えたときの見張りとして残す。
@@ -244,6 +252,7 @@ sequenceDiagram
 ### 3.3 表示・非表示
 
 - ホットキー・トレイの左クリック・トレイのメニュー「表示／隠す」は、同じ `toggle_visibility` を呼ぶ。
+- メモウィンドウは起動時に 1 度だけ作り、隠す・出すで作り直さない。ホットキーの処理の中ではファイルや設定を読まない（8.1）。
 - 隠すとき: `flush-request(hide)` を出し、ウィンドウを隠す（保存は裏で続く）。
 - 表示するとき: ウィンドウを出し、最前面を付け直し、本文にフォーカスを当てる。
 
@@ -253,7 +262,10 @@ sequenceDiagram
 2. 保存先の残りかすの一時ファイル（`.memo.txt.tmp-*`）を消す。
 3. メモウィンドウを `tauri.conf.json` の設定から作り、大きさを設定から決め、マウスのある画面の作業領域の中央に置く（`place_window`。外枠と見える部分の差を引いて置き直す）。
 4. ホットキーを登録する。失敗したら `hotkey-status` で知らせる。
-5. トレイを出す。自動起動の設定を OS に合わせる。
+5. トレイを出す。自動起動の設定を OS に合わせる（Windows ではレジストリを読み書きするので、別スレッドで行い、起動の流れを待たせない）。
+6. 画面は、知らせの待ち受け（`listen` 4 つ）をまとめて待ち、そのあと `load_memo`・`get_settings`・`hotkey_status` をまとめて待つ。本文を出して入力を受け付けたら `perf_mark("ready")` を送る。
+
+設定ウィンドウは起動時には作らない。`open_settings` で初めて作り、閉じたら破棄する（8.1）。
 
 ## 4. データ設計
 
@@ -320,11 +332,12 @@ sequenceDiagram
 
 ## 5. 設定値・環境変数
 
-アプリは環境変数を使わない。開発用の環境変数だけがある。
+アプリがふだん使う環境変数はない。計測用（`PIN_MEMO_PERF`）と開発用の環境変数だけがある。
 
 | 変数名 | 説明 | 必須 | 例 |
 |---|---|---|---|
 | `CARGO_HOME` | サンドボックスで `~/.cargo` に書けないとき、プロジェクトの中に向ける | 任意 | `$PWD/.cargo-home` |
+| `PIN_MEMO_PERF` | `1` のとき、時間を設定のフォルダの `perf.log` に書く（8.2）。リリース版でも使える。ふだんは付けない | 任意 | `1` |
 | `PIN_MEMO_CONFIG_DIR` | E2E の組み立て（feature `e2e`）だけが読む。設定・メモの置き場所を一時フォルダに向ける | E2E のみ | `/tmp/pin-memo-e2e` |
 | `TLA2TOOLS_VERSION` | `scripts/tlc.sh` が取得する tla2tools.jar の版（既定はスクリプトに固定） | 任意 | `1.8.0` |
 
