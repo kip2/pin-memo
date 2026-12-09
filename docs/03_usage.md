@@ -60,3 +60,15 @@ gh pr create --base develop --fill
 | 起動時にサンドボックスのエラーで終了する | `bwrap` / `socat` がない | `sudo pacman -S bubblewrap socat`（自分で実行） |
 | 新しいドメインへの通信で確認が出る（安全モードでは失敗する） | 許可リストにないドメイン | 必要なら safety-rules スキルで許可ドメインに追加する |
 | `pre-push: develop への直接の push は禁止です` | ブランチ運用の保護 | 作業ブランチから PR を出す |
+
+## 7. TLA+ の検査の流し方
+
+自動保存の仕様（`spec/AutoSave.tla`）を TLC で調べる。Java 11 以上と curl が要る。
+
+```bash
+scripts/tlc.sh            # spec/AutoSave.tla を spec/AutoSave.cfg で調べる
+```
+
+- 初回は tla2tools.jar（v1.7.4、版は固定）を GitHub Releases から `.tools/` に取得し、SHA-256 を確かめる。合わなければ止まる。`.tools/` は git に入れない。
+- 不変条件・性質の違反やデッドロックがあれば、反例の並びを表示して 0 以外で終わる。CI の `tla` の仕事も同じスクリプトを使う。
+- jar の版を上げるときは、`scripts/tlc.sh` の `TLA_VERSION` と `TLA_SHA256` を一緒に直す。
