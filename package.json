@@ -17,8 +17,7 @@
     "mutation": "stryker run"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-dialog": "^2.9.0"
+    "@tauri-apps/api": "^2.13.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

@@ -1,7 +1,7 @@
 // メモ画面の動き（詳細設計 2.3）。DOM には触らず、MemoView と Backend を通して動く。
 // モデルベーステスト（tests/memoController.test.ts）の対象。
 import { resolveScheme } from '../lib/appearance';
-import { type Autosaver, createAutosaver, type Timers } from '../lib/autosave';
+import { type Autosaver, createAutosaver, type TextSource, type Timers } from '../lib/autosave';
 import { hotkeyLabel, type Platform } from '../lib/hotkeyLabel';
 import type { Backend, HotkeyStatus, Unlisten } from '../lib/ipc';
 import { DEFAULT_SETTINGS, fontStack, type Settings } from '../lib/settings';
@@ -26,6 +26,8 @@ export interface MemoControllerDeps {
   osDark: boolean;
   timers?: Timers;
   delayMs?: number;
+  /** 次の描画で呼ぶ（計測用。既定は requestAnimationFrame） */
+  requestFrame?: (fn: () => void) => void;
 }
 
 export const HOTKEY_FAILED_NOTICE = 'キーを登録できませんでした。設定で別のキーを選んでください';
@@ -35,8 +37,8 @@ export const SAVE_FAILED_PREFIX = '保存できませんでした';
 export interface MemoController {
   /** 起動: メモ・設定・キーの状態を読み、知らせを待ち受ける */
   start(): Promise<void>;
-  /** 本文が入力された */
-  input(text: string): void;
+  /** 本文が入力された（関数を渡すと、本文は保存するときに読む） */
+  input(text: TextSource): void;
   /** 歯車が押された */
   openSettings(): Promise<void>;
   /** OS のライト・ダークが変わった（F-014） */
@@ -56,7 +58,14 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
   let loadNotice: string | null = null;
   let frozen = false;
   let autosaver: Autosaver | null = null;
+  let disposed = false;
   const unlistens: Unlisten[] = [];
+  const requestFrame =
+    deps.requestFrame ??
+    ((fn: () => void) => {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => fn());
+      else setTimeout(fn, 0);
+    });
 
   const timerOpts = {
     ...(deps.timers ? { timers: deps.timers } : {}),
@@ -89,11 +98,27 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     showNotice();
   };
 
+  // 届かなかったら false を返す（autosaver は次に同じ中身でも送る）
   const save = (text: string) =>
-    backend.saveMemo(text).catch((e: unknown) => {
-      saveError = String(e);
-      showNotice();
+    backend.saveMemo(text).then(
+      () => true,
+      (e: unknown) => {
+        saveError = String(e);
+        showNotice();
+        return false;
+      },
+    );
+
+  // 計測（詳細設計 8.2）。無効なら perf_mark が false を返し、何も待ち受けない
+  const startPerf = async () => {
+    const on = await backend.perfMark('ready').catch(() => false);
+    if (!on || disposed) return;
+    const stop = await backend.on('perf-ping', () => {
+      requestFrame(() => void backend.perfMark('shown').catch(() => false));
     });
+    if (disposed) stop();
+    else unlistens.push(stop);
+  };
 
   const onFlushRequest = async (reason: 'hide' | 'quit') => {
     if (!autosaver) {
@@ -116,14 +141,17 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
   return {
     async start() {
       view.setReadOnly(true);
+      // 待ち受けは順に待たず、まとめて待つ（IPC の往復を 1 回分にする。詳細設計 3.4）
       unlistens.push(
-        await backend.on('settings-changed', applySettings),
-        await backend.on('hotkey-status', applyHotkey),
-        await backend.on('flush-request', (p) => onFlushRequest(p.reason)),
-        await backend.on('save-error', (p) => {
-          saveError = p.message;
-          showNotice();
-        }),
+        ...(await Promise.all([
+          backend.on('settings-changed', applySettings),
+          backend.on('hotkey-status', applyHotkey),
+          backend.on('flush-request', (p) => onFlushRequest(p.reason)),
+          backend.on('save-error', (p) => {
+            saveError = p.message;
+            showNotice();
+          }),
+        ])),
       );
       const [memo, current, hk] = await Promise.all([
         backend.loadMemo().catch(() => null),
@@ -142,6 +170,7 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
       view.setText(text);
       autosaver = createAutosaver({ save, initial: text, ...timerOpts });
       view.setReadOnly(false);
+      void startPerf();
     },
     input(text) {
       if (frozen) return;
@@ -154,6 +183,7 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     },
     isFrozen: () => frozen,
     dispose() {
+      disposed = true;
       autosaver?.dispose();
       for (const u of unlistens.splice(0)) u();
     },

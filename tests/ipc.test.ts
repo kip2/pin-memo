@@ -22,6 +22,8 @@ describe('ipc（詳細設計 3.1）', () => {
           return '/x';
         case COMMANDS.hotkeyStatus:
           return { hotkey: 'Super+Shift+E', registered: true };
+        case COMMANDS.perfMark:
+          return false;
         default:
           return null;
       }
@@ -38,6 +40,7 @@ describe('ipc（詳細設計 3.1）', () => {
     await b.openSettings();
     expect(await b.hotkeyStatus()).toEqual({ hotkey: 'Super+Shift+E', registered: true });
     await b.flushDone();
+    expect(await b.perfMark('ready')).toBe(false);
     expect(calls.map((c) => c[0])).toEqual([
       'load_memo',
       'save_memo',
@@ -47,7 +50,9 @@ describe('ipc（詳細設計 3.1）', () => {
       'open_settings',
       'hotkey_status',
       'flush_done',
+      'perf_mark',
     ]);
+    expect(calls[8]?.[1]).toEqual({ name: 'ready' });
     expect(calls[1]?.[1]).toEqual({ text: 'あ' });
     expect(calls[3]?.[1]).toEqual({ settings: DEFAULT_SETTINGS });
   });

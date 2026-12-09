@@ -52,6 +52,68 @@ describe('autosave（F-005）', () => {
     expect(saved).toEqual([]);
   });
 
+  it('前に送った中身と同じなら送らない（打って消したときなど）。always なら送る', async () => {
+    const { a, timers, saved } = setup('起動時');
+    a.input('起動時x');
+    a.input('起動時');
+    timers.advance(AUTOSAVE_DELAY_MS);
+    expect(saved).toEqual([]);
+    expect(a.hasPending()).toBe(false);
+    a.input('x');
+    timers.advance(AUTOSAVE_DELAY_MS);
+    a.input('x');
+    await a.flush();
+    expect(saved).toEqual(['x']);
+    await a.flush(true);
+    expect(saved).toEqual(['x', 'x']);
+  });
+
+  it('届かなかったら（save が false か失敗）、次は同じ中身でも送る', async () => {
+    const timers = fakeTimers();
+    const saved: string[] = [];
+    let result: 'ok' | 'false' | 'throw' = 'false';
+    const a = createAutosaver({
+      timers,
+      save: (t) => {
+        saved.push(t);
+        if (result === 'throw') return Promise.reject(new Error('x'));
+        return result === 'ok';
+      },
+    });
+    a.input('a');
+    await a.flush();
+    a.input('a');
+    result = 'throw';
+    await expect(a.flush()).rejects.toThrow('x');
+    a.input('a');
+    result = 'ok';
+    await a.flush();
+    a.input('a');
+    await a.flush();
+    expect(saved).toEqual(['a', 'a', 'a']);
+  });
+
+  it('本文を関数で渡すと、読むのは送るときだけ', async () => {
+    const { a, timers, saved } = setup();
+    let body = '';
+    let reads = 0;
+    const reader = () => {
+      reads++;
+      return body;
+    };
+    for (const ch of 'abcde') {
+      body += ch;
+      a.input(reader);
+    }
+    expect(reads).toBe(0);
+    timers.advance(AUTOSAVE_DELAY_MS);
+    expect(reads).toBe(1);
+    expect(saved).toEqual(['abcde']);
+    // 送ったあとは読んだ本文を持つ（凍結のあとに本文が変わっても、current は送った中身）
+    body = 'zzz';
+    expect(a.current()).toBe('abcde');
+  });
+
   it('既定のタイマーでも保存される', async () => {
     const saved: string[] = [];
     const a = createAutosaver({ save: (t) => void saved.push(t), delayMs: 1 });
@@ -66,7 +128,7 @@ describe('autosave（F-005）', () => {
     fc.record({ kind: fc.constant('wait' as const), ms: fc.integer({ min: 0, max: 1200 }) }),
   );
 
-  it('性質: 保存の回数は入力の回数以下。flush のあと最後の保存は最後の入力', async () => {
+  it('性質: 保存の回数は入力の回数以下。flush のあと core が持つ中身は最後の入力', async () => {
     await fc.assert(
       fc.asyncProperty(fc.array(op, { maxLength: 40 }), async (ops) => {
         const { a, timers, saved } = setup();
@@ -81,8 +143,10 @@ describe('autosave（F-005）', () => {
         }
         expect(saved.length).toBeLessThanOrEqual(typed);
         await a.flush();
-        if (last !== null) expect(saved.at(-1)).toBe(last);
-        else expect(saved).toEqual([]);
+        // 同じ中身は送らないので、最後に送った中身（なければ起動時の中身）が最後の入力（SentIsLatest）
+        expect(saved.at(-1) ?? '').toBe(last ?? '');
+        // 続けて同じ中身を 2 回送らない
+        for (let i = 1; i < saved.length; i++) expect(saved[i]).not.toBe(saved[i - 1]);
         expect(a.hasPending()).toBe(false);
       }),
     );

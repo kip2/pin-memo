@@ -179,6 +179,48 @@ describe('メモ画面の動き（例）', () => {
     expect(view.notice).toBeNull();
   });
 
+  it('本文を関数で渡しても保存される', async () => {
+    const { c, backend, timers } = await started('');
+    let body = 'a';
+    c.input(() => body);
+    body = 'ab';
+    c.input(() => body);
+    timers.advance(AUTOSAVE_DELAY_MS);
+    await flushMicrotasks();
+    expect(backend.saved).toEqual(['ab']);
+  });
+
+  it('計測が無効なら、ready を送るだけで何も待ち受けない', async () => {
+    const { backend } = await started();
+    await flushMicrotasks();
+    expect(backend.perfMarks).toEqual(['ready']);
+    expect(backend.listenerCount()).toBe(4);
+  });
+
+  it('計測が有効なら、perf-ping の次の描画で shown を返す', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    backend.perfEnabled = true;
+    const frames: (() => void)[] = [];
+    const c = createMemoController({
+      view,
+      backend,
+      platform: 'windows',
+      osDark: false,
+      timers: fakeTimers(),
+      requestFrame: (fn) => void frames.push(fn),
+    });
+    await c.start();
+    await flushMicrotasks();
+    expect(backend.listenerCount()).toBe(5);
+    await backend.emit('perf-ping', null);
+    expect(backend.perfMarks).toEqual(['ready']);
+    frames.shift()?.();
+    expect(backend.perfMarks).toEqual(['ready', 'shown']);
+    c.dispose();
+    expect(backend.listenerCount()).toBe(0);
+  });
+
   it('dispose で知らせの待ち受けをやめる', async () => {
     const { c, backend } = await started();
     expect(backend.listenerCount()).toBe(4);
@@ -191,6 +233,8 @@ describe('メモ画面の動き（例）', () => {
 
 interface Model {
   lastTyped: string;
+  /** 前に送った中身（同じなら送らない。TLA+ の sent） */
+  lastSent: string;
   dirty: boolean;
   savedCount: number;
   hotkey: string;
@@ -246,7 +290,10 @@ class TickCmd implements Cmd {
     await flushMicrotasks();
     if (m.dirty && this.ms >= AUTOSAVE_DELAY_MS) {
       m.dirty = false;
-      m.savedCount++;
+      if (m.lastTyped !== m.lastSent) {
+        m.savedCount++;
+        m.lastSent = m.lastTyped;
+      }
     }
     checkCommon(m, r);
   }
@@ -259,7 +306,10 @@ class HideCmd implements Cmd {
     await r.backend.emit('flush-request', { reason: 'hide' });
     if (m.dirty) {
       m.dirty = false;
-      m.savedCount++;
+      if (m.lastTyped !== m.lastSent) {
+        m.savedCount++;
+        m.lastSent = m.lastTyped;
+      }
     }
     checkCommon(m, r);
   }
@@ -272,6 +322,7 @@ class QuitCmd implements Cmd {
     await r.backend.emit('flush-request', { reason: 'quit' });
     if (!m.frozen) {
       m.savedCount++;
+      m.lastSent = m.lastTyped;
       m.dirty = false;
       m.frozen = true;
       m.flushDone++;
@@ -342,6 +393,8 @@ const settingsArb = fc
   .map((p) => ({ ...DEFAULT_SETTINGS, ...p }));
 
 const commands = [
+  // 短い文字列から選ぶので、前に送った中身に戻す入力（TLA+ の Revert）もよく起きる
+  fc.constantFrom('', 'a', 'ab', '起動時').map((t) => new TypeCmd(t)),
   fc.string({ maxLength: 4 }).map((t) => new TypeCmd(t)),
   fc.constantFrom(100, AUTOSAVE_DELAY_MS, 2000).map((ms) => new TickCmd(ms)),
   fc.constant(new HideCmd()),
@@ -361,6 +414,7 @@ describe('メモ画面の動き（モデルベース）', () => {
         const real = await started('起動時');
         const model: Model = {
           lastTyped: '起動時',
+          lastSent: '起動時',
           dirty: false,
           savedCount: 0,
           hotkey: DEFAULT_SETTINGS.hotkey,

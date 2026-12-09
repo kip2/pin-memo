@@ -45,7 +45,9 @@ const controller = createMemoController({
   osDark: dark.matches,
 });
 
-text.addEventListener('input', () => controller.input(text.value));
+// 本文全体（text.value）はキーごとに読まず、保存するときだけ読む（詳細設計 8.1）
+const readText = () => text.value;
+text.addEventListener('input', () => controller.input(readText));
 gear.addEventListener('click', () => void controller.openSettings());
 dark.addEventListener('change', (e) => controller.setOsDark(e.matches));
 
