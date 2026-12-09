@@ -151,3 +151,17 @@
   - accent は本文のカーソルとフォーカスの枠に使うので、本文の背景との比を 3:1 以上（WCAG 1.4.11）とし、テストを足した。Everforest Light の accent は green（2.69）から上流の blue（`#3a94c5`、3.13）にした。
   - 配色の数は 37 から 36 になった。
 - **反映先**: `themes.json`、[06_themes.md](06_themes.md)、[detailed_design.md](02_design/detailed_design.md) 4.4、`tests/themes.test.ts`
+
+## Q-012: E2E とミューテーションの道具を入れるときに決めたこと（2026-12-10）
+
+- **相談**: 段階 7（E2E）で WebdriverIO、段階 8（CI）が呼ぶミューテーションで StrykerJS を入れた。入れるときにいくつか決めることがあった。
+- **決定**:
+  - WebdriverIO 10.2.0（`@wdio/cli`・`local-runner`・`mocha-framework`・`spec-reporter`・`globals`）と StrykerJS 10.1.1（`core`・`vitest-runner`）を devDependencies に入れた（基本設計にあるもの）。どれも公開から 2 週間以上たった版。
+  - `@types/node`（24 系。CI の Node 24 に合わせた）を devDependencies に足した。基本設計の一覧にはないが、`e2e/wdio.conf.ts` が Node の API（子プロセス・一時フォルダ）を使い、型検査（`pnpm typecheck` が `e2e/` も調べる）に要るため。型定義だけで、アプリには入らない。
+  - pnpm 12 は依存のインストール時スクリプトを既定で止める。`edgedriver`・`geckodriver`（取得したドライバーを置くスクリプト）と `esbuild`（中身の確かめだけ）は、`pnpm-workspace.yaml` の `allowBuilds` で「走らせない」と明示した。E2E は tauri-driver を使い、Windows の msedgedriver はランナーにあるものを使うので要らない。明示しないと CI の `pnpm install --frozen-lockfile` が失敗する。
+  - `stryker.config.json` は親（このブランチ）が作る（CI のワーカーは作らなかった）。mutate は `src/lib/**/*.ts` と `src/memo/controller.ts`（テストは入れない）、レポートは `reports/mutation/`、`thresholds.break` は設けない。
+  - TypeScript 7（ネイティブ版）は JavaScript の API を持たず、StrykerJS の tsconfig の書き換えが動かない。このリポジトリの tsconfig はプロジェクトの外を参照しないので書き換えは要らず、`"tsconfigFile": ""` で飛ばした。
+  - StrykerJS のサンドボックスへのコピーは、テストに要るものだけにした（`ignorePatterns` の許可リスト）。Claude Code のサンドボックスの目印（`.bash_profile` などの読めない置き物）を写そうとして失敗するのを避けるためと、コピーを小さくするため。
+  - E2E の場面のうち「起動し直す」は `browser.reloadSession()`（tauri-driver がアプリを起動し直す）で、設定とメモは `PIN_MEMO_CONFIG_DIR` の一時フォルダに置く。大きさの変更は端のドラッグの代わりに `e2e_set_size` を使う。
+  - この PC には WebKitWebDriver・tauri-driver がなく、サンドボックスから画面（GTK）も使えないので、E2E はローカルでは流していない（CI で流す）。
+- **反映先**: `package.json`、`pnpm-workspace.yaml`、`stryker.config.json`、`e2e/`、[detailed_design.md](02_design/detailed_design.md) 7 章

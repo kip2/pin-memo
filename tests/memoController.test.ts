@@ -136,6 +136,49 @@ describe('メモ画面の動き（例）', () => {
     expect(view.notice).toBe(`${SAVE_FAILED_PREFIX}: Error: busy`);
   });
 
+  it('読み込みの前に隠す・終了を求められても落ちない', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    let release: () => void = () => {};
+    backend.loadMemo = () =>
+      new Promise((r) => {
+        release = () => r({ text: 'あと', notice: null });
+      });
+    const c = createMemoController({
+      view,
+      backend,
+      platform: 'windows',
+      osDark: false,
+      timers: fakeTimers(),
+    });
+    const starting = c.start();
+    await flushMicrotasks();
+    await backend.emit('flush-request', { reason: 'hide' });
+    expect(backend.saved).toEqual([]);
+    expect(backend.flushDoneCount).toBe(0);
+    await backend.emit('flush-request', { reason: 'quit' });
+    expect(backend.flushDoneCount).toBe(1);
+    release();
+    await starting;
+  });
+
+  it('起動直後は知らせがなく、キーの状態が取れなければ設定のキーを出す', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    backend.hotkeyStatus = () => Promise.reject(new Error('x'));
+    backend.settings = { ...DEFAULT_SETTINGS, hotkey: 'Ctrl+Alt+M' };
+    const c = createMemoController({
+      view,
+      backend,
+      platform: 'windows',
+      osDark: false,
+      timers: fakeTimers(),
+    });
+    await c.start();
+    expect(view.label).toBe('Ctrl+Alt+M');
+    expect(view.notice).toBeNull();
+  });
+
   it('dispose で知らせの待ち受けをやめる', async () => {
     const { c, backend } = await started();
     expect(backend.listenerCount()).toBe(4);

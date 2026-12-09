@@ -11,6 +11,8 @@ describe('hotkeyLabel（F-010）', () => {
     expect(hotkeyLabel('Super+Shift+E', 'linux')).toBe('Super+Shift+E');
     expect(hotkeyLabel('Super+Shift+E', 'mac')).toBe('⌘⇧E');
     expect(hotkeyLabel('ctrl+alt+f5', 'windows')).toBe('Ctrl+Alt+F5');
+    expect(hotkeyLabel('Super+Ctrl+Alt+Shift+A', 'mac')).toBe('⌘⌃⌥⇧A');
+    expect(hotkeyLabel('Super+Ctrl+Alt+Shift+A', 'linux')).toBe('Super+Ctrl+Alt+Shift+A');
   });
 
   it('空のキーは「未設定」と出す', () => {
@@ -48,6 +50,12 @@ describe('hotkeyCapture（設定画面のキー入力）', () => {
     expect(mainKeyFromCode('Space')).toBe('Space');
     expect(mainKeyFromCode('ShiftLeft')).toBeNull();
     expect(mainKeyFromCode('Enter')).toBeNull();
+    // 前後に余計な文字があるものは主キーではない
+    for (const bad of ['XKeyA', 'KeyAB', 'NumpadDigit1', 'Digit10', 'XF1', 'F1X', 'F1x']) {
+      expect(mainKeyFromCode(bad)).toBeNull();
+    }
+    expect(mainKeyFromCode('F10')).toBe('F10');
+    expect(mainKeyFromCode('F19')).toBe('F19');
   });
 
   it('修飾キーは Super・Ctrl・Alt・Shift の順', () => {

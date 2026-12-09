@@ -349,6 +349,6 @@ sequenceDiagram
 | モデルベース（Rust） | 自動保存・表示・設定・保存先・再起動 | `crates/core/tests/model.rs`（`proptest-state-machine`）。操作の名前は 3.2 の対応表 |
 | ユニット・プロパティ・モデル（画面） | `src/lib/`、`src/memo/controller.ts` | `tests/*.test.ts`（Vitest + jsdom + fast-check） |
 | コントラスト | すべてのテーマ × 配色 | `tests/themes.test.ts` と core の `theme` のテスト |
-| E2E | 組み立てたアプリ | `e2e/`（WebdriverIO + tauri-driver、feature `e2e`） |
+| E2E | 組み立てたアプリ | `e2e/`（WebdriverIO + tauri-driver、feature `e2e`）。設定は `e2e/wdio.conf.ts`、場面は `e2e/specs/memo.e2e.ts`。失敗したときの画面は `e2e/.artifacts/` |
 | 形式検証 | 自動保存 | `spec/AutoSave.tla`、`scripts/tlc.sh` |
-| ミューテーション | core と `src/lib/` | cargo-mutants、StrykerJS（`mutation.yml`） |
+| ミューテーション | core と `src/lib/`・`src/memo/controller.ts` | cargo-mutants、StrykerJS（`stryker.config.json`、`mutation.yml`）。スコアでは落とさない |

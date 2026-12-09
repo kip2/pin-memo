@@ -51,6 +51,33 @@ describe('settingsForm（F-013）', () => {
     }
   });
 
+  it('フォント名とキーの前後の空白は取り除く', () => {
+    expect(parseForm({ ...ok, fontFamily: ' Meiryo ', hotkey: ' Ctrl+Alt+M ' }, base)).toEqual({
+      ok: { ...base, fontFamily: 'Meiryo', hotkey: 'Ctrl+Alt+M' },
+    });
+  });
+
+  it('誤りの知らせには範囲が入る', () => {
+    expect(errorsOf({ fontSize: '1' }).fontSize).toContain('10〜32');
+    expect(errorsOf({ opacity: '1' }).opacity).toContain('30〜100');
+    expect(errorsOf({ fontFamily: ';' }).fontFamily).toContain('64');
+  });
+
+  it('既定値は詳細設計 4.2 のとおり（core と同じ）', () => {
+    expect(DEFAULT_SETTINGS).toEqual({
+      version: 1,
+      theme: 'mono',
+      appearance: 'system',
+      hotkey: 'Super+Shift+E',
+      saveDir: null,
+      fontSize: 14,
+      fontFamily: 'system',
+      opacity: 100,
+      autostart: false,
+      windowSize: { width: 320, height: 240 },
+    });
+  });
+
   it('知らないテーマ・表示モード、空のキーは弾く', () => {
     expect(errorsOf({ theme: 'solarized' }).theme).toBeDefined();
     expect(errorsOf({ appearance: 'auto' }).appearance).toBeDefined();

@@ -1,0 +1,113 @@
+// 基本設計 7.4 の場面。
+import {
+  cssVar,
+  type DiskState,
+  invoke,
+  KEY,
+  MEMO_TITLE,
+  SETTINGS_TITLE,
+  switchToTitle,
+  type WindowState,
+  waitForDisk,
+} from './helpers';
+
+describe('pin-memo', () => {
+  beforeEach(async () => {
+    await switchToTitle(MEMO_TITLE);
+    await $('#memo-text').waitForExist();
+  });
+
+  it('起動すると、枠なし・最前面で、画面の中央に出る', async () => {
+    const w = await invoke<WindowState>('e2e_window_state');
+    expect(w.visible).toBe(true);
+    expect(w.alwaysOnTop).toBe(true);
+    expect(w.decorated).toBe(false);
+    expect(Math.abs(w.offsetFromCenter[0])).toBeLessThanOrEqual(2);
+    expect(Math.abs(w.offsetFromCenter[1])).toBeLessThanOrEqual(2);
+  });
+
+  it('バーにドラッグ用の印があり、本文にはない', async () => {
+    expect(await $('.bar').getAttribute('data-tauri-drag-region')).not.toBeNull();
+    expect(await $('#memo-text').getAttribute('data-tauri-drag-region')).toBeNull();
+  });
+
+  it('入力して待ち、起動し直すと、中身が残っている', async () => {
+    const text = `E2E のメモ ${Date.now()}\n2 行目`;
+    await $('#memo-text').setValue(text);
+    await waitForDisk((d) => d.memo === text, 'メモがディスクに書かれない');
+    await browser.reloadSession();
+    await switchToTitle(MEMO_TITLE);
+    await expect($('#memo-text')).toHaveValue(text);
+  });
+
+  it('大きさを変えて起動し直すと、大きさが残っている', async () => {
+    await invoke('e2e_set_size', { width: 420, height: 300 });
+    await waitForDisk(
+      (d) => d.settings.windowSize.width === 420 && d.settings.windowSize.height === 300,
+      '大きさが設定に書かれない',
+    );
+    await browser.reloadSession();
+    await switchToTitle(MEMO_TITLE);
+    const w = await invoke<WindowState>('e2e_window_state');
+    expect(Math.round(w.width)).toBe(420);
+    expect(Math.round(w.height)).toBe(300);
+  });
+
+  it('歯車から設定ウィンドウが開き、色・文字の大きさ・透明度の変更がメモにすぐ反映される', async () => {
+    await $('#open-settings').click();
+    await switchToTitle(SETTINGS_TITLE);
+    await $('#theme').waitForExist();
+
+    await $('#theme').selectByAttribute('value', 'nord');
+    await expect($('#theme-note')).toBeDisplayed(); // Nord はダークだけ
+    await $('#appearance').selectByAttribute('value', 'dark');
+    await $('#font-size').setValue('20');
+    await browser.keys(KEY.tab);
+    await $('#font-family').setValue('Noto Sans JP');
+    await browser.keys(KEY.tab);
+    await browser.execute(() => {
+      const o = document.getElementById('opacity') as HTMLInputElement;
+      o.value = '60';
+      o.dispatchEvent(new Event('change'));
+    });
+    await waitForDisk(
+      (d: DiskState) => d.settings.theme === 'nord' && d.settings.fontSize === 20,
+      '設定がディスクに書かれない',
+    );
+
+    await switchToTitle(MEMO_TITLE);
+    await browser.waitUntil(async () => (await cssVar('--font-size')) === '20px');
+    expect(await cssVar('--bg')).toBe('rgba(46, 52, 64, 0.6)'); // Nord の nord0、透明度 60%
+    expect(await cssVar('--fg')).toBe('#d8dee9');
+    expect(await cssVar('--font-family')).toContain('Noto Sans JP');
+  });
+
+  it('キーを変えるとバーの表示が変わり、不正なキーは弾かれて知らせが出る', async () => {
+    await $('#open-settings').click();
+    await switchToTitle(SETTINGS_TITLE);
+    await $('#hotkey').click();
+    await browser.keys([KEY.ctrl, KEY.alt, 'm']);
+    await waitForDisk((d) => d.settings.hotkey === 'Ctrl+Alt+M', 'キーが設定に書かれない');
+
+    await switchToTitle(MEMO_TITLE);
+    await expect($('#hotkey-label')).toHaveText(/Ctrl\+Alt\+M/);
+
+    // 修飾キーのないキーは core が弾く。設定は変わらず、知らせが出る
+    await switchToTitle(SETTINGS_TITLE);
+    await $('#hotkey').click();
+    await browser.keys('q');
+    await expect($('#status')).toHaveText(/hotkey/);
+    const d = await invoke<DiskState>('e2e_disk_state');
+    expect(d.settings.hotkey).toBe('Ctrl+Alt+M');
+    await switchToTitle(MEMO_TITLE);
+    await expect($('#hotkey-label')).toHaveText(/Ctrl\+Alt\+M/);
+  });
+
+  it('表示・非表示の処理（ホットキー・トレイと同じ）で、隠れて、また出る', async () => {
+    await invoke('e2e_toggle_visibility');
+    await browser.waitUntil(async () => !(await invoke<WindowState>('e2e_window_state')).visible);
+    await invoke('e2e_toggle_visibility');
+    await browser.waitUntil(async () => (await invoke<WindowState>('e2e_window_state')).visible);
+    expect((await invoke<WindowState>('e2e_window_state')).alwaysOnTop).toBe(true);
+  });
+});
