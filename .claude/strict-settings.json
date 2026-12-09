@@ -1,0 +1,24 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "network": {
+      "strictAllowlist": true,
+      "allowedDomains": [
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org",
+        "github.com",
+        "api.github.com",
+        "*.githubusercontent.com",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io"
+      ]
+    }
+  },
+  "permissions": {
+    "disableBypassPermissionsMode": "disable"
+  }
+}
