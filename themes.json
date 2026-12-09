@@ -332,20 +332,12 @@
       "source": "https://github.com/nordtheme/nord",
       "license": "MIT",
       "variants": {
-        "light": {
-          "label": "Snow Storm",
-          "bg": "#eceff4",
-          "fg": "#2e3440",
-          "bar": "#e5e9f0",
-          "barFg": "#2e3440",
-          "accent": "#5e81ac"
-        },
         "dark": {
           "label": "Polar Night",
           "bg": "#2e3440",
-          "fg": "#eceff4",
+          "fg": "#d8dee9",
           "bar": "#3b4252",
-          "barFg": "#eceff4",
+          "barFg": "#d8dee9",
           "accent": "#88c0d0"
         }
       }
@@ -388,7 +380,7 @@
           "fg": "#5c6a72",
           "bar": "#f4f0d9",
           "barFg": "#5c6a72",
-          "accent": "#8da101"
+          "accent": "#3a94c5"
         },
         "dark": {
           "label": "Dark Medium",
@@ -412,7 +404,7 @@
           "bg": "#f2ecbc",
           "fg": "#545464",
           "bar": "#e7dba0",
-          "barFg": "#43436c",
+          "barFg": "#545464",
           "accent": "#4d699b"
         },
         "dark": {
@@ -429,7 +421,7 @@
       "id": "osaka-jade",
       "name": "Osaka Jade",
       "group": "popular",
-      "source": "https://github.com/basecamp/omarchy（themes/osaka-jade）",
+      "source": "https://github.com/omacom/omarchy（themes/osaka-jade）",
       "license": "MIT",
       "variants": {
         "dark": {

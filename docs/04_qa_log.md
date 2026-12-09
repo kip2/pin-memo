@@ -138,3 +138,16 @@
   - 透明度は背景色の不透明度として当てる（文字は薄くしない。読みやすさを保つため）。
   - ブランチ名を `kip2/initial-impl` から `feature/initial-impl` に変えた（CLAUDE.md の決まりに合わせる）。
 - **反映先**: [detailed_design.md](02_design/detailed_design.md)
+
+## Q-011: テーマの配色のレビューの指摘（2026-12-10）
+
+- **相談**: テーマの子ブランチ（レビュー役）が、親の `themes.json` を上流の値・ライセンスと突き合わせた。直すべき点 4 件と小さな点 2 件の指摘があった。
+- **決定**:
+  - Nord のライト版（Snow Storm）は上流の配色にないので消し、ダークだけにした（Q-008 の「上流にない方は作らない」）。
+  - Nord ダークの文字を nord6 から nord4（`#d8dee9`）にした。上流が本文の文字に使う色のため。
+  - Flexoki の帰属表示とリンク（https://stephango.com/flexoki）を `docs/06_themes.md` に足した。
+  - Osaka Jade の出典を `omacom/omarchy` に直した（`basecamp/omarchy` から移った）。
+  - Kanagawa Lotus のバーの文字は lotusInk1 に戻した（lotusInk1 でも 5.32:1 あり、変えた理由が事実と合わなかった）。
+  - accent は本文のカーソルとフォーカスの枠に使うので、本文の背景との比を 3:1 以上（WCAG 1.4.11）とし、テストを足した。Everforest Light の accent は green（2.69）から上流の blue（`#3a94c5`、3.13）にした。
+  - 配色の数は 37 から 36 になった。
+- **反映先**: `themes.json`、[06_themes.md](06_themes.md)、[detailed_design.md](02_design/detailed_design.md) 4.4、`tests/themes.test.ts`

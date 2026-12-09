@@ -60,11 +60,19 @@ describe('テーマの一覧（F-015）', () => {
     expect(mono.variants.dark).toMatchObject({ bg: '#000000', fg: '#ffffff' });
   });
 
-  it('Osaka Jade はダークだけ。ほかは両方を持つ', () => {
+  it('Osaka Jade と Nord はダークだけ（上流にライト版がない）。ほかは両方を持つ', () => {
+    const darkOnly = ['osaka-jade', 'nord'];
     for (const t of THEMES) {
-      expect(hasBothSchemes(t)).toBe(t.id !== 'osaka-jade');
+      expect(hasBothSchemes(t)).toBe(!darkOnly.includes(t.id));
     }
-    expect(findTheme('osaka-jade').variants.dark).toBeDefined();
+    for (const id of darkOnly) {
+      expect(findTheme(id).variants.dark).toBeDefined();
+      expect(findTheme(id).variants.light).toBeUndefined();
+    }
+  });
+
+  it('配色は全部で 36（片方だけのテーマが 2 つ）', () => {
+    expect(combos.length).toBe(36);
   });
 
   it('知らない ID は白黒になる', () => {
@@ -89,6 +97,12 @@ describe('コントラスト比（すべてのテーマ × 配色）', () => {
   it.each(combos)('%s（%s）のバーの文字と背景が 4.5:1 以上', (id, scheme) => {
     const p = paletteFor(findTheme(id), scheme);
     expect(contrastRatio(p.barFg, p.bar)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // accent は本文の上のカーソルとフォーカスの枠に使う（文字ではない部品なので 3:1。WCAG 1.4.11）
+  it.each(combos)('%s（%s）の accent と本文の背景が 3:1 以上', (id, scheme) => {
+    const p = paletteFor(findTheme(id), scheme);
+    expect(contrastRatio(p.accent, p.bg)).toBeGreaterThanOrEqual(3);
   });
 });
 
