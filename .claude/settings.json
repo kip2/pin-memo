@@ -39,7 +39,9 @@
       "gh pr edit *",
       "gh pr ready *",
       "gh run view *",
-      "gh issue view *"
+      "gh issue view *",
+      "orca worktree *",
+      "orca orchestration *"
     ],
     "network": {
       "allowedDomains": [

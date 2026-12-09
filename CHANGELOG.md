@@ -20,3 +20,4 @@
   - 権限ルール（パッケージ操作の禁止、通信・依存追加・commit の事前確認）
   - git のフック（main / develop への直接の push・commit を拒否）
 - 2026-12-09: サンドボックスの許可ドメインに crates.io・index.crates.io・static.crates.io を追加（Tauri の Rust ライブラリの取得用）。
+- 2026-12-10: サンドボックスの外で動かすコマンドに `orca worktree *` と `orca orchestration *` を追加（Orca のワークツリーの作成とワーカーへの指示のため。この 2 つにはサンドボックスの守りがかからない。GUI 操作などほかの orca のコマンドは足さない）。

@@ -111,3 +111,17 @@
   - TLA+: `spec/AutoSave.tla` を書き、CI の tla の仕事で調べる
 - **反映先**: [01_requirements.md](01_requirements.md)（F-013、F-015、非機能要件）、[basic_design.md](02_design/basic_design.md)（5 章、7.1、7.2、7.6、8.2、10 章）
 
+
+## Q-009: Orca のコマンドをサンドボックスの外で動かす（2026-12-10）
+
+- **質問/相談**: Orca から起動しているのに、Claude から `orca` に繋がらない。サンドボックスを外せるなら外したい。
+- **回答/検討**:
+  - サンドボックスが Orca との通り道（ソケット）への接続を止めていた（`runtime_access_denied`、EPERM）。
+  - サンドボックスを丸ごと外すと、書き込みの範囲・通信先・秘密情報の読み取りの制限がすべてなくなる。方針 B（Claude 用トークンを All repositories にした）の守りも、「サンドボックスの中からは gh のトークンとキーリングを読めない」ことを柱にしている。
+  - 雛形が `git push` などで使っている `excludedCommands` に、Orca のコマンドだけを足す。safety-rules の決まりに従い、`orca *` のように広くはせず、ワークツリーの操作とワーカーへの指示に要るものに絞る。
+  - 引き換えに、この 2 つのコマンドの操作にはサンドボックスの守りがかからない。
+- **決定**:
+  - プロジェクトの `.claude/settings.json` の `sandbox.excludedCommands` に `orca worktree *` と `orca orchestration *` を足す。
+  - `orca computer`（GUI の操作）や `orca browser` などは足さない。
+  - 安全モード（`strict-settings.json`）には `excludedCommands` がないので、足さない（安全モードでは Orca を使わない）。
+- **反映先**: `.claude/settings.json`、[05_safety.md](05_safety.md)、[CHANGELOG.md](../CHANGELOG.md)

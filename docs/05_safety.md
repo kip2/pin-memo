@@ -267,6 +267,8 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - `gh pr ready *`
 - `gh run view *`
 - `gh issue view *`
+- `orca worktree *`
+- `orca orchestration *`
 
 <!-- END:rules -->
 
