@@ -187,7 +187,7 @@ sequenceDiagram
 | TLA+ の動作 | core（`autosave.rs`） | 画面 | モデルベーステストの操作 |
 |---|---|---|---|
 | `Type(v)` | —（画面の中だけ） | `autosaver.input` | `Type` |
-| `Revert` | —（画面の中だけ） | `autosaver.input`（前に送った中身に戻す入力。例: 打って消す） | `Type`（同じ文字列を打つ） |
+| `Revert` | —（画面の中だけ） | `autosaver.input`（前にあった中身に戻す入力。例: 打って消す） | `Type`（短い文字列の組から選ぶので、前と同じ中身がよく出る） |
 | `TimerFire` | `submit`（前に送った中身と同じなら送らない） | デバウンスの時間切れ → `save_memo` | `Tick` |
 | `Hide` | `submit`（`flush-request` hide のあと。同じなら送らない） | `autosaver.flush` | `Hide` |
 | `StartWrite` | `start_write` | — | `StartWrite` |
@@ -204,6 +204,7 @@ sequenceDiagram
 - `QuitSavesLatest`: 終了が終わったら、今の保存先のディスクの中身は最後に入力した中身
 - `IdleMeansSaved`: 要求も書き込み中もないとき、今の保存先には受け取った最新の中身がある（保存先を変えた直後も含む）
 - `SentIsLatest`: 画面が前に送った中身は、core が受け取った最新の中身と同じ（同じ中身を送らなくてよい根拠）
+- `NoUnsentInput`: 送っていない入力がなければ（タイマーが止まっていれば）、core は画面の今の中身を受け取っている（同じ中身を送らない判定が、送るべき中身を落としていない）
 - `QuitEventuallyDone`（活性）: 終了を求めたら、いつか終わる（公平性の下で）
 
 仕様の変数と実装の項目の対応:
@@ -227,12 +228,12 @@ sequenceDiagram
 - 画面が固まっている場合は、`RequestQuit` で `frontendFrozen` が真になる並びとして扱う。そのときの `Flush` は「接続層が 2 秒待って先へ進む」を表し、新しい中身は届かない。このため `QuitSavesLatest` は「ディスク = `latest`」を常に、「ディスク = `editor`」は画面が応答していたときだけ求める。
 - `Flush` のあと、画面は入力を受け付けない（`Type`・`TimerFire` は `running` と `flushing` の間だけ）。
 - `Hide` は、まだ送っていない入力があるときだけ送る。`TimerFire` と `Hide` は、本文が前に送った中身（`sent`）と同じなら送らない（タイマーだけ止める）。終了の `Flush` は同じでも送る。
-- `Revert` は、本文を前に送った中身に戻す入力（打って消すなど）。同じ中身を送らない判定が働く並びを作るために置く。
+- `Revert` は、本文を前にあった中身（`typed` のどれか）に戻す入力（打って消すなど）。前に送った中身に戻る並びも含み、同じ中身を送らない判定が働く・働かない両方の並びを作る。
 - `ChangeDir` は `running` の間だけ。書き込み中の仕事は古い保存先に書き終え、新しい保存先へは `pending`（なければ `latest`）を書く。
 - 終了したあとは `Terminated`（足踏み）だけが起きる。これで TLC のデッドロックの検査を有効のまま使える（`-deadlock` は付けない。本当に動けなくなる状態は見つけられる）。
 - `AtMostOneWrite` は、`writing` が 1 つの値なので今の形では必ず成り立つ。書き込みを複数持つ形に変えたときの見張りとして残す。
 - 弱公平性は `StartWrite`・`FinishWrite`・`Flush`・`QuitDone` に付ける。
-- 定数は `MaxEdits = 3`、`Paths = {p1, p2}`。2,592 状態で 1 秒ほどで終わる（2026-12-10、TLC 2.19 / tla2tools v1.7.4）。
+- 定数は `MaxEdits = 3`、`Paths = {p1, p2}`。36,922 状態で 1 秒ほどで終わる（2026-12-10、TLC 2.19 / tla2tools v1.7.4。`Revert` と `sent` を足す前は 2,592 状態）。
 
 検査が働くことの確認（2026-12-10）。次のようにわざと壊した版で TLC を流し、どれも反例を出して 0 以外で終わることを確かめた（壊した版はコミットしていない）:
 
@@ -242,6 +243,9 @@ sequenceDiagram
 | `ChangeDir` で新しい保存先への要求を積まない | `IdleMeansSaved` の違反 |
 | 画面が応答しているのに `Flush` で中身を送らない | `QuitSavesLatest` の違反 |
 | `FinishWrite` の弱公平性を外す | `QuitEventuallyDone` の違反（時相の反例） |
+| `Submit` で `sent` を更新しない | `SentIsLatest` の違反 |
+| 同じかの判定を、前に送った中身ではなくディスクの中身と比べる | `NoUnsentInput` の違反 |
+| 同じかの判定を「前にあった中身のどれかと同じ」にする | `NoUnsentInput` の違反 |
 
 書き込みの失敗（読み取り専用など）は TLA+ では扱わず、core のテストで確かめる。失敗したら、その中身を `pending` に戻し（新しい要求があればそちらを優先）、`save-error` を出す。次の要求か 5 秒後の再試行で書き直す。
 
