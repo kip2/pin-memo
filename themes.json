@@ -1,0 +1,471 @@
+{
+  "themes": [
+    {
+      "id": "mono",
+      "name": "白黒",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#ffffff",
+          "fg": "#000000",
+          "bar": "#f0f0f0",
+          "barFg": "#000000",
+          "accent": "#000000"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#000000",
+          "fg": "#ffffff",
+          "bar": "#1a1a1a",
+          "barFg": "#ffffff",
+          "accent": "#ffffff"
+        }
+      }
+    },
+    {
+      "id": "indigo",
+      "name": "インディゴ",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#eef0ff",
+          "fg": "#1e1b4b",
+          "bar": "#dfe3ff",
+          "barFg": "#1e1b4b",
+          "accent": "#4338ca"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#1e1b4b",
+          "fg": "#e0e7ff",
+          "bar": "#17153b",
+          "barFg": "#e0e7ff",
+          "accent": "#a5b4fc"
+        }
+      }
+    },
+    {
+      "id": "blue",
+      "name": "ブルー",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#eaf4ff",
+          "fg": "#0c2d57",
+          "bar": "#d6e9ff",
+          "barFg": "#0c2d57",
+          "accent": "#1d63c8"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#0f2540",
+          "fg": "#dbeafe",
+          "bar": "#0a1b30",
+          "barFg": "#dbeafe",
+          "accent": "#93c5fd"
+        }
+      }
+    },
+    {
+      "id": "teal",
+      "name": "ティール",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#e8f8f6",
+          "fg": "#0b3b37",
+          "bar": "#d0f0ec",
+          "barFg": "#0b3b37",
+          "accent": "#0f766e"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#0f2f2c",
+          "fg": "#ccfbf1",
+          "bar": "#0a2421",
+          "barFg": "#ccfbf1",
+          "accent": "#5eead4"
+        }
+      }
+    },
+    {
+      "id": "green",
+      "name": "グリーン",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#ecf8e8",
+          "fg": "#173a12",
+          "bar": "#d8f0d0",
+          "barFg": "#173a12",
+          "accent": "#2f7d1f"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#16301a",
+          "fg": "#dcfce7",
+          "bar": "#102513",
+          "barFg": "#dcfce7",
+          "accent": "#86efac"
+        }
+      }
+    },
+    {
+      "id": "yellow",
+      "name": "イエロー",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#fff8c5",
+          "fg": "#3d3100",
+          "bar": "#fcef9c",
+          "barFg": "#3d3100",
+          "accent": "#8a6d00"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#2e2a10",
+          "fg": "#fef9c3",
+          "bar": "#23200b",
+          "barFg": "#fef9c3",
+          "accent": "#fde047"
+        }
+      }
+    },
+    {
+      "id": "orange",
+      "name": "オレンジ",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#fff1e4",
+          "fg": "#4a2205",
+          "bar": "#ffe1c4",
+          "barFg": "#4a2205",
+          "accent": "#b45309"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#33200f",
+          "fg": "#ffedd5",
+          "bar": "#27180a",
+          "barFg": "#ffedd5",
+          "accent": "#fdba74"
+        }
+      }
+    },
+    {
+      "id": "rose",
+      "name": "ローズ",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#fff0f3",
+          "fg": "#4c0519",
+          "bar": "#ffdbe3",
+          "barFg": "#4c0519",
+          "accent": "#be123c"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#341520",
+          "fg": "#ffe4e6",
+          "bar": "#281018",
+          "barFg": "#ffe4e6",
+          "accent": "#fda4af"
+        }
+      }
+    },
+    {
+      "id": "purple",
+      "name": "パープル",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#f6efff",
+          "fg": "#2e1065",
+          "bar": "#eadcff",
+          "barFg": "#2e1065",
+          "accent": "#7e22ce"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#261a3d",
+          "fg": "#f3e8ff",
+          "bar": "#1d132f",
+          "barFg": "#f3e8ff",
+          "accent": "#d8b4fe"
+        }
+      }
+    },
+    {
+      "id": "gray",
+      "name": "グレー",
+      "group": "simple",
+      "source": "pin-memo 独自",
+      "license": "MIT（pin-memo）",
+      "variants": {
+        "light": {
+          "label": "ライト",
+          "bg": "#f3f4f6",
+          "fg": "#111827",
+          "bar": "#e5e7eb",
+          "barFg": "#111827",
+          "accent": "#4b5563"
+        },
+        "dark": {
+          "label": "ダーク",
+          "bg": "#1f2937",
+          "fg": "#f3f4f6",
+          "bar": "#111827",
+          "barFg": "#f3f4f6",
+          "accent": "#9ca3af"
+        }
+      }
+    },
+    {
+      "id": "tokyo-night",
+      "name": "Tokyo Night",
+      "group": "popular",
+      "source": "https://github.com/folke/tokyonight.nvim",
+      "license": "Apache-2.0",
+      "variants": {
+        "light": {
+          "label": "Day",
+          "bg": "#e1e2e7",
+          "fg": "#3760bf",
+          "bar": "#e1e2e7",
+          "barFg": "#3760bf",
+          "accent": "#2e7de9"
+        },
+        "dark": {
+          "label": "Night",
+          "bg": "#1a1b26",
+          "fg": "#c0caf5",
+          "bar": "#15161e",
+          "barFg": "#c0caf5",
+          "accent": "#7aa2f7"
+        }
+      }
+    },
+    {
+      "id": "catppuccin",
+      "name": "Catppuccin",
+      "group": "popular",
+      "source": "https://github.com/catppuccin/catppuccin",
+      "license": "MIT",
+      "variants": {
+        "light": {
+          "label": "Latte",
+          "bg": "#eff1f5",
+          "fg": "#4c4f69",
+          "bar": "#e6e9ef",
+          "barFg": "#4c4f69",
+          "accent": "#1e66f5"
+        },
+        "dark": {
+          "label": "Mocha",
+          "bg": "#1e1e2e",
+          "fg": "#cdd6f4",
+          "bar": "#181825",
+          "barFg": "#cdd6f4",
+          "accent": "#89b4fa"
+        }
+      }
+    },
+    {
+      "id": "gruvbox",
+      "name": "Gruvbox",
+      "group": "popular",
+      "source": "https://github.com/morhetz/gruvbox",
+      "license": "MIT",
+      "variants": {
+        "light": {
+          "label": "Light",
+          "bg": "#fbf1c7",
+          "fg": "#3c3836",
+          "bar": "#ebdbb2",
+          "barFg": "#3c3836",
+          "accent": "#076678"
+        },
+        "dark": {
+          "label": "Dark",
+          "bg": "#282828",
+          "fg": "#ebdbb2",
+          "bar": "#1d2021",
+          "barFg": "#ebdbb2",
+          "accent": "#83a598"
+        }
+      }
+    },
+    {
+      "id": "nord",
+      "name": "Nord",
+      "group": "popular",
+      "source": "https://github.com/nordtheme/nord",
+      "license": "MIT",
+      "variants": {
+        "light": {
+          "label": "Snow Storm",
+          "bg": "#eceff4",
+          "fg": "#2e3440",
+          "bar": "#e5e9f0",
+          "barFg": "#2e3440",
+          "accent": "#5e81ac"
+        },
+        "dark": {
+          "label": "Polar Night",
+          "bg": "#2e3440",
+          "fg": "#eceff4",
+          "bar": "#3b4252",
+          "barFg": "#eceff4",
+          "accent": "#88c0d0"
+        }
+      }
+    },
+    {
+      "id": "rose-pine",
+      "name": "Rosé Pine",
+      "group": "popular",
+      "source": "https://github.com/rose-pine/rose-pine-theme",
+      "license": "MIT",
+      "variants": {
+        "light": {
+          "label": "Dawn",
+          "bg": "#faf4ed",
+          "fg": "#464261",
+          "bar": "#f2e9e1",
+          "barFg": "#464261",
+          "accent": "#907aa9"
+        },
+        "dark": {
+          "label": "Main",
+          "bg": "#191724",
+          "fg": "#e0def4",
+          "bar": "#1f1d2e",
+          "barFg": "#e0def4",
+          "accent": "#c4a7e7"
+        }
+      }
+    },
+    {
+      "id": "everforest",
+      "name": "Everforest",
+      "group": "popular",
+      "source": "https://github.com/sainnhe/everforest",
+      "license": "MIT",
+      "variants": {
+        "light": {
+          "label": "Light Medium",
+          "bg": "#fdf6e3",
+          "fg": "#5c6a72",
+          "bar": "#f4f0d9",
+          "barFg": "#5c6a72",
+          "accent": "#8da101"
+        },
+        "dark": {
+          "label": "Dark Medium",
+          "bg": "#2d353b",
+          "fg": "#d3c6aa",
+          "bar": "#232a2e",
+          "barFg": "#d3c6aa",
+          "accent": "#a7c080"
+        }
+      }
+    },
+    {
+      "id": "kanagawa",
+      "name": "Kanagawa",
+      "group": "popular",
+      "source": "https://github.com/rebelot/kanagawa.nvim",
+      "license": "MIT",
+      "variants": {
+        "light": {
+          "label": "Lotus",
+          "bg": "#f2ecbc",
+          "fg": "#545464",
+          "bar": "#e7dba0",
+          "barFg": "#43436c",
+          "accent": "#4d699b"
+        },
+        "dark": {
+          "label": "Wave",
+          "bg": "#1f1f28",
+          "fg": "#dcd7ba",
+          "bar": "#16161d",
+          "barFg": "#dcd7ba",
+          "accent": "#7e9cd8"
+        }
+      }
+    },
+    {
+      "id": "osaka-jade",
+      "name": "Osaka Jade",
+      "group": "popular",
+      "source": "https://github.com/basecamp/omarchy（themes/osaka-jade）",
+      "license": "MIT",
+      "variants": {
+        "dark": {
+          "label": "Osaka Jade",
+          "bg": "#111c18",
+          "fg": "#c1c497",
+          "bar": "#23372b",
+          "barFg": "#c1c497",
+          "accent": "#2dd5b7"
+        }
+      }
+    },
+    {
+      "id": "flexoki",
+      "name": "Flexoki",
+      "group": "popular",
+      "source": "https://github.com/kepano/flexoki",
+      "license": "MIT",
+      "variants": {
+        "light": {
+          "label": "Light",
+          "bg": "#fffcf0",
+          "fg": "#100f0f",
+          "bar": "#f2f0e5",
+          "barFg": "#100f0f",
+          "accent": "#205ea6"
+        },
+        "dark": {
+          "label": "Dark",
+          "bg": "#100f0f",
+          "fg": "#cecdc3",
+          "bar": "#1c1b1a",
+          "barFg": "#cecdc3",
+          "accent": "#4385be"
+        }
+      }
+    }
+  ]
+}
