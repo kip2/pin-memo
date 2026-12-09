@@ -98,6 +98,23 @@ describe('メモ画面の動き（例）', () => {
     expect(backend.flushDoneCount).toBe(1);
   });
 
+  it('読めなかったメモを退避したときは、知らせを出して空で始める', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    backend.loadNotice = '退避しました';
+    const c = createMemoController({
+      view,
+      backend,
+      platform: 'windows',
+      osDark: false,
+      timers: fakeTimers(),
+    });
+    await c.start();
+    expect(view.notice).toBe('退避しました');
+    expect(view.text).toBe('');
+    expect(view.readOnly).toBe(false);
+  });
+
   it('OS がダークになったら、両方を持つテーマはダークに切り替わる（F-014）', async () => {
     const { view, c } = await started();
     c.setOsDark(true);

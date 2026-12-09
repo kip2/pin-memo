@@ -13,7 +13,7 @@ describe('ipc（詳細設計 3.1）', () => {
       calls.push([cmd, args]);
       switch (cmd) {
         case COMMANDS.loadMemo:
-          return 'memo';
+          return { text: 'memo', notice: null };
         case COMMANDS.getSettings:
           return DEFAULT_SETTINGS;
         case COMMANDS.updateSettings:
@@ -27,7 +27,7 @@ describe('ipc（詳細設計 3.1）', () => {
       }
     });
     const b = tauriBackend();
-    expect(await b.loadMemo()).toBe('memo');
+    expect(await b.loadMemo()).toEqual({ text: 'memo', notice: null });
     await b.saveMemo('あ');
     expect(await b.getSettings()).toEqual(DEFAULT_SETTINGS);
     expect(await b.updateSettings(DEFAULT_SETTINGS)).toEqual({

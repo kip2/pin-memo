@@ -53,6 +53,7 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
   let hotkeyFailed = false;
   let saveError: string | null = null;
   let loadFailed = false;
+  let loadNotice: string | null = null;
   let frozen = false;
   let autosaver: Autosaver | null = null;
   const unlistens: Unlisten[] = [];
@@ -67,6 +68,7 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     if (saveError !== null) view.setNotice(`${SAVE_FAILED_PREFIX}: ${saveError}`);
     else if (hotkeyFailed) view.setNotice(HOTKEY_FAILED_NOTICE);
     else if (loadFailed) view.setNotice(LOAD_FAILED_NOTICE);
+    else if (loadNotice !== null) view.setNotice(loadNotice);
     else view.setNotice(null);
   };
 
@@ -133,10 +135,12 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
       else view.setHotkeyLabel(hotkeyLabel(current.hotkey, platform));
       // 読み込めなかったときは書き換えないよう、入力を受け付けない（上書きで失うのを防ぐ）
       loadFailed = memo === null;
+      loadNotice = memo?.notice ?? null;
       showNotice();
       if (loadFailed || frozen) return;
-      view.setText(memo as string);
-      autosaver = createAutosaver({ save, initial: memo as string, ...timerOpts });
+      const text = memo?.text ?? '';
+      view.setText(text);
+      autosaver = createAutosaver({ save, initial: text, ...timerOpts });
       view.setReadOnly(false);
     },
     input(text) {

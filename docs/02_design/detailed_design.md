@@ -56,7 +56,9 @@ pin-memo/
 │       ├── main.rs
 │       ├── lib.rs           # 組み立て（プラグイン、ウィンドウ、トレイ、ホットキー）
 │       ├── commands.rs      # IPC のコマンド
-│       ├── saver.rs         # core の AutoSave を使って書き込みを 1 本ずつ流す
+│       ├── saver.rs         # core の AutoSave を使って書き込みを 1 本ずつ流す（Tauri に依存しない）
+│       ├── state.rs         # アプリの状態（AppState）
+│       ├── quit.rs          # 終了の手順（Flush を待ち、書き終えてから終わる）
 │       ├── window.rs        # メモウィンドウの表示・非表示・配置・大きさ
 │       ├── tray.rs          # タスクトレイ
 │       ├── shortcut.rs      # グローバルホットキーの登録
@@ -90,11 +92,13 @@ pin-memo/
 |---|---|
 | `lib.rs` | プラグイン（global-shortcut、autostart、dialog、single-instance）の登録、状態（`AppState`）の用意、起動時の設定の読み込み・ウィンドウの配置・ホットキーの登録 |
 | `commands.rs` | 3.1 の IPC コマンド |
-| `saver.rs` | `Mutex<AutoSave>` を持ち、要求が来たら書き込みを 1 本ずつ流す（同時に 2 つ書かない） |
-| `window.rs` | 表示・非表示（表示し直すときに最前面を付け直す）、起動時の配置、大きさの変更を間引いて保存 |
+| `saver.rs` | `Mutex<AutoSave>` を持ち、専用のスレッドが書き込みを 1 本ずつ流す（同時に 2 つ書かない）。失敗したら 5 秒後か次の要求で書き直す。知らせは関数で外へ出すので、Tauri なしでテストできる |
+| `state.rs` | `AppState`（設定のフォルダ、既定の保存先、設定、`Saver`、表示の状態、キーの状態、起動時の知らせ） |
+| `quit.rs` | 終了の手順（3.2 末尾） |
+| `window.rs` | 表示・非表示（表示し直すときに最前面を付け直す）、起動時の配置、大きさの変更を間引いて保存（止まって 500 ミリ秒）、設定ウィンドウを開く。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
 | `tray.rs` | トレイのアイコンとメニュー（表示／隠す、設定を開く、終了） |
 | `shortcut.rs` | core の `Hotkey` を Tauri の `Shortcut` に変えて登録。失敗したら知らせを出す |
-| `e2e.rs` | feature `e2e` のときだけ。`e2e_toggle_visibility`、`e2e_window_state`、`e2e_restart_state` を提供する |
+| `e2e.rs` | feature `e2e` のときだけ。`e2e_toggle_visibility`（ホットキー・トレイと同じ処理）、`e2e_window_state`（表示・最前面・枠・大きさ・中央からのずれ）、`e2e_disk_state`（ディスクのメモと設定）、`e2e_set_size`（端のドラッグの代わり）を提供する |
 
 ### 2.3 画面
 
@@ -123,11 +127,11 @@ pin-memo/
 
 | コマンド | 引数 | 戻り値 | 用途 |
 |---|---|---|---|
-| `load_memo` | なし | `string` | 起動時の本文 |
+| `load_memo` | なし | `{ text: string, notice: string \| null }` | 起動時の本文（`Saver` が受け取った最新の中身）。読めなかったメモを退避したときは `notice` に知らせ |
 | `save_memo` | `{ text: string }` | `void` | 保存の要求（core の `submit`）。書き込みは裏で流す |
 | `get_settings` | なし | `Settings` | 今の設定 |
-| `update_settings` | `{ settings: Settings }` | `UpdateResult`（`{ hotkeyRegistered: bool, errors: string[] }`） | 設定の保存と反映。検証は core。キーの登録に失敗しても他の項目は保存する |
-| `choose_save_dir` | なし | `string \| null` | dialog でフォルダを選び、保存先を変える（core の `change_dir`） |
+| `update_settings` | `{ settings: Settings }` | `UpdateResult`（`{ hotkeyRegistered: bool, errors: string[] }`） | 設定の保存と反映。検証は core。検証に通らない項目は今の値のまま、ほかの項目は保存する（キーの登録に失敗しても同じ）。`saveDir` と `windowSize` はここでは変えない |
+| `choose_save_dir` | なし | `string \| null` | dialog でフォルダを選び、保存先を変える（core の `change_dir`）。先に今の中身を書いてみて、書けなければ変えずにエラーを返す |
 | `open_settings` | なし | `void` | 設定ウィンドウを開く（1 つだけ） |
 | `hotkey_status` | なし | `{ hotkey: string, registered: bool }` | バーの表示と知らせ |
 | `flush_done` | なし | `void` | 終了前の保存を送り終えた（core の `flush_received`） |
@@ -233,6 +237,8 @@ sequenceDiagram
 
 終了のときに画面が応答しない場合（固まった等）は、接続層が 2 秒待ってから、受け取っている最新の中身を書いて終わる。
 
+終了の手順（`quit.rs`）: トレイの「終了」または OS からの終了の求め（`RunEvent::ExitRequested` で、`app.exit` から来たものでないとき）→ `request_quit` → `flush-request(quit)` → `flush_done` を最大 2 秒待つ（来なければ `flush_received` で先へ進む）→ 書き終えるのを最大 10 秒待つ（失敗の待ち時間は飛ばしてすぐ書き直す）→ `mark_done` → `app.exit(0)`。書き込みが失敗し続けると終われないので、10 秒の上限を設けた。上限を過ぎたら、書けていない中身があってもログに残して終わる。
+
 ### 3.3 表示・非表示
 
 - ホットキー・トレイの左クリック・トレイのメニュー「表示／隠す」は、同じ `toggle_visibility` を呼ぶ。
@@ -327,7 +333,7 @@ sequenceDiagram
 | 設定ファイルが壊れている | 既定値で埋めて起動し、壊れたファイルを `settings.json.broken` に退避する |
 | メモの書き込みに失敗 | 中身を捨てずに持ち続け、`save-error` でバーに知らせ、5 秒後と次の入力で書き直す |
 | メモの読み込みに失敗（ファイルがない） | 空のメモで始める |
-| メモの読み込みに失敗（読めない・UTF-8 でない） | 空で始めると上書きしてしまうので、`memo.txt` を `memo.txt.unreadable-<時刻>` に退避してから空で始め、知らせる |
+| メモの読み込みに失敗（読めない・UTF-8 でない） | 空で始めると上書きしてしまうので、`memo.txt` を `memo.txt.unreadable-<時刻>` に退避してから空で始め、知らせる（`load_memo` の `notice`）。退避もできなければ起動を止める |
 | ホットキーの登録に失敗 | 他の設定はそのまま。バーと設定画面に「キーを登録できませんでした」と出す |
 | 保存先の変更で新しい場所に書けない | 保存先を元に戻し、設定画面に知らせる |
 

@@ -10,6 +10,7 @@ export interface FakeBackend extends Backend {
   openSettingsCount: number;
   updates: Settings[];
   memo: string | Error;
+  loadNotice: string | null;
   settings: Settings;
   hotkey: HotkeyStatus;
   updateResult: UpdateResult;
@@ -26,13 +27,14 @@ export function fakeBackend(): FakeBackend {
     openSettingsCount: 0,
     updates: [],
     memo: '',
+    loadNotice: null,
     settings: DEFAULT_SETTINGS,
     hotkey: { hotkey: DEFAULT_SETTINGS.hotkey, registered: true },
     updateResult: { hotkeyRegistered: true, errors: [] },
     chooseResult: null,
     async loadMemo() {
       if (b.memo instanceof Error) throw b.memo;
-      return b.memo;
+      return { text: b.memo, notice: b.loadNotice };
     },
     async saveMemo(text) {
       b.saved.push(text);

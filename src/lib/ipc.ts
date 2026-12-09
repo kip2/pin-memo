@@ -19,6 +19,12 @@ export interface HotkeyStatus {
   registered: boolean;
 }
 
+/** 起動時のメモ。notice は読めなかったメモを退避したときの知らせ。 */
+export interface LoadedMemo {
+  text: string;
+  notice: string | null;
+}
+
 export interface UpdateResult {
   hotkeyRegistered: boolean;
   errors: string[];
@@ -35,7 +41,7 @@ export interface BackendEvents {
 export type Unlisten = () => void;
 
 export interface Backend {
-  loadMemo(): Promise<string>;
+  loadMemo(): Promise<LoadedMemo>;
   saveMemo(text: string): Promise<void>;
   getSettings(): Promise<Settings>;
   updateSettings(settings: Settings): Promise<UpdateResult>;
@@ -52,7 +58,7 @@ export interface Backend {
 /** Tauri の invoke・listen を使う本物の Backend。 */
 export function tauriBackend(): Backend {
   return {
-    loadMemo: () => invoke<string>(COMMANDS.loadMemo),
+    loadMemo: () => invoke<LoadedMemo>(COMMANDS.loadMemo),
     saveMemo: (text) => invoke<void>(COMMANDS.saveMemo, { text }),
     getSettings: () => invoke<Settings>(COMMANDS.getSettings),
     updateSettings: (settings) => invoke<UpdateResult>(COMMANDS.updateSettings, { settings }),

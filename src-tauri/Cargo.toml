@@ -27,3 +27,6 @@ tauri-plugin-single-instance = "2"
 [features]
 # E2E 用の組み立てだけに入るテスト用のコマンド（リリースには入らない）
 e2e = []
+
+[dev-dependencies]
+tempfile = "3"
