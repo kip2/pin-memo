@@ -1,0 +1,157 @@
+// メモ画面の動き（詳細設計 2.3）。DOM には触らず、MemoView と Backend を通して動く。
+// モデルベーステスト（tests/memoController.test.ts）の対象。
+import { resolveScheme } from '../lib/appearance';
+import { type Autosaver, createAutosaver, type Timers } from '../lib/autosave';
+import { hotkeyLabel, type Platform } from '../lib/hotkeyLabel';
+import type { Backend, HotkeyStatus, Unlisten } from '../lib/ipc';
+import { DEFAULT_SETTINGS, fontStack, type Settings } from '../lib/settings';
+import { findTheme, themeVars } from '../lib/themes';
+
+/** 画面の部品（main.ts が DOM で作る。テストでは記録するだけの偽物）。 */
+export interface MemoView {
+  setText(text: string): void;
+  setHotkeyLabel(label: string): void;
+  /** null なら知らせを消す */
+  setNotice(message: string | null): void;
+  /** CSS 変数（--bg など）と文字の大きさ・フォントを当てる */
+  applyStyle(vars: Record<string, string>, fontSizePx: number, fontFamily: string): void;
+  setReadOnly(readOnly: boolean): void;
+}
+
+export interface MemoControllerDeps {
+  view: MemoView;
+  backend: Backend;
+  platform: Platform;
+  /** OS がダークか（起動時の値） */
+  osDark: boolean;
+  timers?: Timers;
+  delayMs?: number;
+}
+
+export const HOTKEY_FAILED_NOTICE = 'キーを登録できませんでした。設定で別のキーを選んでください';
+export const LOAD_FAILED_NOTICE = 'メモを読み込めませんでした';
+export const SAVE_FAILED_PREFIX = '保存できませんでした';
+
+export interface MemoController {
+  /** 起動: メモ・設定・キーの状態を読み、知らせを待ち受ける */
+  start(): Promise<void>;
+  /** 本文が入力された */
+  input(text: string): void;
+  /** 歯車が押された */
+  openSettings(): Promise<void>;
+  /** OS のライト・ダークが変わった（F-014） */
+  setOsDark(dark: boolean): void;
+  /** 終了の Flush を終え、入力を止めたか */
+  isFrozen(): boolean;
+  dispose(): void;
+}
+
+export function createMemoController(deps: MemoControllerDeps): MemoController {
+  const { view, backend, platform } = deps;
+  let osDark = deps.osDark;
+  let settings: Settings = DEFAULT_SETTINGS;
+  let hotkeyFailed = false;
+  let saveError: string | null = null;
+  let loadFailed = false;
+  let frozen = false;
+  let autosaver: Autosaver | null = null;
+  const unlistens: Unlisten[] = [];
+
+  const timerOpts = {
+    ...(deps.timers ? { timers: deps.timers } : {}),
+    ...(deps.delayMs !== undefined ? { delayMs: deps.delayMs } : {}),
+  };
+
+  // 知らせは 1 つだけ出す。保存の失敗をいちばん優先する（メモが失われうるため）。
+  const showNotice = () => {
+    if (saveError !== null) view.setNotice(`${SAVE_FAILED_PREFIX}: ${saveError}`);
+    else if (hotkeyFailed) view.setNotice(HOTKEY_FAILED_NOTICE);
+    else if (loadFailed) view.setNotice(LOAD_FAILED_NOTICE);
+    else view.setNotice(null);
+  };
+
+  const applySettings = (next: Settings) => {
+    settings = next;
+    const theme = findTheme(next.theme);
+    const { scheme } = resolveScheme(next.appearance, osDark, theme);
+    view.applyStyle(
+      themeVars(theme, scheme, next.opacity),
+      next.fontSize,
+      fontStack(next.fontFamily),
+    );
+  };
+
+  const applyHotkey = (status: HotkeyStatus) => {
+    view.setHotkeyLabel(hotkeyLabel(status.hotkey, platform));
+    hotkeyFailed = !status.registered;
+    showNotice();
+  };
+
+  const save = (text: string) =>
+    backend.saveMemo(text).catch((e: unknown) => {
+      saveError = String(e);
+      showNotice();
+    });
+
+  const onFlushRequest = async (reason: 'hide' | 'quit') => {
+    if (!autosaver) {
+      // 読み込みの前に終了を求められた: 送るものはない
+      if (reason === 'quit') await backend.flushDone();
+      return;
+    }
+    if (reason === 'hide') {
+      await autosaver.flush();
+      return;
+    }
+    if (frozen) return;
+    await autosaver.flush(true);
+    autosaver.freeze();
+    frozen = true;
+    view.setReadOnly(true);
+    await backend.flushDone();
+  };
+
+  return {
+    async start() {
+      view.setReadOnly(true);
+      unlistens.push(
+        await backend.on('settings-changed', applySettings),
+        await backend.on('hotkey-status', applyHotkey),
+        await backend.on('flush-request', (p) => onFlushRequest(p.reason)),
+        await backend.on('save-error', (p) => {
+          saveError = p.message;
+          showNotice();
+        }),
+      );
+      const [memo, current, hk] = await Promise.all([
+        backend.loadMemo().catch(() => null),
+        backend.getSettings().catch(() => DEFAULT_SETTINGS),
+        backend.hotkeyStatus().catch(() => null),
+      ]);
+      applySettings(current);
+      if (hk) applyHotkey(hk);
+      else view.setHotkeyLabel(hotkeyLabel(current.hotkey, platform));
+      // 読み込めなかったときは書き換えないよう、入力を受け付けない（上書きで失うのを防ぐ）
+      loadFailed = memo === null;
+      showNotice();
+      if (loadFailed || frozen) return;
+      view.setText(memo as string);
+      autosaver = createAutosaver({ save, initial: memo as string, ...timerOpts });
+      view.setReadOnly(false);
+    },
+    input(text) {
+      if (frozen) return;
+      autosaver?.input(text);
+    },
+    openSettings: () => backend.openSettings(),
+    setOsDark(dark) {
+      osDark = dark;
+      applySettings(settings);
+    },
+    isFrozen: () => frozen,
+    dispose() {
+      autosaver?.dispose();
+      for (const u of unlistens.splice(0)) u();
+    },
+  };
+}

@@ -1,0 +1,65 @@
+// 画面と接続層のやり取り（詳細設計 3.1）。名前はここにまとめ、ほかのモジュールは Backend を通して呼ぶ。
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type { Settings } from './settings';
+
+export const COMMANDS = {
+  loadMemo: 'load_memo',
+  saveMemo: 'save_memo',
+  getSettings: 'get_settings',
+  updateSettings: 'update_settings',
+  chooseSaveDir: 'choose_save_dir',
+  openSettings: 'open_settings',
+  hotkeyStatus: 'hotkey_status',
+  flushDone: 'flush_done',
+} as const;
+
+export interface HotkeyStatus {
+  hotkey: string;
+  registered: boolean;
+}
+
+export interface UpdateResult {
+  hotkeyRegistered: boolean;
+  errors: string[];
+}
+
+export interface BackendEvents {
+  'settings-changed': Settings;
+  'hotkey-status': HotkeyStatus;
+  'flush-request': { reason: 'hide' | 'quit' };
+  /** message が null なら、失敗のあと書けた（知らせを消す） */
+  'save-error': { message: string | null };
+}
+
+export type Unlisten = () => void;
+
+export interface Backend {
+  loadMemo(): Promise<string>;
+  saveMemo(text: string): Promise<void>;
+  getSettings(): Promise<Settings>;
+  updateSettings(settings: Settings): Promise<UpdateResult>;
+  chooseSaveDir(): Promise<string | null>;
+  openSettings(): Promise<void>;
+  hotkeyStatus(): Promise<HotkeyStatus>;
+  flushDone(): Promise<void>;
+  on<E extends keyof BackendEvents>(
+    event: E,
+    handler: (payload: BackendEvents[E]) => void | Promise<void>,
+  ): Promise<Unlisten>;
+}
+
+/** Tauri の invoke・listen を使う本物の Backend。 */
+export function tauriBackend(): Backend {
+  return {
+    loadMemo: () => invoke<string>(COMMANDS.loadMemo),
+    saveMemo: (text) => invoke<void>(COMMANDS.saveMemo, { text }),
+    getSettings: () => invoke<Settings>(COMMANDS.getSettings),
+    updateSettings: (settings) => invoke<UpdateResult>(COMMANDS.updateSettings, { settings }),
+    chooseSaveDir: () => invoke<string | null>(COMMANDS.chooseSaveDir),
+    openSettings: () => invoke<void>(COMMANDS.openSettings),
+    hotkeyStatus: () => invoke<HotkeyStatus>(COMMANDS.hotkeyStatus),
+    flushDone: () => invoke<void>(COMMANDS.flushDone),
+    on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
+  };
+}

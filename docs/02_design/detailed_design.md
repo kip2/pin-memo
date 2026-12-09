@@ -100,13 +100,20 @@ pin-memo/
 
 | モジュール | 責務 | 主な関数 |
 |---|---|---|
-| `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers })`、`.input(text)`、`.flush()`、`.dispose()` |
+| `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text)`、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
 | `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
-| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`themeVars(theme, scheme)`、`contrastRatio(a, b)` |
+| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`themeVars(theme, scheme, opacity)`、`contrastRatio(a, b)` |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
-| `settingsForm.ts` | 設定フォームの検証 | `parseForm(values) -> { ok: Settings } \| { errors }` |
-| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController(deps)` |
+| `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま） |
+| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text)`、`.openSettings()`、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice`・`applyStyle`・`setReadOnly` |
+
+メモ画面の決めごと（`memo/controller.ts`）:
+
+- バーの知らせは 1 つだけ出す。優先は「保存の失敗」→「キーを登録できない」→「メモを読み込めない」。
+- メモを読み込めなかったときは本文を読み取り専用にする（空のまま入力されて上書きするのを防ぐ）。終了を求められたら、送らずに `flush_done` だけ返す。
+- `flush-request(quit)` を受けたら、`flush(true)` → `freeze()` → 本文を読み取り専用 → `flush_done` の順。2 回目は何もしない。
+- 設定ウィンドウは値を変えるとすぐに `update_settings` を呼ぶ（保存ボタンは置かない）。キーの欄はキーを押すと `hotkeyFromEvent` で文字列にする。
 
 ## 3. 処理フロー
 
@@ -132,7 +139,7 @@ pin-memo/
 | `settings-changed` | `Settings` | メモ・設定の両ウィンドウに反映 |
 | `hotkey-status` | `{ hotkey, registered }` | バーの表示と、登録できなかったときの知らせ |
 | `flush-request` | `{ reason: "hide" \| "quit" }` | 隠す前・終了前に、待たずに保存してもらう |
-| `save-error` | `{ message }` | 書き込みに失敗した（バーに知らせを出す） |
+| `save-error` | `{ message: string \| null }` | 書き込みに失敗した（バーに知らせを出す）。失敗のあと書けたら `null` で知らせを消す |
 
 ### 3.2 自動保存（core の `AutoSave` と TLA+ の対応）
 

@@ -1,1 +1,52 @@
-export {};
+// メモウィンドウの組み立て。DOM とモジュールをつなぐだけ（動きは controller.ts）。
+import { detectPlatform } from '../lib/hotkeyLabel';
+import { tauriBackend } from '../lib/ipc';
+import { createMemoController, type MemoView } from './controller';
+
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`#${id} がありません`);
+  return el as T;
+}
+
+const text = byId<HTMLTextAreaElement>('memo-text');
+const label = byId<HTMLSpanElement>('hotkey-label');
+const notice = byId<HTMLSpanElement>('notice');
+const gear = byId<HTMLButtonElement>('open-settings');
+const root = document.documentElement;
+
+const view: MemoView = {
+  setText(t) {
+    text.value = t;
+  },
+  setHotkeyLabel(l) {
+    label.textContent = l;
+  },
+  setNotice(n) {
+    notice.textContent = n ?? '';
+    notice.hidden = n === null;
+    notice.title = n ?? '';
+  },
+  applyStyle(vars, size, family) {
+    for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+    root.style.setProperty('--font-size', `${size}px`);
+    root.style.setProperty('--font-family', family);
+  },
+  setReadOnly(r) {
+    text.readOnly = r;
+  },
+};
+
+const dark = window.matchMedia('(prefers-color-scheme: dark)');
+const controller = createMemoController({
+  view,
+  backend: tauriBackend(),
+  platform: detectPlatform(navigator.userAgent),
+  osDark: dark.matches,
+});
+
+text.addEventListener('input', () => controller.input(text.value));
+gear.addEventListener('click', () => void controller.openSettings());
+dark.addEventListener('change', (e) => controller.setOsDark(e.matches));
+
+void controller.start().then(() => text.focus());
