@@ -5,6 +5,7 @@ mod browser_args;
 mod commands;
 #[cfg(feature = "e2e")]
 mod e2e;
+mod perf;
 mod quit;
 mod saver;
 mod shortcut;
@@ -66,6 +67,7 @@ fn read_initial_memo(dir: &std::path::Path) -> Result<(String, Option<String>), 
 
 fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let (config_dir, default_save_dir) = dirs(app)?;
+    perf::init(&config_dir);
     let loaded = storage::load_settings(&config_dir.join("settings.json"));
     if let Some(to) = &loaded.quarantined {
         eprintln!(
@@ -123,19 +125,24 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     shortcut::register(handle, &settings.hotkey);
     tray::create(handle)?;
 
-    // 自動起動の設定を OS に合わせる
-    let al = handle.autolaunch();
-    if al.is_enabled().unwrap_or(false) != settings.autostart {
-        let r = if settings.autostart {
-            al.enable()
-        } else {
-            al.disable()
-        };
+    // 自動起動の設定を OS に合わせる。Windows ではレジストリを読み書きするので、
+    // 起動の流れを待たせないよう別スレッドで行う（詳細設計 3.4・8.1）
+    let bg = handle.clone();
+    let autostart = settings.autostart;
+    std::thread::spawn(move || sync_autostart(&bg, autostart));
+
+    perf::record(perf::names::STARTUP_SETUP, perf::since_start());
+    Ok(())
+}
+
+fn sync_autostart(app: &tauri::AppHandle, want: bool) {
+    let al = app.autolaunch();
+    if al.is_enabled().unwrap_or(false) != want {
+        let r = if want { al.enable() } else { al.disable() };
         if let Err(e) = r {
             eprintln!("pin-memo: 自動起動を合わせられませんでした: {e}");
         }
     }
-    Ok(())
 }
 
 macro_rules! handlers {
@@ -149,12 +156,14 @@ macro_rules! handlers {
             commands::open_settings,
             commands::hotkey_status,
             commands::flush_done,
+            commands::perf_mark,
             $($extra),*
         ]
     };
 }
 
 pub fn run() {
+    perf::mark_start();
     let builder = tauri::Builder::default()
         // single-instance は最初に登録する（2 つ目の起動は、今のメモを出して終わる）
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -164,7 +173,7 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        window::toggle(app);
+                        window::on_hotkey(app);
                     }
                 })
                 .build(),

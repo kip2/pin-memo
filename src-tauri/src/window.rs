@@ -1,7 +1,7 @@
 //! メモウィンドウの表示・非表示・配置・大きさ（F-002・F-007・F-008・F-009）と設定ウィンドウ。
 
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pin_memo_core::placement::{place_window, Monitor, Rect};
 use pin_memo_core::settings::WindowSize;
@@ -12,6 +12,7 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
+use crate::perf;
 use crate::state::{lock, AppState};
 
 pub const MEMO: &str = "memo";
@@ -92,13 +93,36 @@ fn do_hide<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>) {
 }
 
 /// 表示・非表示を切り替える（ホットキー・トレイ・E2E のコマンドが同じものを呼ぶ）。
-pub fn toggle<R: Runtime>(app: &AppHandle<R>) {
-    let Some(w) = memo(app) else { return };
+///
+/// ウィンドウは作り直さず、見せ方を変えるだけ。ファイルや設定は読まない（詳細設計 8.1）。
+pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Option<VisibilityAction> {
+    let w = memo(app)?;
     let state = app.state::<AppState>();
     let action = lock(&state.visibility).toggle();
     match action {
         VisibilityAction::Show => do_show(&w),
         VisibilityAction::Hide => do_hide(app, &w),
+    }
+    Some(action)
+}
+
+/// ホットキーを受けたとき。計測が有効なら時間を記録し、出したときは画面に `perf-ping` を送る。
+pub fn on_hotkey<R: Runtime>(app: &AppHandle<R>) {
+    if !perf::enabled() {
+        toggle(app);
+        return;
+    }
+    let at = Instant::now();
+    perf::hotkey_pressed(at);
+    match toggle(app) {
+        Some(VisibilityAction::Show) => {
+            perf::record(perf::names::HOTKEY_SHOW, at.elapsed());
+            let _ = app.emit_to(MEMO, "perf-ping", ());
+        }
+        Some(VisibilityAction::Hide) => {
+            perf::record(perf::names::HOTKEY_HIDE, at.elapsed());
+        }
+        None => {}
     }
 }
 
@@ -167,7 +191,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             api.prevent_close();
             let state = app.state::<AppState>();
             if lock(&state.visibility).is_shown() {
-                toggle(app);
+                let _ = toggle(app);
             }
         }
         WindowEvent::Resized(size) => {

@@ -17,7 +17,9 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "toggle" => window::toggle(app),
+            "toggle" => {
+                let _ = window::toggle(app);
+            }
             "settings" => {
                 if let Err(e) = window::open_settings(app) {
                     eprintln!("pin-memo: 設定を開けませんでした: {e}");
@@ -33,7 +35,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 ..
             } = event
             {
-                window::toggle(tray.app_handle());
+                let _ = window::toggle(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {

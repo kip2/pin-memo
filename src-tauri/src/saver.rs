@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use pin_memo_core::autosave::{AutoSave, FinishOutcome, Phase};
 use pin_memo_core::storage;
 
+use crate::perf;
+
 /// 書き込みに失敗したあと、次の要求がなくても書き直すまでの時間（詳細設計 6 章）。
 pub const RETRY_DELAY: Duration = Duration::from_secs(5);
 
@@ -114,9 +116,9 @@ impl Saver {
         changed
     }
 
-    /// 受け取った最新の中身（画面を読み直したときに渡す）。
-    pub fn latest(&self) -> String {
-        self.shared.lock().auto.latest().to_string()
+    /// 受け取った最新の中身（画面を読み直したときに渡す）。複製せずに共有する。
+    pub fn latest(&self) -> Arc<str> {
+        self.shared.lock().auto.latest_shared()
     }
 
     pub fn target(&self) -> PathBuf {
@@ -241,7 +243,9 @@ fn worker_loop(shared: &Shared) {
             }
         };
 
+        let began = Instant::now();
         let result = write(&job.dir, &job.content);
+        perf::record(perf::names::SAVE_WRITE, began.elapsed());
 
         let event = {
             let mut g = shared.lock();

@@ -36,7 +36,7 @@ pub struct DiskState {
 /// ホットキー・トレイと同じ表示・非表示の処理を呼ぶ。
 #[tauri::command]
 pub fn e2e_toggle_visibility<R: Runtime>(app: AppHandle<R>) {
-    window::toggle(&app);
+    let _ = window::toggle(&app);
 }
 
 #[tauri::command]
