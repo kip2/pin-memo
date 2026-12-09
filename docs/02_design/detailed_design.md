@@ -2,55 +2,305 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 0.1（雛形） |
-| 最終更新 | 2026-12-09 |
+| 版 | 0.2 |
+| 最終更新 | 2026-12-10 |
 | 対応する基本設計 | [basic_design.md](basic_design.md) |
 
 ## 1. ディレクトリ構成
 
 ```text
 pin-memo/
-├── CLAUDE.md            # Claude Code 向け作業ルール
-├── README.md
-├── CHANGELOG.md
-├── env.example          # 環境変数の例（実値は .env、コミットしない）
-├── .claude/             # Claude Code の安全設定（サンドボックス・権限ルール）
-├── .githooks/           # git のフック（main / develop の保護）
-├── .github/rulesets/    # GitHub のブランチ保護の設定
-├── docs/                # ドキュメント
-├── scripts/             # 補助スクリプト
-└── （ソースコードは未定）
+├── Cargo.toml               # Cargo のワークスペース（core と src-tauri）
+├── package.json             # 画面（Vite + TypeScript）、テスト、E2E の道具
+├── pnpm-lock.yaml
+├── tsconfig.json
+├── biome.json
+├── vite.config.ts           # Vite と Vitest の設定
+├── stryker.config.json      # StrykerJS（ミューテーション、画面側）
+├── deny.toml                # cargo-deny の設定
+├── themes.json              # テーマの配色（画面と core が同じものを読む。唯一の出どころ）
+├── index.html               # メモウィンドウ
+├── settings.html            # 設定ウィンドウ
+├── src/                     # 画面（TypeScript）
+│   ├── lib/                 # 判断を持つモジュール（DOM に触らない。テストの主な対象）
+│   │   ├── autosave.ts      # 入力が止まってからの保存（デバウンス）と、すぐの保存（flush）
+│   │   ├── appearance.ts    # 表示モード × OS のテーマ × テーマの持つ配色 → 使う配色
+│   │   ├── themes.ts        # themes.json の読み込み、CSS 変数への変換、コントラスト比
+│   │   ├── hotkeyLabel.ts   # キーの文字列 → バーに出す表示（Win+Shift+E など）
+│   │   ├── hotkeyCapture.ts # キーボードの入力 → キーの文字列（設定画面のキー入力欄）
+│   │   ├── settingsForm.ts  # 設定フォームの値の検証と、設定オブジェクトへの変換
+│   │   ├── settings.ts      # 設定の型と既定値（core と同じ形）
+│   │   └── ipc.ts           # Tauri のコマンドと知らせ（イベント）の名前と呼び方
+│   ├── memo/main.ts         # メモウィンドウの組み立て（DOM とモジュールをつなぐだけ）
+│   ├── memo/controller.ts   # メモ画面の動き（DOM から切り離した部分。モデルベーステストの対象）
+│   ├── settings/main.ts     # 設定ウィンドウの組み立て
+│   └── styles/              # CSS（CSS 変数でテーマを当てる）
+├── tests/                   # 画面側のテスト（Vitest + fast-check）
+├── crates/core/             # core のクレート（pin-memo-core、Tauri に依存しない）
+│   ├── src/
+│   │   ├── lib.rs
+│   │   ├── settings.rs      # 設定の型・既定値・検証・寛容な読み込み
+│   │   ├── storage.rs       # 原子的な書き込み、メモと設定の読み書き
+│   │   ├── hotkey.rs        # キーの解釈・正規化・禁止の組み合わせ
+│   │   ├── placement.rs     # 画面の選択、中央の位置と大きさの計算
+│   │   ├── autosave.rs      # 自動保存の状態の移り変わり（TLA+ の仕様と同じ動作）
+│   │   ├── visibility.rs    # 表示・非表示の状態
+│   │   └── theme.rs         # テーマの一覧と配色の決め方（themes.json を埋め込む）
+│   └── tests/               # 結合・プロパティベース・モデルベースのテスト
+├── src-tauri/               # アプリのクレート（Tauri との接続層）
+│   ├── Cargo.toml           # feature `e2e` を持つ
+│   ├── tauri.conf.json
+│   ├── capabilities/        # ウィンドウごとの権限（使うものだけ）
+│   ├── icons/
+│   └── src/
+│       ├── main.rs
+│       ├── lib.rs           # 組み立て（プラグイン、ウィンドウ、トレイ、ホットキー）
+│       ├── commands.rs      # IPC のコマンド
+│       ├── saver.rs         # core の AutoSave を使って書き込みを 1 本ずつ流す
+│       ├── window.rs        # メモウィンドウの表示・非表示・配置・大きさ
+│       ├── tray.rs          # タスクトレイ
+│       ├── shortcut.rs      # グローバルホットキーの登録
+│       └── e2e.rs           # feature `e2e` のときだけ入るテスト用のコマンド
+├── spec/                    # TLA+（AutoSave.tla、AutoSave.cfg）
+├── e2e/                     # WebdriverIO + tauri-driver の E2E
+├── scripts/tlc.sh           # TLC をローカルで流す（tla2tools.jar を版固定・チェックサム確認で取得）
+├── .github/workflows/       # ci.yml、mutation.yml
+└── docs/
 ```
+
+ビルドの道具（`.cargo-home/`、`.tools/`、`target/`、`node_modules/`、`dist/`）は `.gitignore` に入れる。
 
 ## 2. モジュール設計
 
-| モジュール | 責務 | 主な関数・クラス |
+### 2.1 core（`crates/core`、クレート名 `pin-memo-core`）
+
+| モジュール | 責務 | 主な関数・型 |
 |---|---|---|
-| （未定） | | |
+| `settings` | 設定の型・既定値・検証。壊れた JSON でも落ちずに既定値で埋める | `Settings`、`Settings::default()`、`Settings::from_json_lenient(&str) -> (Settings, Vec<Warning>)`、`Settings::validate(&self) -> Result<(), Vec<SettingsError>>`、`Settings::to_json()` |
+| `storage` | ファイルを壊さずに書く。メモ・設定の読み書き | `write_atomic(path, bytes) -> io::Result<()>`、`read_memo(dir) -> io::Result<String>`、`write_memo(dir, &str)`、`load_settings(path) -> LoadedSettings`、`save_settings(path, &Settings)`、`memo_path(dir)`、`cleanup_stale_temp(dir)` |
+| `hotkey` | キーの文字列の解釈・正規化・禁止の判定 | `Hotkey { mods: Modifiers, key: Key }`、`Hotkey::parse(&str) -> Result<Hotkey, HotkeyError>`、`Hotkey::to_string()`（正規化した形）、`is_reserved(&Hotkey) -> bool`、`DEFAULT_HOTKEY = "Super+Shift+E"` |
+| `placement` | マウスのある画面の作業領域の中央に、収まる大きさで置く | `Monitor { work_area: Rect, scale: f64 }`、`place_window(monitors, cursor, logical_size, min) -> Option<Placement>`、`clamp_size(...)` |
+| `autosave` | 保存の要求・書き込み・保存先の変更・終了の状態の移り変わり | `AutoSave`、`submit`、`start_write`、`finish_write`、`change_dir`、`request_quit`、`flush_received`、`can_quit`。詳しくは 3.2 |
+| `visibility` | メモの表示・非表示 | `Visibility { Shown, Hidden }`、`toggle() -> VisibilityAction` |
+| `theme` | テーマの一覧と、表示モードからの配色の決め方 | `ThemeCatalog::builtin()`、`theme_ids()`、`resolve_scheme(theme, mode, os_dark) -> Scheme` |
+
+### 2.2 接続層（`src-tauri`）
+
+| モジュール | 責務 |
+|---|---|
+| `lib.rs` | プラグイン（global-shortcut、autostart、dialog、single-instance）の登録、状態（`AppState`）の用意、起動時の設定の読み込み・ウィンドウの配置・ホットキーの登録 |
+| `commands.rs` | 3.1 の IPC コマンド |
+| `saver.rs` | `Mutex<AutoSave>` を持ち、要求が来たら書き込みを 1 本ずつ流す（同時に 2 つ書かない） |
+| `window.rs` | 表示・非表示（表示し直すときに最前面を付け直す）、起動時の配置、大きさの変更を間引いて保存 |
+| `tray.rs` | トレイのアイコンとメニュー（表示／隠す、設定を開く、終了） |
+| `shortcut.rs` | core の `Hotkey` を Tauri の `Shortcut` に変えて登録。失敗したら知らせを出す |
+| `e2e.rs` | feature `e2e` のときだけ。`e2e_toggle_visibility`、`e2e_window_state`、`e2e_restart_state` を提供する |
+
+### 2.3 画面
+
+| モジュール | 責務 | 主な関数 |
+|---|---|---|
+| `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers })`、`.input(text)`、`.flush()`、`.dispose()` |
+| `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
+| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`themeVars(theme, scheme)`、`contrastRatio(a, b)` |
+| `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
+| `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
+| `settingsForm.ts` | 設定フォームの検証 | `parseForm(values) -> { ok: Settings } \| { errors }` |
+| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController(deps)` |
 
 ## 3. 処理フロー
 
-<!-- 主要な処理ごとにシーケンス図や手順を書く。 -->
-（未定）
+### 3.1 IPC（画面 ⇔ 接続層）
+
+コマンド（画面 → 接続層。`invoke`）:
+
+| コマンド | 引数 | 戻り値 | 用途 |
+|---|---|---|---|
+| `load_memo` | なし | `string` | 起動時の本文 |
+| `save_memo` | `{ text: string }` | `void` | 保存の要求（core の `submit`）。書き込みは裏で流す |
+| `get_settings` | なし | `Settings` | 今の設定 |
+| `update_settings` | `{ settings: Settings }` | `UpdateResult`（`{ hotkeyRegistered: bool, errors: string[] }`） | 設定の保存と反映。検証は core。キーの登録に失敗しても他の項目は保存する |
+| `choose_save_dir` | なし | `string \| null` | dialog でフォルダを選び、保存先を変える（core の `change_dir`） |
+| `open_settings` | なし | `void` | 設定ウィンドウを開く（1 つだけ） |
+| `hotkey_status` | なし | `{ hotkey: string, registered: bool }` | バーの表示と知らせ |
+| `flush_done` | なし | `void` | 終了前の保存を送り終えた（core の `flush_received`） |
+
+知らせ（接続層 → 画面。`emit`）:
+
+| イベント | 中身 | 用途 |
+|---|---|---|
+| `settings-changed` | `Settings` | メモ・設定の両ウィンドウに反映 |
+| `hotkey-status` | `{ hotkey, registered }` | バーの表示と、登録できなかったときの知らせ |
+| `flush-request` | `{ reason: "hide" \| "quit" }` | 隠す前・終了前に、待たずに保存してもらう |
+| `save-error` | `{ message }` | 書き込みに失敗した（バーに知らせを出す） |
+
+### 3.2 自動保存（core の `AutoSave` と TLA+ の対応）
+
+画面は入力のたびにデバウンスし、止まって 500 ミリ秒で `save_memo` を呼ぶ。接続層は要求を core の `AutoSave` に入れ、書き込みを 1 本ずつ流す。
+
+```mermaid
+sequenceDiagram
+  participant UI as 画面（autosave.ts）
+  participant A as 接続層（saver.rs）
+  participant C as core（AutoSave）
+  participant D as ディスク
+  UI->>A: save_memo(text)
+  A->>C: submit(text)
+  loop 書くものがある間
+    A->>C: start_write()
+    C-->>A: WriteJob（中身・保存先）
+    A->>D: write_atomic
+    A->>C: finish_write(結果)
+  end
+  Note over A,UI: 終了: request_quit → flush-request → UI が save_memo と flush_done → can_quit で終わる
+```
+
+`AutoSave` の状態:
+
+| 項目 | 意味 |
+|---|---|
+| `pending: Option<String>` | まだ書いていない最新の要求（新しい要求が来たら置き換える） |
+| `writing: Option<WriteJob>` | 書き込み中の仕事（1 つまで） |
+| `latest: Option<String>` | 受け取った最新の中身（保存先を変えたとき、新しい場所に書く） |
+| `target: PathBuf` | 今の保存先のフォルダ |
+| `phase: Running \| Quitting { flushed } \| Done` | 終了の進み具合 |
+
+仕様（`spec/AutoSave.tla`）と実装の対応表:
+
+| TLA+ の動作 | core（`autosave.rs`） | 画面 | モデルベーステストの操作 |
+|---|---|---|---|
+| `Type(v)` | —（画面の中だけ） | `autosaver.input` | `Type` |
+| `TimerFire` | `submit` | デバウンスの時間切れ → `save_memo` | `Tick` |
+| `Hide` | `submit`（`flush-request` hide のあと） | `autosaver.flush` | `Hide` |
+| `StartWrite` | `start_write` | — | `StartWrite` |
+| `FinishWrite` | `finish_write(Ok)` | — | `FinishWrite` |
+| `ChangeDir(p)` | `change_dir` | `choose_save_dir` | `ChangeDir` |
+| `RequestQuit` | `request_quit` | — | `Quit` の前半 |
+| `Flush` | `submit` ＋ `flush_received` | `flush` ＋ `flush_done` | `Quit` の中 |
+| `QuitDone` | `can_quit` が真 → 終了 | — | `Quit` の後半 → `Restart` |
+
+不変条件と性質（TLA+ とモデルベーステストで同じものを確かめる）:
+
+- `AtMostOneWrite`: 書き込み中の仕事は 1 つまで
+- `DiskHoldsTypedContent`: どの保存先のディスクの中身も、いつか入力された中身（または空）
+- `QuitSavesLatest`: 終了が終わったら、今の保存先のディスクの中身は最後に入力した中身
+- `IdleMeansSaved`: 要求も書き込み中もないとき、今の保存先には受け取った最新の中身がある（保存先を変えた直後も含む）
+- `QuitEventuallyDone`（活性）: 終了を求めたら、いつか終わる（公平性の下で）
+
+書き込みの失敗（読み取り専用など）は TLA+ では扱わず、core のテストで確かめる。失敗したら、その中身を `pending` に戻し（新しい要求があればそちらを優先）、`save-error` を出す。次の要求か 5 秒後の再試行で書き直す。
+
+終了のときに画面が応答しない場合（固まった等）は、接続層が 2 秒待ってから、受け取っている最新の中身を書いて終わる。
+
+### 3.3 表示・非表示
+
+- ホットキー・トレイの左クリック・トレイのメニュー「表示／隠す」は、同じ `toggle_visibility` を呼ぶ。
+- 隠すとき: `flush-request(hide)` を出し、ウィンドウを隠す（保存は裏で続く）。
+- 表示するとき: ウィンドウを出し、最前面を付け直し、本文にフォーカスを当てる。
+
+### 3.4 起動
+
+1. 設定ファイルを読む（壊れていれば既定値で埋め、壊れたファイルは `settings.json.broken` に退避）。
+2. 保存先の残りかすの一時ファイル（`.memo.txt.tmp-*`）を消す。
+3. メモウィンドウの大きさを設定から決め、マウスのある画面の作業領域の中央に置く（`place_window`）。
+4. ホットキーを登録する。失敗したら `hotkey-status` で知らせる。
+5. トレイを出す。自動起動の設定を OS に合わせる。
 
 ## 4. データ設計
 
-<!-- 保存するデータ、テーブル・キー構造など。 -->
-（未定）
+### 4.1 メモ
+
+- `<保存先>/memo.txt`、UTF-8、BOM なし。改行は入力されたまま（変換しない）。
+- 原子的な書き込み: 同じフォルダに `.memo.txt.tmp-<乱数>` を作って書き、`sync_all` してから `rename` で置き換える（Windows でも `std::fs::rename` は置き換えができる）。失敗したら一時ファイルを消す。
+- 保存先の既定: アプリのデータフォルダ（`%APPDATA%\com.pinmemo.app`）。
+
+### 4.2 設定（`settings.json`）
+
+置き場所はアプリの設定フォルダ（保存先を変えても動かさない）。キーは camelCase。
+
+| 項目 | 型 | 既定値 | 検証（外れたら既定値） |
+|---|---|---|---|
+| `version` | number | `1` | 1 だけ |
+| `theme` | string | `"mono"` | `themes.json` の ID のどれか |
+| `appearance` | `"system" \| "light" \| "dark"` | `"system"` | 3 つのどれか |
+| `hotkey` | string | `"Super+Shift+E"` | `Hotkey::parse` が通り、禁止の組み合わせでない |
+| `saveDir` | string \| null | `null`（既定のフォルダ） | 絶対パス。null は既定 |
+| `fontSize` | number | `14` | 10〜32 の整数 |
+| `fontFamily` | string | `"system"` | 1〜64 文字。制御文字と `;{}<>"\` を含まない。`"system"` は OS の標準フォント |
+| `opacity` | number | `100` | 30〜100 の整数（%） |
+| `autostart` | boolean | `false` | — |
+| `windowSize` | `{ width, height }` | `{ 320, 240 }` | 論理ピクセル。幅 200〜4000、高さ 120〜4000 |
+
+寛容な読み込み: JSON として読めなければ全部を既定値に、読めれば項目ごとに検証して、外れた項目だけ既定値にする。知らない項目は捨てる。
+
+### 4.3 キーの文字列
+
+- 形: 修飾キーを `Ctrl`、`Alt`、`Shift`、`Super` の順に `+` でつなぎ、最後に主キー。例: `Super+Shift+E`。
+- 読むときは大文字・小文字を区別せず、別名（`Control`、`Win`、`Cmd`、`Meta`、`Option`）も受け付けて、上の形に正規化する。
+- 主キー: `A`〜`Z`、`0`〜`9`、`F1`〜`F24`、`Space`。
+- 弾くもの:
+  - 修飾キーがない、または `Shift` だけ（文字入力と区別できない）。ただし `F1`〜`F24` は修飾キーなしも弾く。
+  - Windows が使う組み合わせ: `Super` だけ＋文字・数字（Win+E、Win+L など全般）、`Super+Shift+S`、`Super+Shift+M`、`Super+Shift+<数字>`、`Super+Ctrl+D`、`Super+Ctrl+F4`、`Super+Alt+<文字・数字>`（Xbox Game Bar）、`Super+Ctrl+Shift+B`、`Alt+F4`、`Alt+Space`。
+- 表示（バー）: Windows では `Super` を `Win` と出す（`Win+Shift+E`）。macOS・Linux では `Super`。
+
+### 4.4 テーマ（`themes.json`）
+
+```json
+{
+  "themes": [
+    {
+      "id": "catppuccin",
+      "name": "Catppuccin",
+      "group": "popular",
+      "source": "https://github.com/catppuccin/catppuccin",
+      "license": "MIT",
+      "variants": {
+        "light": { "label": "Latte", "bg": "#eff1f5", "fg": "#4c4f69", "bar": "#e6e9ef", "barFg": "#4c4f69", "accent": "#1e66f5" },
+        "dark":  { "label": "Mocha", "bg": "#1e1e2e", "fg": "#cdd6f4", "bar": "#181825", "barFg": "#cdd6f4", "accent": "#89b4fa" }
+      }
+    }
+  ]
+}
+```
+
+- `group` は `simple`（シンプルな色）か `popular`（人気のテーマ）。
+- `variants` は `light` と `dark` の少なくとも片方。片方だけのテーマは、表示モードにかかわらずその配色を使い、設定画面に「このテーマはダークだけです」などと出す。
+- 色は `bg`（本文の背景）、`fg`（本文の文字）、`bar`（バーの背景）、`barFg`（バーの文字）、`accent`（フォーカスの枠など）。`fg/bg` と `barFg/bar` のコントラスト比は 4.5:1 以上（テストで全組み合わせを確かめる）。
+- 透明度はウィンドウ全体ではなく背景色の不透明度として当てる（文字は薄くしない）。
+- 出典とライセンスは [docs/06_themes.md](../06_themes.md) に記す。
 
 ## 5. 設定値・環境変数
 
+アプリは環境変数を使わない。開発用の環境変数だけがある。
+
 | 変数名 | 説明 | 必須 | 例 |
 |---|---|---|---|
-| （未定） | | | |
+| `CARGO_HOME` | サンドボックスで `~/.cargo` に書けないとき、プロジェクトの中に向ける | 任意 | `$PWD/.cargo-home` |
+| `PIN_MEMO_CONFIG_DIR` | E2E の組み立て（feature `e2e`）だけが読む。設定・メモの置き場所を一時フォルダに向ける | E2E のみ | `/tmp/pin-memo-e2e` |
+| `TLA2TOOLS_VERSION` | `scripts/tlc.sh` が取得する tla2tools.jar の版（既定はスクリプトに固定） | 任意 | `1.8.0` |
 
 ## 6. エラー処理・ログ
 
-（未定）
+| 起きること | 扱い |
+|---|---|
+| 設定ファイルが壊れている | 既定値で埋めて起動し、壊れたファイルを `settings.json.broken` に退避する |
+| メモの書き込みに失敗 | 中身を捨てずに持ち続け、`save-error` でバーに知らせ、5 秒後と次の入力で書き直す |
+| メモの読み込みに失敗（ファイルがない） | 空のメモで始める |
+| メモの読み込みに失敗（読めない・UTF-8 でない） | 空で始めると上書きしてしまうので、`memo.txt` を `memo.txt.unreadable-<時刻>` に退避してから空で始め、知らせる |
+| ホットキーの登録に失敗 | 他の設定はそのまま。バーと設定画面に「キーを登録できませんでした」と出す |
+| 保存先の変更で新しい場所に書けない | 保存先を元に戻し、設定画面に知らせる |
+
+ログは標準エラーに出す（`log` の代わりに `eprintln!`。依存を増やさないため）。
 
 ## 7. テスト方針
 
-| 種類 | 対象 | 方法 |
+| 種類 | 対象 | 方法・置き場所 |
 |---|---|---|
-| 単体テスト | （未定） | |
-| 結合テスト | （未定） | |
+| ユニット（Rust） | core の各モジュール | 各モジュールの `#[cfg(test)]` |
+| 結合（Rust） | core ＋ 実ファイル | `crates/core/tests/storage_it.rs`（`tempfile`） |
+| プロパティベース（Rust） | 基本設計 7.2 の core の性質 | `crates/core/tests/properties.rs`（`proptest`） |
+| モデルベース（Rust） | 自動保存・表示・設定・保存先・再起動 | `crates/core/tests/model.rs`（`proptest-state-machine`）。操作の名前は 3.2 の対応表 |
+| ユニット・プロパティ・モデル（画面） | `src/lib/`、`src/memo/controller.ts` | `tests/*.test.ts`（Vitest + jsdom + fast-check） |
+| コントラスト | すべてのテーマ × 配色 | `tests/themes.test.ts` と core の `theme` のテスト |
+| E2E | 組み立てたアプリ | `e2e/`（WebdriverIO + tauri-driver、feature `e2e`） |
+| 形式検証 | 自動保存 | `spec/AutoSave.tla`、`scripts/tlc.sh` |
+| ミューテーション | core と `src/lib/` | cargo-mutants、StrykerJS（`mutation.yml`） |
