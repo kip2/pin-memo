@@ -21,6 +21,22 @@
 - 2026-12-10: WebdriverIO + tauri-driver の E2E、StrykerJS の設定（`stryker.config.json`）。
 - 2026-12-10: GitHub Actions の CI（`ci.yml`、`ci-ok` にまとめる）・ミューテーション（`mutation.yml`）と cargo-deny の設定（`deny.toml`）。
 - 2026-12-10: `docs/03_usage.md` に使い方・開発のしかた・テストの流し方・Windows の実機の確認リストを追加。
+- 2026-12-10: 計測の仕組み。環境変数 `PIN_MEMO_PERF=1` で起動すると、起動・ホットキーから表示・書き込みの時間を `perf.log` に書く（`perf_mark` コマンド・`perf-ping` イベント）。Windows で常駐メモリ（WebView2 を含む）と入力中の CPU を計る手順を `docs/03_usage.md` 5.5 に追加。
+- 2026-12-10: 依存を足さないベンチマーク（`crates/core/tests/bench.rs`、`--ignored` で流す）。
+- 2026-12-10: 要件に性能の計る項目とメモリの項目、基本設計 11 章・詳細設計 8 章に性能とメモリの方針を追加（Q-014）。
+
+### 変更
+
+- 2026-12-10: 速度とメモリの改善（Q-014）。
+  - 入力のたびに本文全体を読まず、保存するときだけ読む。前に送った中身と同じなら保存の要求を送らない（終了のときは送る）。
+  - 起動時の画面の待ち受けをまとめて待つ。自動起動の OS への反映を別スレッドに回す。
+  - core の自動保存が本文を `Arc<str>` で共有し、保存のたびに複製しない。
+  - Vite でソースマップを出さないことを明示し、modulePreload のポリフィルを外した。
+  - TLA+ の仕様に、同じ中身を送らない判定（`Revert`・`sent`・`SentIsLatest`・`NoUnsentInput`）を足した。
+
+### 削除
+
+- 2026-12-10: 使っていない `@tauri-apps/plugin-dialog`（JavaScript 側）を依存から外した（ダイアログは Rust 側から開く）。
 
 ### 修正
 

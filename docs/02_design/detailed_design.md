@@ -370,4 +370,79 @@ sequenceDiagram
 | コントラスト | すべてのテーマ × 配色 | `tests/themes.test.ts` と core の `theme` のテスト |
 | E2E | 組み立てたアプリ | `e2e/`（WebdriverIO + tauri-driver、feature `e2e`）。設定は `e2e/wdio.conf.ts`、場面は `e2e/specs/memo.e2e.ts`。失敗したときの画面は `e2e/.artifacts/` |
 | 形式検証 | 自動保存 | `spec/AutoSave.tla`、`scripts/tlc.sh` |
+| ベンチマーク | core の書き込み・自動保存 | `crates/core/tests/bench.rs`（`#[ignore]`。8.4） |
 | ミューテーション | core と `src/lib/`・`src/memo/controller.ts` | cargo-mutants、StrykerJS（`stryker.config.json`、`mutation.yml`）。スコアでは落とさない |
+
+## 8. 性能とメモリ
+
+方針は [基本設計 11 章](basic_design.md)、経緯は [Q-014](../04_qa_log.md)。数値の目標は、実機で計ってから決める（要件の未決事項 2）。
+
+### 8.1 入れた削り方
+
+| 対象 | やっていること | 効くはずのもの |
+|---|---|---|
+| ホットキー | メモウィンドウは起動時に 1 度だけ作り、隠す・出すは `hide`・`show` だけにする。ホットキーの処理（`window::on_hotkey` → `toggle`）は、表示の状態を切り替えて、表示・最前面・フォーカス（隠すときは `flush-request` と `hide`）を呼ぶだけ。ファイル・設定は読まない | ホットキーから表示まで |
+| 起動（接続層） | 自動起動の OS への反映（Windows ではレジストリの読み書き）を別スレッドに回し、setup を待たせない。設定ウィンドウは起動時に作らない | 起動 |
+| 起動（画面） | 待ち受け（`listen`）4 つを `Promise.all` でまとめて待つ（IPC の往復が 4 回分から 1 回分に）。そのあと `load_memo`・`get_settings`・`hotkey_status` もまとめて待つ（前から） | 起動 |
+| 入力 | キーを打つたびに走るのは、デバウンスのタイマーの掛け直しだけ。本文全体（`textarea.value`）は読まず、読む関数を渡す。読むのは送るときだけ | 入力中の CPU（メモが大きいほど効く） |
+| 保存 | 前に送った中身と同じなら `save_memo` を送らない（打って消したとき、隠すとき）。終了の Flush は同じでも送る。書き込みは今のまま専用のスレッド（`saver.rs`）で行う | 入力・保存の軽さ（IPC・ディスクの書き込みを減らす） |
+| メモリ（core） | `AutoSave` の `pending`・`latest`・`WriteJob.content` は `Arc<str>` で同じ本文を共有する。前は 1 回の保存で本文を 2 回複製し、書き込み中は最大 3 つ持っていた。`Saver::latest` も複製せずに返す | 保存のときのメモリと時間（メモが大きいほど効く） |
+| メモリ（WebView） | 設定ウィンドウは `open_settings` で初めて作り、閉じたら破棄する（Tauri の既定。`on_window_event` はメモウィンドウの閉じるだけを止める）。開いていない間は WebView のメモリを使わない | 常駐メモリ |
+| メモリ（タイマー） | 隠している間に動くものは置かない（画面はデバウンスのタイマーだけで、入力がなければ動かない。接続層の保存のスレッドは要求が来るまで眠る。大きさの保存の待ちは、大きさを変えたときだけ） | 隠しているときの CPU |
+| 画面の依存 | 実行時の依存は `@tauri-apps/api` だけ（使っていなかった `@tauri-apps/plugin-dialog` を外した。ダイアログは Rust 側から開く） | 組み立ての大きさ |
+| 組み立て | 8.3 | 起動・大きさ |
+
+### 8.2 計測の仕組み（`PIN_MEMO_PERF`）
+
+環境変数 `PIN_MEMO_PERF=1` で起動したときだけ、設定のフォルダの `perf.log`（Windows は `%APPDATA%\com.pinmemo.app\perf.log`）に 1 行ずつ追記する。オフのとき（ふだん）は、有効かを見るだけで何もしない（画面も `perf-ping` を待ち受けない）。リリース版のまま計れる。
+
+1 行の形: `<UNIX 時刻（ミリ秒）>\t<名前>\t<ミリ秒>`
+
+| 名前 | 計る区間 | 記録する場所 |
+|---|---|---|
+| `startup.setup_ms` | 起動（`run` の始まり）→ setup の終わり（設定・メモの読み込み、配置、ホットキー、トレイ） | `lib.rs` |
+| `startup.ready_ms` | 起動 → 画面が本文を出して入力を受け付けた（`perf_mark("ready")`） | `commands::perf_mark` |
+| `hotkey.show_ms` | ホットキーを受けた → 出す処理（表示・最前面・フォーカス）が戻った | `window::on_hotkey` |
+| `hotkey.painted_ms` | ホットキーを受けた → 出した画面が次の描画を終えた（`perf-ping` → `requestAnimationFrame` → `perf_mark("shown")`） | `commands::perf_mark` |
+| `hotkey.hide_ms` | ホットキーを受けた → 隠す処理が戻った | `window::on_hotkey` |
+| `save.write_ms` | メモ 1 回の書き込み（一時ファイルに書き、`sync_all`、置き換え） | `saver.rs` |
+
+- 「起動」は、プロセスが `run` に入った時刻。OS がプロセスを作ってから `main` までの時間は入らない。実機では、ストップウォッチやタスクマネージャーと合わせて見る（[使い方 5.5](../03_usage.md)）。
+- 計測の印は `perf_mark` コマンドで受け取る。知らない名前は無視する。
+- 常駐メモリと入力中の CPU は、アプリの中からは計らない（WebView2 のプロセスはアプリの外にあるため）。タスクマネージャーで計る（使い方 5.5）。
+
+### 8.3 組み立ての設定
+
+`Cargo.toml` の `[profile.release]`: `codegen-units = 1`、`lto = true`、`opt-level = "s"`、`panic = "abort"`、`strip = true`（前から入っていた）。
+
+`opt-level` の比べ（2026-12-10、Linux x86_64 での `cargo build --release -p pin-memo` の実行ファイル。Windows の大きさとは違うが、差の向きは同じはず）:
+
+| `opt-level` | 実行ファイルの大きさ |
+|---|---|
+| `"s"`（採用） | 5,057,680 バイト（約 4.8 MiB） |
+| `3` | 6,833,424 バイト（約 6.5 MiB、+35%） |
+| `"z"` | 4,683,872 バイト（約 4.5 MiB。この変更のあとのコードで比べた。同じコードの `"s"` は 5,064,800 バイトなので -7.5%） |
+
+`"s"` にした。`"z"` はさらに小さいが、ループの最適化なども抑えるので、差の小ささ（約 0.4 MiB）に見合わないと判断した。アプリの重い部分は WebView（アプリの外のプロセス）とディスクの書き込みで、Rust の計算の速さはほとんど効かない。小さい方が読み込み（起動）とメモリ（コードの分）に効く。実機の計測で起動が遅ければ、3 と比べ直す。
+
+画面（Vite）: 最小化する、ソースマップを出さない、`modulePreload` のポリフィルを入れない（WebView2・WebKitGTK は対応済み）。
+
+### 8.4 ベンチマーク
+
+依存を足さず、`#[ignore]` を付けた計測用のテスト（`crates/core/tests/bench.rs`）で置く。
+
+```bash
+cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
+```
+
+| 計るもの | 結果（2026-12-10、Linux・tmpfs の上。ディスクの速さは実機と違う） |
+|---|---|
+| `write_memo`（1 KB・100 KB・1 MB） | 0.024 ms・0.070 ms・0.330 ms（中央値） |
+| `submit` → `start_write` → `finish_write`（1 MB） | 0.04 µs。共有する前の複製 2 回の分は 32.67 µs（100 KB では 2.75 µs） |
+
+### 8.5 計ってから決めること（未決）
+
+- 数値の目標（要件の未決事項 2）。
+- WebView2 の `MemoryUsageTargetLevel`（隠している間、WebView2 にメモリを減らすよう頼む）。Windows だけのコード（`webview2-com`）が要り、このサンドボックスでは Windows 向けに組み立てて確かめられない。出すときに戻す時間がかかるおそれもあるので、実機の値を見てから決める。
+- WebView2 の起動の引数（`additional_browser_args`）でメモリを減らす案。描画や透明のウィンドウへの影響を実機で確かめてから決める。
+- メモ画面の JS（約 13 KB、テーマの一覧を含む）を、さらに分ける・HTML に埋め込む案。読み込むファイルの数が起動に効くかを、計測の結果を見てから決める。

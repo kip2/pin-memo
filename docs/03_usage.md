@@ -87,6 +87,7 @@ CI（`.github/workflows/ci.yml`）と同じものをローカルで流せる。
 | 画面のテスト（Vitest + fast-check） | `pnpm test` |
 | 画面のカバレッジ（下限 80%） | `pnpm test:coverage` |
 | TLA+ の検査 | `scripts/tlc.sh`（7 章） |
+| ベンチマーク（core の書き込みと自動保存） | `cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture`（ふだんのテストでは流れない） |
 | ミューテーション（画面側） | `pnpm mutation`（レポートは `reports/mutation/mutation.html`） |
 | ミューテーション（core） | `cargo mutants -p pin-memo-core`（cargo-mutants を入れたとき） |
 | E2E | 上の E2E 用の組み立てのあと `pnpm test:e2e`（Linux は WebKitWebDriver と tauri-driver が要る。画面のない環境では `xvfb-run pnpm test:e2e`） |
@@ -109,6 +110,84 @@ CI（`.github/workflows/ci.yml`）と同じものをローカルで流せる。
 - [ ] 透明度を下げても文字は薄くならない
 - [ ] 保存先を OneDrive のフォルダに変えても保存できる
 - [ ] 2 つ目を起動しても増えず、今のメモが前に出る
+
+### 5.5 速さとメモリの計り方（Windows の実機）
+
+要件の非機能要件（性能・メモリ）の値を計る。結果は数値の目標を決めるのに使う（要件の未決事項 2）。リリース版（インストーラーで入れたもの）で計る。
+
+**準備**
+
+1. トレイの右クリック →「終了」で、動いている pin-memo を終わらせる（動いたままだと、2 つ目の起動は今のメモを出すだけで、計測が有効にならない）。
+2. PowerShell で、計測を有効にして起動する。
+
+   ```powershell
+   $env:PIN_MEMO_PERF = "1"
+   & "$env:LOCALAPPDATA\pin-memo\pin-memo.exe"
+   ```
+
+   入れた場所が違うときは、スタートメニューの pin-memo を右クリック →「ファイルの場所を開く」で確かめる。
+3. 時間は `%APPDATA%\com.pinmemo.app\perf.log` に追記される（1 行が `UNIX 時刻（ミリ秒）<Tab>名前<Tab>ミリ秒`）。
+
+**時間（perf.log）**
+
+| 名前 | 意味 | 計り方 |
+|---|---|---|
+| `startup.ready_ms` | 起動から、入力を受け付けるまで | 起動し直すたびに 1 行。PC を起動した直後（1 回目）と、2 回目以降を分けて 5 回ずつ |
+| `startup.setup_ms` | 起動から、接続層の準備が終わるまで | 同上（`ready_ms` との差が画面の読み込みの時間） |
+| `hotkey.show_ms` | ホットキーを受けてから、出す処理が終わるまで | Win+Shift+E で隠す・出すを 20 回ずつ。ほかのアプリ（ブラウザなど）を使っている最中にも押す |
+| `hotkey.painted_ms` | ホットキーを受けてから、出したメモが描かれるまで | 同上（体感にいちばん近い） |
+| `hotkey.hide_ms` | ホットキーを受けてから、隠す処理が終わるまで | 同上 |
+| `save.write_ms` | メモ 1 回の書き込み | ふつうに打つ。保存先を OneDrive にしたときも |
+
+まとめるときは、名前ごとに中央値と最大を出す:
+
+```powershell
+Import-Csv "$env:APPDATA\com.pinmemo.app\perf.log" -Delimiter "`t" -Header t,name,ms |
+  Group-Object name | ForEach-Object {
+    $v = $_.Group | ForEach-Object { [double]$_.ms } | Sort-Object
+    [pscustomobject]@{ name = $_.Name; n = $v.Count; median = $v[[int][math]::Floor($v.Count / 2)]; max = $v[-1] }
+  } | Format-Table
+```
+
+**常駐メモリ（WebView2 を含む合計）**
+
+pin-memo の画面は WebView2 のプロセス（`msedgewebview2.exe`、いくつかある）が描いている。`pin-memo.exe` だけを見ると小さく見えるので、必ず子のプロセスを含めて合計する。
+
+- タスクマネージャーで見る: 「プロセス」タブの「pin-memo」の行（左の矢印で開くと WebView2 のプロセスが並ぶ）の「メモリ」が合計。「詳細」タブで見るときは、`pin-memo.exe` と、その子の `msedgewebview2.exe` の「メモリ (アクティブなプライベート ワーキング セット)」を足す（ほかのアプリの `msedgewebview2.exe` を混ぜない）。
+- PowerShell で合計する（`pin-memo.exe` とその子孫を足す）:
+
+  ```powershell
+  $all = Get-CimInstance Win32_Process
+  $ids = @((Get-Process pin-memo).Id)
+  do {
+    $new = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object ProcessId)
+    $ids += $new
+  } while ($new.Count -gt 0)
+  Get-Process -Id $ids | Select-Object Name, Id, @{n='PrivateMB';e={[math]::Round($_.PrivateMemorySize64/1MB,1)}}, @{n='WorkingSetMB';e={[math]::Round($_.WorkingSet64/1MB,1)}} | Format-Table
+  Get-Process -Id $ids | Measure-Object PrivateMemorySize64, WorkingSet64 -Sum | ForEach-Object { "{0}: {1:N1} MB" -f $_.Property, ($_.Sum / 1MB) }
+  ```
+
+計る場面（それぞれ 1 分待ってから）:
+
+1. 起動した直後（出ている）
+2. ホットキーで隠したあと
+3. 設定を開いたとき
+4. 設定を閉じて、隠したあと（3 の前の値に戻るか）
+5. 半日ほど使ったあと、隠しているとき
+
+**入力中の CPU**
+
+```powershell
+# 上の $ids を作ってから。30 秒の間、メモに打ち続ける
+$before = (Get-Process -Id $ids | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
+Start-Sleep 30
+$after = (Get-Process -Id $ids | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
+"CPU: {0:N1} %（論理プロセッサ 1 つ分を 100%）" -f (($after - $before) / 30 * 100)
+```
+
+メモが短いとき（数行）と長いとき（1 万行ほど貼り付けたあと）の両方で計る。
+
+**結果の残し方**: PC の型番・CPU・メモリ・Windows の版と、上の値を Q&A ログに書く（または Claude に渡す）。
 
 ## 6. よくあるトラブル
 
