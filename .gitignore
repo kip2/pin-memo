@@ -25,3 +25,6 @@ __pycache__/
 .venv/
 dist/
 build/
+
+# TLA+ のツール（scripts/tlc.sh が取得する）
+.tools/

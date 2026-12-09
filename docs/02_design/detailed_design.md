@@ -187,6 +187,41 @@ sequenceDiagram
 - `IdleMeansSaved`: 要求も書き込み中もないとき、今の保存先には受け取った最新の中身がある（保存先を変えた直後も含む）
 - `QuitEventuallyDone`（活性）: 終了を求めたら、いつか終わる（公平性の下で）
 
+仕様の変数と実装の項目の対応:
+
+| TLA+ の変数 | 実装 | 補足 |
+|---|---|---|
+| `editor` | 画面の本文（`autosaver` が持つ今の中身） | 中身は版番号で表す。0 は起動時の中身、入力のたびに 1 増える |
+| `typed` | —（仕様だけの記録） | これまでに画面にあった中身の集合。`DiskHoldsTypedContent` に使う |
+| `timerArmed` | 画面のデバウンスのタイマー | 真なら、まだ送っていない入力がある |
+| `pending` | `AutoSave.pending` | `None` は `Option::None` |
+| `writing` | `AutoSave.writing`（`WriteJob` の中身・保存先） | |
+| `disk` | 保存先ごとのファイルの中身 | 書き込みはアトミック（`FinishWrite` で一度に置き換わる） |
+| `target` | `AutoSave.target` | |
+| `latest` | `AutoSave.latest` | 仕様では起動時の中身（0）から始まるので `Option` ではない |
+| `phase` | `AutoSave.phase` | `"flushing"` = `Quitting { flushed: false }`、`"quitting"` = `Quitting { flushed: true }` |
+| `frontendFrozen` | 接続層の 2 秒の待ち（3.2 末尾） | `RequestQuit` のときに真偽どちらにもなりうる |
+
+仕様の決めごと:
+
+- 画面が固まっている場合は、`RequestQuit` で `frontendFrozen` が真になる並びとして扱う。そのときの `Flush` は「接続層が 2 秒待って先へ進む」を表し、新しい中身は届かない。このため `QuitSavesLatest` は「ディスク = `latest`」を常に、「ディスク = `editor`」は画面が応答していたときだけ求める。
+- `Flush` のあと、画面は入力を受け付けない（`Type`・`TimerFire` は `running` と `flushing` の間だけ）。
+- `Hide` は、まだ送っていない入力があるときだけ送る。
+- `ChangeDir` は `running` の間だけ。書き込み中の仕事は古い保存先に書き終え、新しい保存先へは `pending`（なければ `latest`）を書く。
+- 終了したあとは `Terminated`（足踏み）だけが起きる。これで TLC のデッドロックの検査を有効のまま使える（`-deadlock` は付けない。本当に動けなくなる状態は見つけられる）。
+- `AtMostOneWrite` は、`writing` が 1 つの値なので今の形では必ず成り立つ。書き込みを複数持つ形に変えたときの見張りとして残す。
+- 弱公平性は `StartWrite`・`FinishWrite`・`Flush`・`QuitDone` に付ける。
+- 定数は `MaxEdits = 3`、`Paths = {p1, p2}`。2,592 状態で 1 秒ほどで終わる（2026-12-10、TLC 2.19 / tla2tools v1.7.4）。
+
+検査が働くことの確認（2026-12-10）。次のようにわざと壊した版で TLC を流し、どれも反例を出して 0 以外で終わることを確かめた（壊した版はコミットしていない）:
+
+| 壊し方 | TLC の結果 |
+|---|---|
+| `QuitDone` で `pending = None` を求めない | `QuitSavesLatest` の違反 |
+| `ChangeDir` で新しい保存先への要求を積まない | `IdleMeansSaved` の違反 |
+| 画面が応答しているのに `Flush` で中身を送らない | `QuitSavesLatest` の違反 |
+| `FinishWrite` の弱公平性を外す | `QuitEventuallyDone` の違反（時相の反例） |
+
 書き込みの失敗（読み取り専用など）は TLA+ では扱わず、core のテストで確かめる。失敗したら、その中身を `pending` に戻し（新しい要求があればそちらを優先）、`save-error` を出す。次の要求か 5 秒後の再試行で書き直す。
 
 終了のときに画面が応答しない場合（固まった等）は、接続層が 2 秒待ってから、受け取っている最新の中身を書いて終わる。

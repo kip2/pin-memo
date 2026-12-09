@@ -12,6 +12,7 @@
   - Claude Code の作業ルール（`CLAUDE.md`）
   - git のブランチ運用（main / develop の保護、`.githooks/`）
 - 2026-12-09: 要件定義（F-001〜F-013、非機能要件）と基本設計（構成、技術選定、テスト方針、CI）を作成。
+- 2026-12-10: 自動保存の TLA+ 仕様（`spec/AutoSave.tla`・`spec/AutoSave.cfg`）と、tla2tools.jar を版固定・チェックサム確認で取得して TLC を流す `scripts/tlc.sh` を追加。
 
 ### セキュリティ
 
