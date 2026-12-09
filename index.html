@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>pin-memo</title>
+    <link rel="stylesheet" href="/src/styles/memo.css" />
+    <script type="module" src="/src/memo/main.ts"></script>
+  </head>
+  <body>
+    <div class="memo">
+      <header class="bar" data-tauri-drag-region>
+        <span class="bar__hotkey" data-tauri-drag-region id="hotkey-label"></span>
+        <span class="bar__notice" id="notice" role="status" hidden></span>
+        <button class="bar__gear" id="open-settings" type="button" aria-label="設定を開く" title="設定">⚙</button>
+      </header>
+      <textarea class="memo__text" id="memo-text" spellcheck="false" aria-label="メモ"></textarea>
+    </div>
+  </body>
+</html>
