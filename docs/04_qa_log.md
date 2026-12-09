@@ -165,3 +165,23 @@
   - E2E の場面のうち「起動し直す」は `browser.reloadSession()`（tauri-driver がアプリを起動し直す）で、設定とメモは `PIN_MEMO_CONFIG_DIR` の一時フォルダに置く。大きさの変更は端のドラッグの代わりに `e2e_set_size` を使う。
   - この PC には WebKitWebDriver・tauri-driver がなく、サンドボックスから画面（GTK）も使えないので、E2E はローカルでは流していない（CI で流す）。
 - **反映先**: `package.json`、`pnpm-workspace.yaml`、`stryker.config.json`、`e2e/`、[detailed_design.md](02_design/detailed_design.md) 7 章
+
+## Q-013: 画面と接続層の実装で決めたこと・残ったこと（2026-12-10）
+
+- **相談**: 段階 5（画面）・6（接続層）の実装中に決めたこと。ユーザーは不在のため、無難な方を選んでここに残す。
+- **決定**:
+  - core の `AutoSave::submit` は、仕様（`spec/AutoSave.tla`）と違い、`Flush` のあとに遅れて届いた要求も（終わる前なら）受け付ける。接続層が 2 秒待ちきれずに先へ進んだあとに届くのは、より新しい中身なので、受け付けても困らない。仕様の側は「Flush のあと画面は送らない」前提のままにし、画面は `freeze()` で入力を止めて前提を守る。
+  - 終了のとき、書き込みが失敗し続けると終われないので、書き終えるのを待つのは 10 秒までにした（画面の Flush を待つのは 2 秒）。上限を過ぎたら、ログに残して終わる（詳細設計 3.2）。
+  - `save-error` の中身を `{ message: string | null }` にし、失敗のあと書けたら `null` でバーの知らせを消す。
+  - `load_memo` は `{ text, notice }` を返す。読めないメモを退避したときは `notice` でバーに知らせる。退避もできなければ起動を止める（空で始めると上書きしてしまうため）。
+  - バーの知らせは 1 つだけ出す。優先は保存の失敗 → キーの登録の失敗 → 読み込みの失敗・退避。
+  - `update_settings` は、検証に通らない項目だけ今の値のままにし、ほかの項目は保存する。誤りは設定画面の下に出す。
+  - Alt+F4 などでメモウィンドウを閉じようとされたら、閉じずに隠す（終了はトレイから。F-011）。
+  - 設定ウィンドウは値を変えるとすぐに保存する（保存ボタンは置かない）。
+  - 書き込み役（`saver.rs`）は Tauri に依存しない形にし、知らせは関数で外へ出す。接続層の中で唯一、Rust のテストで確かめられる部分を増やすため。
+- **残ったこと（未決）**:
+  - 既定のキー Win+Shift+E が Windows で重ならないか（要件の未決事項 1。実機の確認リストに入れた）。
+  - アプリを実際に起動しての確認と E2E は、この PC のサンドボックスでは画面（GTK）が使えず、WebKitWebDriver・tauri-driver もないため流していない。CI の e2e の仕事で初めて流れる。
+  - actionlint は流せていない（取得に要る proxy.golang.org が許可されていない）。cargo-deny の版がローカル（0.19.0）と CI の Action（0.22.0）で違う。`deny.toml` の unmaintained を `"workspace"`（直接の依存だけ拒否）にした点も、ユーザーの確認が要る。
+  - `git branch -m` で名前を変えたときの `branch.kip2/initial-impl.base` の設定が `.git/config` に残っている（サンドボックスから書けない）。
+- **反映先**: [detailed_design.md](02_design/detailed_design.md) 2.3・3.1・3.2・6 章、[03_usage.md](03_usage.md)
