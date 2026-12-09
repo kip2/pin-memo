@@ -133,7 +133,7 @@
   - 詳細設計を先に書いた（ディレクトリ構成、core のモジュール、IPC、設定ファイルの形、テーマのデータの形、TLA+ と実装の対応表）。
   - テーマの配色は `themes.json` 1 つにまとめ、画面と core（`include_str!`）が同じものを読む。二重に持つとずれるため。
   - 終了時の保存は、接続層が画面に `flush-request` を出し、画面が保存を送ってから `flush_done` を返す形にした。画面が応答しないときは 2 秒で打ち切り、受け取っている最新の中身を書いて終わる。
-  - キーの文字列の形は `Super+Shift+E`（修飾キーは Ctrl・Alt・Shift・Super の順）。バーでは Windows のとき `Win+Shift+E` と出す。
+  - キーの文字列の形は `Super+Shift+E`（修飾キーは Super・Ctrl・Alt・Shift の順。Windows の書き方に合わせた）。バーでは Windows のとき `Win+Shift+E` と出す。
   - 文字の大きさは 10〜32、ウィンドウの大きさは幅 200〜4000・高さ 120〜4000（論理ピクセル）、既定は 320×240。
   - 透明度は背景色の不透明度として当てる（文字は薄くしない。読みやすさを保つため）。
   - ブランチ名を `kip2/initial-impl` から `feature/initial-impl` に変えた（CLAUDE.md の決まりに合わせる）。

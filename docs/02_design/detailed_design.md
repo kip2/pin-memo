@@ -234,7 +234,7 @@ sequenceDiagram
 
 ### 4.3 キーの文字列
 
-- 形: 修飾キーを `Ctrl`、`Alt`、`Shift`、`Super` の順に `+` でつなぎ、最後に主キー。例: `Super+Shift+E`。
+- 形: 修飾キーを `Super`、`Ctrl`、`Alt`、`Shift` の順に `+` でつなぎ、最後に主キー。例: `Super+Shift+E`（Windows の書き方「Win + Shift + E」に合わせて Win キーを先に出す）。
 - 読むときは大文字・小文字を区別せず、別名（`Control`、`Win`、`Cmd`、`Meta`、`Option`）も受け付けて、上の形に正規化する。
 - 主キー: `A`〜`Z`、`0`〜`9`、`F1`〜`F24`、`Space`。
 - 弾くもの:
