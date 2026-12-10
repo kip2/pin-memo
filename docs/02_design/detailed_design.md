@@ -69,7 +69,9 @@ pin-memo/
 ├── spec/                    # TLA+（AutoSave.tla、AutoSave.cfg）
 ├── e2e/                     # WebdriverIO + tauri-driver の E2E
 ├── scripts/tlc.sh           # TLC をローカルで流す（tla2tools.jar を版固定・チェックサム確認で取得）
-├── .github/workflows/       # ci.yml、mutation.yml
+├── scripts/check-release-version.sh  # リリースのタグと版の検査（release.yml の verify。ローカルでも流せる）
+├── scripts/release-notes.sh # Release の本文を CHANGELOG から作る（release.yml の release）
+├── .github/workflows/       # ci.yml、mutation.yml、release.yml
 └── docs/
 ```
 

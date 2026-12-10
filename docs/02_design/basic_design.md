@@ -177,6 +177,7 @@ flowchart LR
 |---|---|---|
 | `ci.yml` | develop / main への PR、develop / main への push | 下の 8.2 の仕事をすべて行う |
 | `mutation.yml` | 週 1 回、手動 | cargo-mutants と StrykerJS。結果を成果物として残す（初めは数値の下限を設けず、様子を見て決める） |
+| `release.yml` | タグ `v*` の push だけ | タグと版を検査し、Windows のインストーラーを作って GitHub Release に載せる（8.6） |
 
 ### 8.2 ci.yml の仕事
 
@@ -199,8 +200,10 @@ flowchart LR
 ### 8.3 CI の安全の決まり
 
 - ワークフローの権限は `contents: read` だけにする。秘密情報（secrets）は使わない。
+  - 例外は `release.yml` の release の仕事だけ。Release を作るために `contents: write` を持ち、`GITHUB_TOKEN` を使う（8.6）。
 - `pull_request` で動かす（`pull_request_target` は使わない）。
-- 外部の Action は、コミットの SHA で固定する。
+- 外部の Action は、コミットの SHA で固定し、横に版を書く。checkout は `persist-credentials: false` にする。
+- タグ名などの外から来る値は `env:` で渡し、`run:` に `${{ }}` で直接埋め込まない。
 - キャッシュは Rust と pnpm の分だけ。
 
 ### 8.4 必須のチェックを有効にする順番
@@ -228,6 +231,33 @@ PR は、Orca のレビュー役がレビューしてからマージする（Q-0
 |---|---|
 | GitHub Actions で Claude を動かす | CI に API キーの secrets を置くことになり、8.3 の「秘密情報（secrets）は使わない」に反する |
 | 外部の GitHub アプリ（Copilot、CodeRabbit など）に任せる | 外のサービスにリポジトリを読ませることになる |
+
+### 8.6 リリース（release.yml、Q-020）
+
+タグを push すると、Windows のインストーラーを作って GitHub Release に載せる。別の環境（Windows の実機）で確かめるため。
+
+**タグの決まり**
+
+| タグ | 例 | 出し方 | 付けてよいコミット |
+|---|---|---|---|
+| `vMAJOR.MINOR.PATCH` | `v0.1.0` | 正式リリース | `origin/main` に含まれるコミットだけ |
+| `vMAJOR.MINOR.PATCH-<プレリリース>` | `v0.1.0-rc.1` | プレリリース | どのブランチでもよい（develop で試す） |
+
+- タグの版（`v` と `-` 以降を除いたもの）は、`package.json`・`src-tauri/tauri.conf.json`・ルートの `Cargo.toml`（`[workspace.package]`）の版とすべて同じにする。
+- タグを作って push するのはユーザー（外への操作なので Claude はしない）。手順は [使い方 8 章](../03_usage.md)。
+
+**仕事の流れ**
+
+| 仕事 | 動く OS | 中身 | 権限 |
+|---|---|---|---|
+| verify | Linux | `scripts/check-release-version.sh` でタグの形・3 つのファイルの版・正式リリースなら `origin/main` に含まれるかを確かめる | `contents: read` |
+| build-windows | Windows | `ci.yml` の build-windows と同じ手順（同じ Action・同じ SHA）で `tauri build`。インストーラーと `SHA256SUMS.txt` を成果物にする | `contents: read` |
+| release | Linux | 成果物を受け取り、ハッシュを確かめ直し、`scripts/release-notes.sh` で本文を作り、ランナーにある `gh` で Release を作る（`--verify-tag`。`-` 付きは `--prerelease`） | `contents: write`（この仕事だけ） |
+
+- Release を作るのに外部の Action は使わない。トークンは `GITHUB_TOKEN` だけ。
+- 本文は、CHANGELOG にその版の節（`## [0.1.0]`）があればそれを、なければ `[Unreleased]` の中身を使う。署名していないので SmartScreen の警告が出ることと、SHA256 の確かめ方を必ず書く。
+- `ci.yml` とは共通化しない（重複は許す）。build-windows を直すときは両方を直す。
+- 任意の設定（ユーザーが GitHub で行う）: タグ `v*` を消せない・書き換えられないようにする ruleset。
 
 ## 9. 開発環境で要るもの
 
