@@ -114,6 +114,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         }),
         load_notice: Mutex::new(load_notice),
         resize_gen: AtomicU64::new(0),
+        settings_reveal: Mutex::new(window::SettingsReveal::default()),
     });
 
     let handle = app.handle();
@@ -196,7 +197,8 @@ pub fn run() {
         e2e::e2e_window_state,
         e2e::e2e_disk_state,
         e2e::e2e_set_size,
-        e2e::e2e_settings_visible
+        e2e::e2e_settings_visible,
+        e2e::e2e_close_settings
     ]);
     #[cfg(not(feature = "e2e"))]
     let builder = builder.invoke_handler(handlers![]);

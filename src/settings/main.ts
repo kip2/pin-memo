@@ -20,10 +20,11 @@ import {
   type FormField,
   type FormValues,
   parseForm,
-  renderedInputValue,
+  renderTextField,
   toFormValues,
 } from '../lib/settingsForm';
 import { startSettingsWindow } from '../lib/settingsStartup';
+import { createSettingsSync } from '../lib/settingsSync';
 import { segmented, swatches, switchInput } from '../lib/settingsWidgets';
 import {
   findTheme,
@@ -198,11 +199,14 @@ root.append(
 );
 
 // ---- 表示 ----
-let current: Settings | null = null;
+/** 接続層の設定と、送ったがまだ知らせで確かめていない値（古い知らせで欄を巻き戻さない。Q-029） */
+const sync = createSettingsSync();
 /** 利用者が「自由に選ぶ」を選んだまま（再描画で既定の色などに戻さない） */
 let keepCustom = false;
+/** 文字の欄に最後に描いた値（編集したかどうかを見分ける。Q-029） */
+const lastRendered = { fontSize: '', fontFamily: '' };
 
-const savedFontColor = () => current?.fontColor ?? FONT_COLOR_THEME;
+const savedFontColor = () => sync.view()?.fontColor ?? FONT_COLOR_THEME;
 
 function readFontColor(): string {
   return formFontColor(fontColor.value, fontColorPicker.value);
@@ -256,8 +260,15 @@ function showThemeNote() {
   themeNote.textContent = `このテーマは${only}だけです（表示モードにかかわらず${only}で表示します）`;
 }
 
+/** 文字の欄を描き直す。編集中（フォーカスがあり、最後に描いた値から変えた）なら入力を残す */
+function renderText(input: HTMLInputElement, key: keyof typeof lastRendered, next: string) {
+  const r = renderTextField(next, input.value, lastRendered[key], document.activeElement === input);
+  input.value = r.value;
+  lastRendered[key] = r.rendered;
+}
+
+/** s は画面に出す設定（sync.receive / sync.view の値） */
 function render(s: Settings) {
-  current = s;
   const v = toFormValues(s);
   theme.value = v.theme;
   appearance.value = v.appearance;
@@ -266,17 +277,10 @@ function render(s: Settings) {
   fontColorPicker.value = currentDisplayedFg(v.fontColor);
   hotkeyValue = v.hotkey;
   hotkey.value = hotkeyLabel(v.hotkey, platform);
-  // 編集中の文字の欄は描き直さない（前の保存の知らせが入力のあとに届くと、入力が消えるため）
-  fontSize.value = renderedInputValue(
-    v.fontSize,
-    fontSize.value,
-    document.activeElement === fontSize,
-  );
-  fontFamily.value = renderedInputValue(
-    v.fontFamily === 'system' ? '' : v.fontFamily,
-    fontFamily.value,
-    document.activeElement === fontFamily,
-  );
+  // 編集中の文字の欄は描き直さない（前の保存の知らせが入力のあとに届くと、入力が消えるため）。
+  // フォーカスがあっても編集していなければ、外からの変更（メモの側のキーなど）を入れる
+  renderText(fontSize, 'fontSize', v.fontSize);
+  renderText(fontFamily, 'fontFamily', v.fontFamily === 'system' ? '' : v.fontFamily);
   opacity.value = v.opacity;
   opacityOut.value = `${v.opacity}%`;
   autostart.checked = v.autostart;
@@ -301,22 +305,30 @@ function showHotkeyRegistered(registered: boolean) {
 }
 
 async function submit() {
-  if (!current) return;
+  const shown = sync.view();
+  if (!shown) return;
   opacityOut.value = `${opacity.value}%`;
   showThemeNote();
   showSwatches();
   showFontColorNote();
-  const r = parseForm(readValues(), current);
+  const r = parseForm(readValues(), shown);
   if ('errors' in r) {
     showErrors(r.errors);
     return;
   }
   showErrors({});
+  // 変えた項目だけを変えてもらう（ほかの項目を、画面の古い値で上書きしない）
+  const sent = sync.send(r.ok);
+  if (sent === null) return;
   try {
-    const res = await backend.updateSettings(r.ok);
+    const res = await backend.updateSettings(sent.payload, sent.changed);
+    sync.settled(sent.seq, res.settings);
     showHotkeyRegistered(res.hotkeyRegistered);
     status.textContent = res.errors.length > 0 ? res.errors.join(' / ') : '保存しました';
   } catch (e) {
+    sync.failed(sent.seq);
+    const v = sync.view();
+    if (v) render(v);
     status.textContent = `保存できませんでした: ${String(e)}`;
   }
 }
@@ -331,6 +343,8 @@ themeSwatches.onChange((id) => {
   void submit();
 });
 osDarkQuery.addEventListener('change', showSwatches);
+// 次の文字の色の欄の手順（change と render）は、tests/fontColor.test.ts の settingsWindow と
+// 同じ手順。片方を変えたら、もう片方も合わせる（性質テストが本物の手順を確かめられなくなるため）
 fontColor.addEventListener('change', () => {
   const c = chooseFontColorOption(fontColor.value, currentDisplayedFg(savedFontColor()));
   keepCustom = c.keepCustom;
@@ -381,11 +395,11 @@ chooseDir.addEventListener('click', async () => {
 void startSettingsWindow({
   async load() {
     await Promise.all([
-      backend.on('settings-changed', render),
+      backend.on('settings-changed', (s) => render(sync.receive(s))),
       backend.on('hotkey-status', (s) => showHotkeyRegistered(s.registered)),
     ]);
     const [settings, hk] = await Promise.all([backend.getSettings(), backend.hotkeyStatus()]);
-    render(settings);
+    render(sync.receive(settings));
     showHotkeyRegistered(hk.registered);
   },
   reveal() {

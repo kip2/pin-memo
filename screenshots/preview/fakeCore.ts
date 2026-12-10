@@ -16,9 +16,16 @@ export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<
     case COMMANDS.hotkeyStatus:
       return answer({ hotkey: scene.settings.hotkey, registered: scene.notice !== 'hotkey' });
     case COMMANDS.updateSettings: {
-      scene.settings = args?.settings as Settings;
-      setTimeout(() => emitFake('settings-changed', scene.settings), 0);
-      return answer({ hotkeyRegistered: true, errors: [] });
+      const requested = args?.settings as Settings;
+      const changed = args?.changed as (keyof Settings)[] | undefined;
+      // 本物と同じく、changed があればその項目だけを変える
+      scene.settings =
+        changed === undefined
+          ? requested
+          : { ...scene.settings, ...Object.fromEntries(changed.map((k) => [k, requested[k]])) };
+      const stored = scene.settings;
+      setTimeout(() => emitFake('settings-changed', stored), 0);
+      return answer({ hotkeyRegistered: true, errors: [], settings: stored });
     }
     case COMMANDS.perfMark:
       return answer(false);

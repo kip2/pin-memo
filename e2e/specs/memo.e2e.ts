@@ -198,12 +198,27 @@ describe('pin-memo', () => {
   });
 
   it('設定ウィンドウは描き終えてから見え、自由に選んだ文字の色はメモの色を変えてもそのまま（Q-029）', async () => {
+    // 前の場面で開いた設定ウィンドウを閉じ、初めて開く道（隠して作り、描き終えてから見せる）を通す
+    await invoke('e2e_close_settings');
+    await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 1, {
+      timeoutMsg: '設定ウィンドウが閉じない',
+    });
     await $('#open-settings').click();
     await switchToTitle(SETTINGS_TITLE);
-    await browser.waitUntil(async () => invoke<boolean>('e2e_settings_visible'));
+    // 見えるまで、短い間隔で「見えているのに描画中の印が残っている」瞬間が無いかを見る。
     // 見えたときには最初の描画が終わっている（動きを止める印が外れている）
-    expect(await browser.execute(() => document.documentElement.hasAttribute('data-loading'))).toBe(
-      false,
+    await browser.waitUntil(
+      async () => {
+        // 見えているかを先に読む（印は見せる前に外すので、見えていれば印は外れているはず）
+        const visible = await invoke<boolean>('e2e_settings_visible');
+        if (!visible) return false;
+        const loading = await browser.execute(() =>
+          document.documentElement.hasAttribute('data-loading'),
+        );
+        expect(loading).toBe(false);
+        return true;
+      },
+      { interval: 20, timeoutMsg: '設定ウィンドウが見えない' },
     );
 
     await $('#font-color').selectByAttribute('value', 'theme');

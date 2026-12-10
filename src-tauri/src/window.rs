@@ -170,26 +170,70 @@ pub fn build_from_config<R: Runtime>(
     builder.build()
 }
 
+/// 隠して作った設定ウィンドウを、いつ見せるか（Q-029）。
+///
+/// 作るたびに世代を進める。見せるのは、その世代で一度だけ（画面の `settings_ready` か、
+/// 2 秒の予備のどちらか先のほう）。予備のスレッドは自分の世代のときだけ見せるので、
+/// 閉じて開き直した別のウィンドウを早く見せない。まだ見せていない（描画中の）ウィンドウは、
+/// 歯車・トレイからもう一度開いても見せない。
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SettingsReveal {
+    generation: u64,
+    revealed: bool,
+}
+
+impl SettingsReveal {
+    /// ウィンドウを作った。新しい世代を返す。
+    pub fn created(&mut self) -> u64 {
+        self.generation += 1;
+        self.revealed = false;
+        self.generation
+    }
+
+    /// 見せてよいか（よければ見せた印を付ける）。`generation` が `Some` なら、その世代のときだけ。
+    pub fn reveal(&mut self, generation: Option<u64>) -> bool {
+        if generation.is_some_and(|g| g != self.generation) || self.revealed {
+            return false;
+        }
+        self.revealed = true;
+        true
+    }
+
+    /// 開き直したとき（ウィンドウがあるとき）に前に出してよいか。描画中なら出さない。
+    pub fn can_bring_forward(&self) -> bool {
+        self.revealed
+    }
+}
+
 /// 設定ウィンドウを開く（1 つだけ）。
 pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let state = app.state::<AppState>();
     if app.get_webview_window(SETTINGS).is_some() {
-        show_settings(app);
+        // 描画中（まだ見せていない）なら、settings_ready か予備に任せる
+        if lock(&state.settings_reveal).can_bring_forward() {
+            show_settings(app);
+        }
         return Ok(());
     }
     // 隠したまま作り（tauri.conf.json の visible: false）、画面の最初の描画が終わったら
     // settings_ready で見せる（ちらつき対策。Q-029）。画面が知らせてこないときに備え、
-    // SETTINGS_SHOW_FALLBACK のあとで隠れたままなら見せる。
+    // SETTINGS_SHOW_FALLBACK のあとでまだ見せていなければ見せる。
     build_from_config(app, SETTINGS)?;
+    let generation = lock(&state.settings_reveal).created();
     let bg = app.clone();
     thread::spawn(move || {
         thread::sleep(SETTINGS_SHOW_FALLBACK);
-        if let Some(w) = bg.get_webview_window(SETTINGS) {
-            if !w.is_visible().unwrap_or(true) {
-                show_settings(&bg);
-            }
-        }
+        reveal_settings(&bg, Some(generation));
     });
     Ok(())
+}
+
+/// 隠して作った設定ウィンドウを見せる（その世代で一度だけ）。`settings_ready` と予備が呼ぶ。
+pub fn reveal_settings<R: Runtime>(app: &AppHandle<R>, generation: Option<u64>) {
+    let state = app.state::<AppState>();
+    if lock(&state.settings_reveal).reveal(generation) {
+        show_settings(app);
+    }
 }
 
 /// 設定ウィンドウを見せて前に出す（あれば）。
@@ -254,4 +298,31 @@ pub fn remember_size<R: Runtime>(app: &AppHandle<R>, size: WindowSize) {
         let settings = lock(&state.settings).clone();
         state.persist_settings(&settings);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SettingsReveal;
+
+    #[test]
+    fn reveals_once_per_generation() {
+        let mut r = SettingsReveal::default();
+        let g = r.created();
+        assert!(!r.can_bring_forward()); // 描画中は開き直しても見せない
+        assert!(r.reveal(None)); // settings_ready
+        assert!(!r.reveal(Some(g))); // 予備は二重に見せない
+        assert!(r.can_bring_forward());
+    }
+
+    #[test]
+    fn fallback_of_an_old_window_does_not_reveal_a_new_one() {
+        let mut r = SettingsReveal::default();
+        let old = r.created();
+        // 閉じて 2 秒以内に開き直す
+        let new = r.created();
+        assert!(!r.reveal(Some(old)));
+        assert!(!r.can_bring_forward());
+        assert!(r.reveal(Some(new))); // 自分の世代の予備は見せる
+        assert!(!r.reveal(None)); // あとから届いた settings_ready で前に出し直さない
+    }
 }

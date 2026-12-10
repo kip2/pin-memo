@@ -25,6 +25,8 @@ pub struct LoadedMemo {
 pub struct UpdateResult {
     pub hotkey_registered: bool,
     pub errors: Vec<String>,
+    /// 実際に入れた設定（整形・却下のあと）。画面が知らせと突き合わせるのに使う（Q-029）
+    pub settings: Settings,
 }
 
 #[tauri::command]
@@ -79,9 +81,10 @@ pub async fn open_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> 
 }
 
 /// 設定ウィンドウの画面が最初の描画を終えた。隠して作ったウィンドウを見せる（Q-029）。
+/// 予備（2 秒）ですでに見せていれば何もしない（前に出し直さない）。
 #[tauri::command]
 pub fn settings_ready<R: Runtime>(app: AppHandle<R>) {
-    window::show_settings(&app);
+    window::reveal_settings(&app, None);
 }
 
 /// 検証で問題のあった項目は今の値に戻し、ほかの項目は受け付ける。
@@ -109,15 +112,54 @@ pub fn merge_settings(current: &Settings, requested: Settings) -> (Settings, Vec
     (next.normalized(), errors)
 }
 
+/// `changed` に挙げた項目（JSON のキー）だけを `requested` から取り、ほかは今の値のままにする。
+/// 設定画面は変えた項目だけを渡す。画面が知らない間に外（メモの側のキーなど）で変わった値を、
+/// 画面の古い値で上書きしないため（Q-029）。
+pub fn only_changed(current: &Settings, requested: Settings, changed: &[String]) -> Settings {
+    let has = |k: &str| changed.iter().any(|c| c == k);
+    let mut next = current.clone();
+    if has("theme") {
+        next.theme = requested.theme;
+    }
+    if has("appearance") {
+        next.appearance = requested.appearance;
+    }
+    if has("hotkey") {
+        next.hotkey = requested.hotkey;
+    }
+    if has("fontSize") {
+        next.font_size = requested.font_size;
+    }
+    if has("fontFamily") {
+        next.font_family = requested.font_family;
+    }
+    if has("fontColor") {
+        next.font_color = requested.font_color;
+    }
+    if has("opacity") {
+        next.opacity = requested.opacity;
+    }
+    if has("autostart") {
+        next.autostart = requested.autostart;
+    }
+    next
+}
+
+/// 設定を変える。`changed` があれば、その項目だけを変える（`only_changed`）。
 #[tauri::command]
 pub fn update_settings<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
     settings: Settings,
+    changed: Option<Vec<String>>,
 ) -> UpdateResult {
     let (next, errors, prev) = {
         let mut cur = lock(&state.settings);
-        let (next, errors) = merge_settings(&cur, settings);
+        let requested = match &changed {
+            Some(keys) => only_changed(&cur, settings, keys),
+            None => settings,
+        };
+        let (next, errors) = merge_settings(&cur, requested);
         let prev = std::mem::replace(&mut *cur, next.clone());
         (next, errors, prev)
     };
@@ -136,6 +178,7 @@ pub fn update_settings<R: Runtime>(
     UpdateResult {
         hotkey_registered,
         errors: errors.iter().map(ToString::to_string).collect(),
+        settings: next,
     }
 }
 
@@ -219,6 +262,58 @@ mod tests {
         assert!(fields.contains(&"fontSize"));
         assert!(fields.contains(&"hotkey"));
         assert!(next.validate().is_ok());
+    }
+
+    #[test]
+    fn only_changed_takes_listed_fields_and_keeps_the_rest() {
+        let current = Settings {
+            font_size: 21,
+            theme: "nord".into(),
+            ..Settings::default()
+        };
+        // 画面は古い大きさ（14）を持っているが、変えたのはフォントだけ
+        let requested = Settings {
+            font_size: 14,
+            theme: "mono".into(),
+            font_family: "Noto Sans JP".into(),
+            ..Settings::default()
+        };
+        let next = only_changed(&current, requested, &["fontFamily".to_string()]);
+        assert_eq!(next.font_size, 21);
+        assert_eq!(next.theme, "nord");
+        assert_eq!(next.font_family, "Noto Sans JP");
+
+        let all = [
+            "theme",
+            "appearance",
+            "hotkey",
+            "fontSize",
+            "fontFamily",
+            "fontColor",
+            "opacity",
+            "autostart",
+        ]
+        .map(String::from);
+        let requested = Settings {
+            theme: "nord".into(),
+            appearance: pin_memo_core::settings::Appearance::Dark,
+            hotkey: "Super+L".into(),
+            font_size: 20,
+            font_family: "X".into(),
+            font_color: "#112233".into(),
+            opacity: 50,
+            autostart: true,
+            save_dir: Some("ignored".into()),
+            ..Settings::default()
+        };
+        let next = only_changed(&Settings::default(), requested.clone(), &all);
+        assert_eq!(
+            next,
+            Settings {
+                save_dir: None,
+                ..requested
+            }
+        );
     }
 
     #[test]

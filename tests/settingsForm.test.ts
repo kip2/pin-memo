@@ -1,12 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, fontStack, type Settings } from '../src/lib/settings';
-import {
-  type FormValues,
-  parseForm,
-  renderedInputValue,
-  toFormValues,
-} from '../src/lib/settingsForm';
+import { type FormValues, parseForm, renderTextField, toFormValues } from '../src/lib/settingsForm';
 import { THEMES } from '../src/lib/themes';
 
 const base: Settings = {
@@ -160,17 +155,52 @@ describe('fontStack', () => {
   });
 });
 
-describe('renderedInputValue（編集中の欄を描き直さない）', () => {
-  it('編集中なら今の値のまま、そうでなければ新しい値にする', () => {
+describe('renderTextField（編集中の欄を描き直さない。Q-029）', () => {
+  // 文字の欄の手順（src/settings/main.ts の renderText）をまねる: 知らせのたびに描き直す。
+  function textField(initial: string) {
+    const f = { value: initial, rendered: initial, focused: false };
+    return {
+      f,
+      render(next: string) {
+        const r = renderTextField(next, f.value, f.rendered, f.focused);
+        f.value = r.value;
+        f.rendered = r.rendered;
+      },
+    };
+  }
+
+  it('性質: 入力のあとに前の保存の知らせが届いても、欄を離れたときに送られるのは入力した値', () => {
     fc.assert(
-      fc.property(fc.string(), fc.string(), fc.boolean(), (next, current, editing) => {
-        expect(renderedInputValue(next, current, editing)).toBe(editing ? current : next);
+      fc.property(fc.string(), fc.string(), fc.array(fc.string()), (start, typed, stale) => {
+        const t = textField(start);
+        t.f.focused = true;
+        t.f.value = typed; // 入力する
+        for (const s of stale) t.render(s); // 前の保存の知らせ（どの値でも）
+        // 欄を離れたとき（change）に読む値
+        expect(t.f.value).toBe(typed === start ? (stale.at(-1) ?? start) : typed);
       }),
     );
   });
 
-  it('入力中のフォント名は、前の保存の知らせで消えない', () => {
-    expect(renderedInputValue('', 'Noto Sans JP', true)).toBe('Noto Sans JP');
-    expect(renderedInputValue('Noto Sans JP', '', false)).toBe('Noto Sans JP');
+  it('性質: フォーカスがあっても編集していなければ、外からの変更を受ける', () => {
+    fc.assert(
+      fc.property(fc.string(), fc.array(fc.string(), { minLength: 1 }), (start, changes) => {
+        const t = textField(start);
+        t.f.focused = true; // 選んだだけ
+        for (const c of changes) t.render(c);
+        expect(t.f.value).toBe(changes.at(-1));
+      }),
+    );
+  });
+
+  it('フォーカスが無ければ、いつも新しい値', () => {
+    fc.assert(
+      fc.property(fc.string(), fc.string(), fc.string(), (next, current, rendered) => {
+        expect(renderTextField(next, current, rendered, false)).toEqual({
+          value: next,
+          rendered: next,
+        });
+      }),
+    );
   });
 });

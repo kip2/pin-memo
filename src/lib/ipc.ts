@@ -30,6 +30,8 @@ export interface LoadedMemo {
 export interface UpdateResult {
   hotkeyRegistered: boolean;
   errors: string[];
+  /** 接続層が実際に入れた設定（整形・却下のあと）。知らせとの突き合わせに使う（Q-029） */
+  settings?: Settings;
 }
 
 export interface BackendEvents {
@@ -48,7 +50,8 @@ export interface Backend {
   loadMemo(): Promise<LoadedMemo>;
   saveMemo(text: string): Promise<void>;
   getSettings(): Promise<Settings>;
-  updateSettings(settings: Settings): Promise<UpdateResult>;
+  /** changed があれば、その項目だけを変える（ほかは接続層の今の値のまま。Q-029） */
+  updateSettings(settings: Settings, changed?: readonly string[]): Promise<UpdateResult>;
   chooseSaveDir(): Promise<string | null>;
   openSettings(): Promise<void>;
   hotkeyStatus(): Promise<HotkeyStatus>;
@@ -69,7 +72,11 @@ export function tauriBackend(): Backend {
     loadMemo: () => invoke<LoadedMemo>(COMMANDS.loadMemo),
     saveMemo: (text) => invoke<void>(COMMANDS.saveMemo, { text }),
     getSettings: () => invoke<Settings>(COMMANDS.getSettings),
-    updateSettings: (settings) => invoke<UpdateResult>(COMMANDS.updateSettings, { settings }),
+    updateSettings: (settings, changed) =>
+      invoke<UpdateResult>(
+        COMMANDS.updateSettings,
+        changed === undefined ? { settings } : { settings, changed: [...changed] },
+      ),
     chooseSaveDir: () => invoke<string | null>(COMMANDS.chooseSaveDir),
     openSettings: () => invoke<void>(COMMANDS.openSettings),
     hotkeyStatus: () => invoke<HotkeyStatus>(COMMANDS.hotkeyStatus),

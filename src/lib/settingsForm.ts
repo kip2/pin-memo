@@ -50,12 +50,21 @@ export function toFormValues(s: Settings): FormValues {
 }
 
 /**
- * 設定が変わった知らせ（settings-changed）で文字の入力欄を描き直すときに入れる値。
- * 利用者がその欄を編集中（フォーカスがある）なら、入力を消さないよう今の値のままにする。
+ * 設定が変わった知らせ（settings-changed）で文字の入力欄を描き直すときの、欄の値と
+ * 「最後に描いた値」。利用者がその欄を編集中（フォーカスがあり、最後に描いた値 rendered から
+ * 変えた）なら、入力を消さないよう今の値 current のままにする（最後に描いた値も変えない）。
  * 編集中の値は、欄を離れたとき（change）に保存され、その知らせで描き直される。
+ * フォーカスがあっても編集していなければ、外からの変更（メモの側のキーなど）を受けるため
+ * 新しい値 next にする（Q-029）。
  */
-export function renderedInputValue(next: string, current: string, editing: boolean): string {
-  return editing ? current : next;
+export function renderTextField(
+  next: string,
+  current: string,
+  rendered: string,
+  focused: boolean,
+): { value: string; rendered: string } {
+  const editing = focused && current !== rendered;
+  return editing ? { value: current, rendered } : { value: next, rendered: next };
 }
 
 function intInRange(raw: string, min: number, max: number): number | null {

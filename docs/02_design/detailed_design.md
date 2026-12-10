@@ -124,7 +124,8 @@ pin-memo/
 | `settingsWidgets.ts` | 設定画面の部品（Q-024） | `segmented(id, labelledBy, choices)`（切り替えボタン。ラジオボタンの組で、各ボタンの id は `<id>-<値>`）、`swatches(id, labelledBy, items)`（丸い色見本。ラジオボタンの組。`.setColors(colors)` で塗り直す）、`switchInput(id)`（`role="switch"` のチェックボックス）。組は `.value`（選ばれた値。なければ `''`。知らない値を入れるとどれも選ばない）と `.onChange(fn)`（利用者が選び直したときだけ呼ぶ） |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
-| `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま）、`renderedInputValue(next, current, editing)`（再描画で文字の欄に入れる値。編集中なら今の値のまま） |
+| `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま）、`renderTextField(next, current, rendered, focused) -> { value, rendered }`（再描画で文字の欄に入れる値と、最後に描いた値。編集中＝フォーカスがあり最後に描いた値から変えた、なら今の値のまま） |
+| `settingsSync.ts` | 設定画面と接続層の設定の食い違いを防ぐ（Q-029） | `createSettingsSync()`、`.receive(settings) -> 画面に出す設定`、`.view()`、`.send(next) -> { seq, payload, changed } \| null`（変えた項目が無ければ null）、`.settled(seq, stored?)`、`.failed(seq)`。項目ごとに「送ったが、まだ知らせで確かめていない値（返事待ち）」を持ち、返事待ちの項目はそれより前の知らせでは描き直さない |
 | `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice`・`applyStyle`・`setReadOnly` |
 
 メモ画面の決めごと（`memo/controller.ts`）:
@@ -133,7 +134,8 @@ pin-memo/
 - メモを読み込めなかったときは本文を読み取り専用にする（空のまま入力されて上書きするのを防ぐ）。終了を求められたら、送らずに `flush_done` だけ返す。
 - `flush-request(quit)` を受けたら、`flush(true)` → `freeze()` → 本文を読み取り専用 → `flush_done` の順。2 回目は何もしない。
 - 設定ウィンドウは値を変えるとすぐに `update_settings` を呼ぶ（保存ボタンは置かない）。
-- `settings-changed` での再描画では、フォーカスのある文字の欄（文字の大きさ・フォント）の値を書き換えない（`renderedInputValue`）。前の項目の保存の知らせが入力のあとに届くと、入力中の値が消え、欄を離れても `change` が起きず保存されなかったため（Q-029 の PR #27 の E2E で見つかった）。編集中の値は欄を離れたとき（`change`）に保存され、その知らせで描き直される。
+- `settings-changed` での再描画では、編集中の文字の欄（文字の大きさ・フォント。フォーカスがあり、最後に描いた値から変えた）の値を書き換えない（`renderTextField`）。前の項目の保存の知らせが入力のあとに届くと、入力中の値が消え、欄を離れても `change` が起きず保存されなかったため（Q-029 の PR #27 の E2E で見つかった）。編集中の値は欄を離れたとき（`change`）に保存され、その知らせで描き直される。フォーカスがあっても編集していなければ、外からの変更（メモの側のキーなど）を入れる。
+- 保存は変えた項目だけ（`settingsSync.ts`。Q-029）: 画面に出している値と違う項目だけを返事待ちにし、`update_settings` の `changed` でその項目だけを変えてもらう。返事待ちの項目は、知らせの値が送った値（返事の `settings` で分かれば、実際に入った値）と同じになるまで、それより前の知らせでは描き直さない。知らせは保存の返事より遅れて届くことがあり（WebView2）、古い知らせで確定済みの欄が巻き戻り、次の保存がその古い値を送っていたため。送るのに失敗したら返事待ちを外し、知らせの値に戻す。
 - 文字の色の欄: 「テーマに合わせる」・既定の色はすぐ保存する。「自由に選ぶ」は、今メモに出ている文字の色（`displayedFg`）を色の選択欄に入れ、その色をすぐ保存する（今の背景で読める色なので見た目は変わらない。保存しないと、選択欄は「自由に選ぶ」なのに保存は「テーマに合わせる」のままで、メモの色や表示モードを変えると文字の色が追随していた。Q-029）。色の選択欄で色を決めたとき（`change`）にも保存する。フォームに渡す値は、「自由に選ぶ」なら色の選択欄の色（`formFontColor`）。「自由に選ぶ」を選んだあとは、保存後の再描画で既定の色と同じ値になっても選択欄を「自由に選ぶ」のまま保つ（保存が「テーマに合わせる」なら「テーマに合わせる」にする）。キーの欄はキーを押すと `hotkeyFromEvent` で文字列にする。
 
 メモ画面の見た目（`styles/memo.css`、[Q-023](../04_qa_log.md)・[Q-024](../04_qa_log.md) の案 B「すっきりしたモダン」）:
@@ -165,10 +167,10 @@ pin-memo/
 | `load_memo` | なし | `{ text: string, notice: string \| null }` | 起動時の本文（`Saver` が受け取った最新の中身）。読めなかったメモを退避したときは `notice` に知らせ |
 | `save_memo` | `{ text: string }` | `void` | 保存の要求（core の `submit`）。書き込みは裏で流す |
 | `get_settings` | なし | `Settings` | 今の設定 |
-| `update_settings` | `{ settings: Settings }` | `UpdateResult`（`{ hotkeyRegistered: bool, errors: string[] }`） | 設定の保存と反映。検証は core。検証に通らない項目は今の値のまま、ほかの項目は保存する（キーの登録に失敗しても同じ）。`saveDir` と `windowSize` はここでは変えない |
+| `update_settings` | `{ settings: Settings, changed?: string[] }` | `UpdateResult`（`{ hotkeyRegistered: bool, errors: string[], settings: Settings }`。`settings` は実際に入れた設定） | 設定の保存と反映。`changed`（項目の JSON のキー）があれば、その項目だけを `settings` から取り、ほかは今の値のまま（`only_changed`。設定画面が知らない間に外で変わった値を上書きしない。Q-029）。検証は core。検証に通らない項目は今の値のまま、ほかの項目は保存する（キーの登録に失敗しても同じ）。`saveDir` と `windowSize` はここでは変えない |
 | `choose_save_dir` | なし | `string \| null` | dialog でフォルダを選び、保存先を変える（core の `change_dir`）。先に今の中身を書いてみて、書けなければ変えずにエラーを返す |
 | `open_settings` | なし | `void` | 設定ウィンドウを開く（1 つだけ）。初めて開くときは隠したまま作る |
-| `settings_ready` | なし | `void` | 設定ウィンドウの画面が最初の描画を終えた。ウィンドウを見せて前に出す（Q-029） |
+| `settings_ready` | なし | `void` | 設定ウィンドウの画面が最初の描画を終えた。ウィンドウを見せて前に出す（その世代でまだ見せていなければ。Q-029） |
 | `hotkey_status` | なし | `{ hotkey: string, registered: bool }` | バーの表示と知らせ |
 | `flush_done` | なし | `void` | 終了前の保存を送り終えた（core の `flush_received`） |
 | `perf_mark` | `{ name: "ready" \| "shown" }` | `bool`（計測が有効か） | 計測（8.2）。`ready` は起動して入力を受け付けたとき、`shown` は `perf-ping` のあと画面が描かれたとき。計測が無効なら何もせず `false` |
@@ -303,7 +305,7 @@ sequenceDiagram
 
 設定ウィンドウは起動時には作らない。`open_settings` で初めて作り、閉じたら破棄する（8.1）。
 
-開くときのちらつきを防ぐ（Q-029）: `tauri.conf.json` で設定ウィンドウを `visible: false` にし、隠したまま作る。画面（`settings/main.ts` → `lib/settingsStartup.ts` の `startSettingsWindow`）は、知らせの待ち受け・設定とキーの状態の読み込み・最初の描画を終えてから、読み込み中の印（`<html data-loading>`。この間は CSS の `transition` を止める）を外し、`settings_ready` を呼ぶ。接続層はそこでウィンドウを見せる。読み込みに失敗しても知らせを出して見せる。画面から知らせが来ないとき（スクリプトが読めないなど）に備え、作ってから 2 秒たっても隠れたままなら接続層が見せる。2 回目からは作り直さず、そのまま見せる。
+開くときのちらつきを防ぐ（Q-029）: `tauri.conf.json` で設定ウィンドウを `visible: false` にし、隠したまま作る。画面（`settings/main.ts` → `lib/settingsStartup.ts` の `startSettingsWindow`）は、知らせの待ち受け・設定とキーの状態の読み込み・最初の描画を終えてから、読み込み中の印（`<html data-loading>`。この間は CSS の `transition` を止める）を外し、`settings_ready` を呼ぶ。接続層はそこでウィンドウを見せる。読み込みに失敗しても知らせを出して見せる。画面から知らせが来ないとき（スクリプトが読めないなど）に備え、作ってから 2 秒たってもまだ見せていなければ接続層が見せる。見せるのは、ウィンドウを作るたびに進める世代（`window.rs` の `SettingsReveal`）ごとに一度だけ（`settings_ready` と予備の先のほう）。予備のスレッドは自分の世代のときだけ見せる（閉じてすぐ開き直した別のウィンドウを早く見せない）。予備で見せたあとに `settings_ready` が届いても前に出し直さない。ウィンドウがあるときに開くと、見せたあとならそのまま前に出し、まだ見せていない（描画中）なら何もしない。
 
 ## 4. データ設計
 

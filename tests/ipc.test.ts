@@ -57,6 +57,11 @@ describe('ipc（詳細設計 3.1）', () => {
     expect(calls[8]?.[1]).toEqual({ name: 'ready' });
     expect(calls[1]?.[1]).toEqual({ text: 'あ' });
     expect(calls[3]?.[1]).toEqual({ settings: DEFAULT_SETTINGS });
+    await b.updateSettings(DEFAULT_SETTINGS, ['fontSize']);
+    expect(calls.at(-1)).toEqual([
+      'update_settings',
+      { settings: DEFAULT_SETTINGS, changed: ['fontSize'] },
+    ]);
   });
 
   it('知らせを受け取り、解除できる', async () => {

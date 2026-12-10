@@ -350,6 +350,19 @@
   - 設定フォームで文字の色の前後の空白を取り除くのをやめ、core と同じ決まりにした。
   - 詳細設計の `lowContrastBackgrounds` の形を実装に合わせ、`lowContrastMessage` を載せた。
   - `themes.ts` は Q-023 の PR とぶつかるので、この PR を先にマージし、Q-023 の PR があとで develop を取り込む。
+- **PR #27 のレビューへの対応（2026-12-11）**（レビュー: 直すべき 0・直すとよい 2・細かい 5。どれを直すかはまとめ役の判断。PR #28 でメモの側から文字の大きさ・透明度・表示モードを変えるキーが入り、設定画面の外から値が変わる経路ができる前提で直す）:
+  - **古い知らせが確定済みの欄を巻き戻す競合**（直すとよい 2）: 前の直し（フォーカスのある欄だけ守る）では、「色を変える（保存 A）→ 大きさに 20 を入れて Tab（保存 B）→ A の知らせが届く → 大きさの欄が 14 に戻る → フォントを変える（保存 C）」で、C が大きさ 14 を送って B の 20 が消えた。文字の色の選択欄でも同じことが起きる。
+    - レビューの案は (a) 保存に番号を振り、返事待ちの保存より前の知らせで欄を描き直さない、(b) 知らせに版の番号を持たせる、(c) 変えた項目だけを保存する、の 3 つ。**(a) を項目ごとにしたものと (c) を組み合わせる**ことにした（`src/lib/settingsSync.ts`）。
+      - 画面は項目ごとに「送ったが、まだ知らせで確かめていない値（返事待ち）」を持つ。知らせの値が返事待ちの値と同じになったら確かめ済みにする。返事待ちの項目は、それより前の知らせでは描き直さない。返事待ちでない項目は、知らせの値（外からの変更を含む）を描く。
+      - 保存するときは、画面に出している値と違う項目（利用者が変えた項目）だけを返事待ちにし、`update_settings` の新しい引数 `changed`（項目の名前の一覧）で、その項目だけを変えてもらう。接続層は `changed` の項目だけを受け取り、ほかは今の値のままにする（`commands.rs` の `only_changed`。`changed` が無ければ今までどおり全部）。
+      - `update_settings` の返事に、実際に入れた設定（`settings`。整形・却下のあと）を足した。返事待ちの値をそれに置き換えて、知らせと突き合わせる（キーの書き方の整形や、検証で却下された項目で返事待ちが残り続けないように）。送るのに失敗したら返事待ちから外す。
+    - 理由: (a) だけ（フォーム全体を送る）では、メモの側のキー（PR #28）で大きさが変わった知らせが設定画面に届く前に、設定画面でほかの項目を保存すると、画面の古い大きさで上書きしてしまう。(c) は、接続層が「変えた項目だけ」を今の値に重ねるので、この上書きが起きない。ただし (c) だけでは、画面の表示は古い知らせで巻き戻る（返事待ちの項目を守る (a) が要る）。(b) は知らせの形（メモの画面も受ける `settings-changed`）を変えることになり、PR #28 と食い違いやすいので採らない。
+    - 突き合わせは値で行うので、同じ項目が短い間に「20 → 14 → 20」と変わり、古い知らせと新しい値がたまたま同じになると、早めに確かめ済みになることがある。その場合も、接続層には変えた項目しか送らないので保存は食い違わず、画面も最後の知らせで正しい値に戻る。
+    - 確かめ方: `tests/settingsSync.test.ts` に、設定画面と接続層の手順をまねる性質テストを書いた（利用者の変更・外からの変更・知らせ・返事を任意の順で起こし、最後には「利用者・外が最後に入れた値」が保存され、画面にも出る）。直す前の手順（毎回フォーム全体を送り、知らせで全部描き直す）ではこの性質が破れ、レビューの手順の例でも大きさ 20 が消えることを、同じファイルのテストで確かめている。
+  - **フォーカスだけの欄が外の変更を受けない**（細かい 5）: 欄を選んだだけで編集していないときは、知らせの値を入れる。編集中かどうかは「フォーカスがあり、最後に描いた値から変えた」で見る（`settingsForm.ts` の `renderTextField`。`renderedInputValue` を置き換えた）。実装の言い換えになっていた性質テスト（細かい 6）は、「入力 → 前の保存の知らせ → 欄を離れる」の手順をまねるものに置き換えた。
+  - **E2E が初めて開く道を通っていない**（直すとよい 1）: Q-029 の場面の最初に、E2E 用の新しいコマンド `e2e_close_settings` で設定ウィンドウを閉じ、初めて開く（隠して作り、描き終えてから見せる）道を通すようにした。見えるまで短い間隔で見て、見えたときに `data-loading` が無いことを確かめる。読み込みが 2 秒を超えると予備で印が付いたまま見えて落ちうるので、CI で揺れたらそこを疑う。
+  - **2 秒の予備のスレッド・描画中の再オープン**（細かい 3・4）: 設定ウィンドウを作るたびに世代の番号を進める（`window.rs` の `SettingsReveal`）。見せるのは、その世代で一度だけ（`settings_ready` か予備の先のほう）。予備のスレッドは自分の世代のときだけ見せるので、閉じて開き直した別のウィンドウを早く見せない。予備で見せたあとに `settings_ready` が届いても前に出し直さない。まだ見せていない（描画中の）ウィンドウは、歯車・トレイからもう一度開いても見せない。
+  - **テストのまねと本物のずれ**（細かい 7）: `src/settings/main.ts` の文字の色の欄の手順に、「`tests/fontColor.test.ts` の `settingsWindow` と同じ手順」とコメントを残した。
 - **反映先**: [01_requirements.md](01_requirements.md) F-013・F-016、[basic_design.md](02_design/basic_design.md) 5・7.2・7.4・10 章、[detailed_design.md](02_design/detailed_design.md) 2.3・4.2・4.4・7 章、[03_usage.md](03_usage.md)、[README.md](../README.md)、`crates/core/src/settings.rs`、`src/lib/`、`src/settings/main.ts`、`src/memo/controller.ts`
 
 ## Q-023: 入力欄を選んだときの白い枠をやめ、付箋のウィンドウに枠を付ける（2026-12-10）
@@ -441,4 +454,4 @@
 - **CI で見つかった不具合（2026-12-11）**: PR #27 の CI で、E2E（Windows）の「歯車から設定ウィンドウが開き、色・文字の大きさ・透明度の変更がメモにすぐ反映される」が落ちた（フォントを Noto Sans JP にしたのに、メモの font-family が既定のまま）。
   - 原因: 設定画面は `settings-changed` を受けるたびに全部の欄を描き直していた。文字の大きさを確定した保存の知らせが、フォントの欄に入力したあと（確定の前）に届くと、フォントの欄が保存済みの値（空）に戻る。欄を離れても、フォーカスしたときと同じ値なので `change` が起きず、保存されない。WebView2 では知らせの届き方が遅く、この順になりやすい。テストも、フォントと透明度が書かれるのを待たずにメモの値を見ていた。
   - 直し方（まとめ役の判断「本物の不具合ならアプリ側を直す」による）: 再描画では、フォーカスのある文字の欄（文字の大きさ・フォント）を書き換えない（`settingsForm.ts` の `renderedInputValue`。ユニットテストを追加）。E2E は、設定ウィンドウの読み込みが終わって見えるまで待つ（`helpers.ts` の `openSettings`）、フォント・透明度がディスクに書かれるまで待つ、メモにも届くまで待つ、にした。
-- **反映先**: [01_requirements.md](01_requirements.md) F-013・F-016、[basic_design.md](02_design/basic_design.md) 5 章・7.4、[detailed_design.md](02_design/detailed_design.md) 1・2.3・3.1・3.4 章、[03_usage.md](03_usage.md) 5.1・5.4、[README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、`src/lib/fontColor.ts`・`settingsStartup.ts`・`ipc.ts`、`src/settings/main.ts`、`settings.html`、`src/styles/settings.css`、`src-tauri/tauri.conf.json`・`src/window.rs`・`commands.rs`・`e2e.rs`・`lib.rs`、`tests/`、`e2e/specs/memo.e2e.ts`、`screenshots/preview/`・`scripts/screenshots.mjs`
+- **反映先**: [01_requirements.md](01_requirements.md) F-013・F-016、[basic_design.md](02_design/basic_design.md) 5 章・7.4、[detailed_design.md](02_design/detailed_design.md) 1・2.3・3.1・3.4 章、[03_usage.md](03_usage.md) 5.1・5.4、[README.md](../README.md)、[CHANGELOG.md](../CHANGELOG.md)、`src/lib/fontColor.ts`・`settingsStartup.ts`・`settingsSync.ts`・`settingsForm.ts`・`ipc.ts`、`src/settings/main.ts`、`settings.html`、`src/styles/settings.css`、`src-tauri/tauri.conf.json`・`src/window.rs`・`commands.rs`・`e2e.rs`・`lib.rs`、`tests/`、`e2e/specs/memo.e2e.ts`、`screenshots/preview/`・`scripts/screenshots.mjs`
