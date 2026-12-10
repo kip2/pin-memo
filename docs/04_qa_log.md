@@ -330,3 +330,15 @@
     - Osaka Jade は 2026-10-25 に上流から外れた（Jade Horse に置き換え）ので、出典を外れる直前のコミット b987526c に固定した（THIRD_PARTY_NOTICES.md・[06_themes.md](06_themes.md)・`themes.json`。配色の値は変えていない）。
     - README の SHA256 の確かめ方を、Release の Assets にある `SHA256SUMS.txt`（Q-020）と比べる書き方にした。アンインストールでデータを消すと WebView2 のデータ（`%LOCALAPPDATA%\com.pinmemo.app`）も消えることを添えた。
 - **反映先**: [README.md](../README.md)、[development.md](development.md)、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`package.json`、`src-tauri/tauri.conf.json`、[CLAUDE.md](../CLAUDE.md) 1 章、[basic_design.md](02_design/basic_design.md) 8 章、[06_themes.md](06_themes.md)、`themes.json`
+
+## Q-025: gh issue の作成・一覧・コメント・編集をサンドボックスの外で動かす（2026-12-10）
+
+- **相談**: まとめ役（本体のセッション）が pin-memo の GitHub のイシューを作ろうとしたが、サンドボックスの中では `gh` に GitHub の認証が渡らず、作れなかった。サンドボックスの外で動かすコマンド（`sandbox.excludedCommands`）には、今は `gh issue view *` だけがある。
+- **回答**（ユーザー）: gh issue を許可する（安全設定を緩める変更への明示の OK）。
+- **決定**:
+  - `.claude/settings.json` の `sandbox.excludedCommands` に `gh issue create *`・`gh issue list *`・`gh issue comment *`・`gh issue edit *` の 4 つを足す（`gh pr ready *` のすぐあと）。`gh issue view *` は今の場所のまま。
+  - `close`・`delete`・`transfer`・`lock` など、取り消しにくい・影響の大きい操作は足さない。`gh issue *` のような広い指定もしない。
+  - この 4 つはサンドボックスの守り（書き込み先・通信先の制限）がかからずに動く。イシューの本文は、ファイルから渡すときもプロジェクトの中か自分のスクラッチパッドのファイルを使う。
+  - `.claude/strict-settings.json` には `excludedCommands` が無いので変えない。
+  - テンプレート（claude-project-template）と dotfiles の雛形にも、同じ 4 つを足す PR を別のワーカーが出す。
+- **反映先**: `.claude/settings.json`、[05_safety.md](05_safety.md)（`sync-safety-doc.sh` で作り直し）、[CHANGELOG.md](../CHANGELOG.md)
