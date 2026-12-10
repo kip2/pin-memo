@@ -84,7 +84,17 @@ describe('settingsForm（F-013）', () => {
       ok: { ...base, fontColor: '#abcdef' },
     });
     expect(errorsOf({ fontColor: 'theme' })).toEqual({});
-    for (const bad of ['', 'red', '#abc', '#abcdeg', 'abcdef', 'Theme', 'custom']) {
+    for (const bad of [
+      '',
+      'red',
+      '#abc',
+      '#abcdeg',
+      'abcdef',
+      'Theme',
+      'custom',
+      ' #ffffff',
+      '#ffffff ',
+    ]) {
       expect(errorsOf({ fontColor: bad }).fontColor).toBeDefined();
     }
   });

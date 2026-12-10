@@ -115,8 +115,8 @@ pin-memo/
 |---|---|---|
 | `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
 | `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
-| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`themeVars(theme, scheme, opacity, fontColor?)`（`fontColor` が `#rrggbb` なら `--fg` だけをその色にする）、`contrastRatio(a, b)` |
-| `fontColor.ts` | 文字の色（F-016）の既定の色の一覧、値の検証、読みにくさの判定 | `FONT_COLOR_PRESETS`、`FONT_COLOR_THEME`（`"theme"`）、`normalizeFontColor(raw) -> string \| null`、`effectiveFg(palette, fontColor)`、`lowContrastBackgrounds(fontColor, theme, mode, osDark) -> { scheme, ratio }[]`（4.5:1 未満の背景。「システムに合わせる」なら OS のライト・ダークの両方で出うる背景を調べる） |
+| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`isHexColor(s)`（`#rrggbb` かの判定。画面ではここだけで行う）、`bodyFg(palette, fontColor)`（本文の文字の色）、`themeVars(theme, scheme, opacity, fontColor?)`（`fontColor` が `#rrggbb` なら `--fg` だけをその色にする）、`contrastRatio(a, b)` |
+| `fontColor.ts` | 文字の色（F-016）の既定の色の一覧、値の検証、読みにくさの判定、設定画面の文字の色の欄の決めごと | `FONT_COLOR_PRESETS`、`FONT_COLOR_THEME`（`"theme"`）、`normalizeFontColor(raw) -> string \| null`、`displayedFg(theme, mode, osDark, fontColor)`（今メモに出ている文字の色）、`lowContrastBackgrounds(fontColor, theme, mode) -> { scheme, bg, ratio }[]`（4.5:1 未満の背景。「システムに合わせる」なら OS のライト・ダークの両方で出うる背景を調べるので OS の状態は要らない）、`lowContrastMessage(lows) -> string \| null`（注意の文）、`chooseFontColorOption(option, displayed)`・`fontColorSelection(saved, keepCustom)`・`formFontColor(selection, picker, pickerChosen, saved)`（下の決めごと） |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
 | `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま） |
@@ -127,7 +127,8 @@ pin-memo/
 - バーの知らせは 1 つだけ出す。優先は「保存の失敗」→「キーを登録できない」→「メモを読み込めない」。
 - メモを読み込めなかったときは本文を読み取り専用にする（空のまま入力されて上書きするのを防ぐ）。終了を求められたら、送らずに `flush_done` だけ返す。
 - `flush-request(quit)` を受けたら、`flush(true)` → `freeze()` → 本文を読み取り専用 → `flush_done` の順。2 回目は何もしない。
-- 設定ウィンドウは値を変えるとすぐに `update_settings` を呼ぶ（保存ボタンは置かない）。キーの欄はキーを押すと `hotkeyFromEvent` で文字列にする。
+- 設定ウィンドウは値を変えるとすぐに `update_settings` を呼ぶ（保存ボタンは置かない）。
+- 文字の色の欄: 「テーマに合わせる」・既定の色はすぐ保存する。「自由に選ぶ」は、色の選択欄の出発点を今メモに出ている文字の色（`displayedFg`）にするだけで保存せず、色の選択欄で色を決めたとき（`change`）に保存する（選んだ瞬間に読めない色が保存されるのを防ぐ）。「自由に選ぶ」を選んだあとは、保存後の再描画で既定の色と同じ値になっても選択欄を「自由に選ぶ」のまま保つ。キーの欄はキーを押すと `hotkeyFromEvent` で文字列にする。
 
 ## 3. 処理フロー
 

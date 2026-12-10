@@ -1,7 +1,7 @@
 // 文字の色（F-016、Q-022）。テーマとは別に、本文の文字の色を選べる。
 // 保存の形は "theme"（テーマに合わせる）か小文字の #rrggbb。core（settings.rs）と同じ決まり。
 import { type AppearanceMode, resolveScheme } from './appearance';
-import { contrastRatio, type Palette, paletteFor, type Scheme, type Theme } from './themes';
+import { bodyFg, contrastRatio, isHexColor, paletteFor, type Scheme, type Theme } from './themes';
 
 /** 「テーマに合わせる」を表す値。 */
 export const FONT_COLOR_THEME = 'theme';
@@ -14,7 +14,7 @@ export interface FontColorPreset {
   hex: string;
 }
 
-/** 読みやすい既定の色（付箋の色のシンプルな色と同じ 10 色）。 */
+/** 読みやすい既定の色（付箋のシンプルな色と同じく 10 色）。 */
 export const FONT_COLOR_PRESETS: readonly FontColorPreset[] = [
   { name: '白', hex: '#ffffff' },
   { name: '黒', hex: '#000000' },
@@ -28,18 +28,70 @@ export const FONT_COLOR_PRESETS: readonly FontColorPreset[] = [
   { name: '淡い黄', hex: '#fef3c7' },
 ];
 
-const HEX6 = /^#[0-9a-fA-F]{6}$/;
-
 /** 受け付けるなら保存の形（"theme" か小文字の #rrggbb）にして返す。受け付けなければ null。 */
 export function normalizeFontColor(raw: string): string | null {
   if (raw === FONT_COLOR_THEME) return raw;
-  return HEX6.test(raw) ? raw.toLowerCase() : null;
+  return isHexColor(raw) ? raw.toLowerCase() : null;
 }
 
-/** 本文の文字に使う色。「テーマに合わせる」（や読めない値）ならテーマの文字の色。 */
-export function effectiveFg(palette: Palette, fontColor: string): string {
-  const c = normalizeFontColor(fontColor);
-  return c === null || c === FONT_COLOR_THEME ? palette.fg : c;
+/** 今メモに出ている本文の文字の色（メモ画面の themeVars の --fg と同じ決め方）。 */
+export function displayedFg(
+  theme: Theme,
+  mode: AppearanceMode,
+  osDark: boolean,
+  fontColor: string,
+): string {
+  return bodyFg(paletteFor(theme, resolveScheme(mode, osDark, theme).scheme), fontColor);
+}
+
+// ---- 設定画面の「文字の色」の欄（選択欄＋色の選択欄）の決めごと ----
+
+/** 選択欄の「自由に選ぶ」の値。 */
+export const FONT_COLOR_CUSTOM = 'custom';
+
+/**
+ * 保存されている値に合う選択欄の値。keepCustom（利用者が「自由に選ぶ」を選んだまま）なら、
+ * 値が既定の色と同じでも「テーマに合わせる」でも「自由に選ぶ」のままにする（勝手に戻さない）。
+ */
+export function fontColorSelection(saved: string, keepCustom: boolean): string {
+  if (keepCustom) return FONT_COLOR_CUSTOM;
+  if (saved === FONT_COLOR_THEME) return FONT_COLOR_THEME;
+  return FONT_COLOR_PRESETS.some((p) => p.hex === saved) ? saved : FONT_COLOR_CUSTOM;
+}
+
+export interface FontColorChoice {
+  /** 色の選択欄に入れる値（null なら変えない） */
+  picker: string | null;
+  /** 保存する値（null なら保存しない） */
+  save: string | null;
+  /** 選択欄を「自由に選ぶ」のまま保つか */
+  keepCustom: boolean;
+}
+
+/**
+ * 選択欄で選んだときの動き。「自由に選ぶ」は、色の選択欄の出発点を今メモに出ている文字の色
+ * （displayed）にするだけで保存しない。保存は色の選択欄で色を決めたとき（change）に行う。
+ */
+export function chooseFontColorOption(option: string, displayed: string): FontColorChoice {
+  if (option === FONT_COLOR_CUSTOM) return { picker: displayed, save: null, keepCustom: true };
+  if (option === FONT_COLOR_THEME)
+    return { picker: null, save: FONT_COLOR_THEME, keepCustom: false };
+  return { picker: option, save: option, keepCustom: false };
+}
+
+/**
+ * フォームに渡す文字の色。「自由に選ぶ」で、まだ色の選択欄で色を決めていない（pickerChosen が false）
+ * ときは、保存されている値のまま（ほかの欄を変えたときに、出発点の色を勝手に保存しない）。
+ */
+export function formFontColor(
+  selection: string,
+  picker: string,
+  pickerChosen: boolean,
+  saved: string,
+): string {
+  if (selection === FONT_COLOR_THEME) return FONT_COLOR_THEME;
+  if (selection === FONT_COLOR_CUSTOM) return pickerChosen ? picker.toLowerCase() : saved;
+  return selection;
 }
 
 export interface LowContrast {

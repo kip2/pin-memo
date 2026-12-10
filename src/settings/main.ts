@@ -2,8 +2,13 @@
 // 値を変えるとすぐに保存して反映する（「保存」ボタンは置かない）。
 import type { AppearanceMode } from '../lib/appearance';
 import {
+  chooseFontColorOption,
+  displayedFg,
+  FONT_COLOR_CUSTOM,
   FONT_COLOR_PRESETS,
   FONT_COLOR_THEME,
+  fontColorSelection,
+  formFontColor,
   lowContrastBackgrounds,
   lowContrastMessage,
 } from '../lib/fontColor';
@@ -12,14 +17,7 @@ import { detectPlatform, hotkeyLabel } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
 import type { Settings } from '../lib/settings';
 import { type FormField, type FormValues, parseForm, toFormValues } from '../lib/settingsForm';
-import {
-  findTheme,
-  hasBothSchemes,
-  OPACITY_MAX,
-  OPACITY_MIN,
-  paletteFor,
-  THEMES,
-} from '../lib/themes';
+import { findTheme, hasBothSchemes, OPACITY_MAX, OPACITY_MIN, THEMES } from '../lib/themes';
 
 const backend = tauriBackend();
 const platform = detectPlatform(navigator.userAgent);
@@ -67,7 +65,6 @@ const appearance = el(
 );
 
 // 文字の色（F-016）: テーマに合わせる・既定の色・自由に選ぶ
-const FONT_COLOR_CUSTOM = 'custom';
 const fontColor = el('select', { id: 'font-color' });
 fontColor.append(el('option', { value: FONT_COLOR_THEME }, 'テーマに合わせる'));
 const presetGroup = el('optgroup', { label: '既定の色' });
@@ -133,15 +130,26 @@ root.append(
 // ---- 表示 ----
 let current: Settings | null = null;
 
+const osDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+/** 利用者が「自由に選ぶ」を選んだまま（再描画で既定の色などに戻さない） */
+let keepCustom = false;
+/** 「自由に選ぶ」で、色の選択欄で色を決めた（決めるまでは保存しない） */
+let pickerChosen = false;
+
+const savedFontColor = () => current?.fontColor ?? FONT_COLOR_THEME;
+
 function readFontColor(): string {
-  if (fontColor.value === FONT_COLOR_THEME) return FONT_COLOR_THEME;
-  if (fontColor.value === FONT_COLOR_CUSTOM) return fontColorPicker.value;
-  return fontColor.value;
+  return formFontColor(fontColor.value, fontColorPicker.value, pickerChosen, savedFontColor());
 }
 
-/** 色の値に合う選択肢（既定の色に同じものがあればそれ、なければ「自由に選ぶ」）。 */
-function fontColorOption(hex: string): string {
-  return FONT_COLOR_PRESETS.some((p) => p.hex === hex) ? hex : FONT_COLOR_CUSTOM;
+/** 今メモに出ている文字の色（フォームのテーマ・表示モードと OS の状態から） */
+function currentDisplayedFg(fc: string): string {
+  return displayedFg(
+    findTheme(theme.value),
+    appearance.value as AppearanceMode,
+    osDarkQuery.matches,
+    fc,
+  );
 }
 
 function showFontColorNote() {
@@ -181,14 +189,10 @@ function render(s: Settings) {
   const v = toFormValues(s);
   theme.value = v.theme;
   appearance.value = v.appearance;
-  if (v.fontColor === FONT_COLOR_THEME) {
-    fontColor.value = FONT_COLOR_THEME;
-    // 自由に選ぶときの出発点は、今のテーマの文字の色
-    fontColorPicker.value = paletteFor(findTheme(v.theme), 'light').fg;
-  } else {
-    fontColor.value = fontColorOption(v.fontColor);
-    fontColorPicker.value = v.fontColor;
-  }
+  fontColor.value = fontColorSelection(v.fontColor, keepCustom);
+  // 色の選択欄の出発点は、今メモに出ている文字の色
+  pickerChosen = false;
+  fontColorPicker.value = currentDisplayedFg(v.fontColor);
   hotkeyValue = v.hotkey;
   hotkey.value = hotkeyLabel(v.hotkey, platform);
   fontSize.value = v.fontSize;
@@ -240,17 +244,25 @@ for (const c of [theme, appearance, fontSize, fontFamily, autostart]) {
   c.addEventListener('change', () => void submit());
 }
 fontColor.addEventListener('change', () => {
-  if (fontColor.value !== FONT_COLOR_THEME && fontColor.value !== FONT_COLOR_CUSTOM) {
-    fontColorPicker.value = fontColor.value;
-  }
-  void submit();
+  const c = chooseFontColorOption(fontColor.value, currentDisplayedFg(savedFontColor()));
+  keepCustom = c.keepCustom;
+  pickerChosen = false;
+  if (c.picker !== null) fontColorPicker.value = c.picker;
+  // 「自由に選ぶ」を選んだだけでは保存しない（色の選択欄で色を決めたときに保存する）
+  if (c.save !== null) void submit();
+  else showFontColorNote();
 });
+const onPicker = () => {
+  keepCustom = true;
+  pickerChosen = true;
+  fontColor.value = FONT_COLOR_CUSTOM;
+};
 fontColorPicker.addEventListener('input', () => {
-  fontColor.value = fontColorOption(fontColorPicker.value.toLowerCase());
+  onPicker();
   showFontColorNote();
 });
 fontColorPicker.addEventListener('change', () => {
-  fontColor.value = fontColorOption(fontColorPicker.value.toLowerCase());
+  onPicker();
   void submit();
 });
 opacity.addEventListener('input', () => {

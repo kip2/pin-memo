@@ -4,6 +4,7 @@ import {
   contrastRatio,
   findTheme,
   hasBothSchemes,
+  isHexColor,
   paletteFor,
   parseHex,
   type Scheme,
@@ -179,6 +180,14 @@ describe('themeVars（透明度）', () => {
         expect(themeVars(t, s, 100, 'red')['--fg']).toBe(p.fg);
       }),
     );
+  });
+
+  it('isHexColor: #rrggbb（大文字・小文字）だけを受け付ける', () => {
+    expect(isHexColor('#abcdef')).toBe(true);
+    expect(isHexColor('#ABCDEF')).toBe(true);
+    for (const bad of ['', 'theme', '#abc', 'abcdef', '#abcdeg', ' #abcdef', '#abcdef0']) {
+      expect(isHexColor(bad), bad).toBe(false);
+    }
   });
 
   it('持っていない配色を求めたら、持っている方を使う', () => {

@@ -46,6 +46,11 @@ export function paletteFor(theme: Theme, scheme: Scheme): Palette {
 
 const HEX = /^#([0-9a-f]{6})$/i;
 
+/** #rrggbb（16 進 6 桁。大文字・小文字どちらも）か。色の形の判定はここだけで行う。 */
+export function isHexColor(s: string): boolean {
+  return HEX.test(s);
+}
+
 /** #rrggbb を [r, g, b]（0〜255）にする。 */
 export function parseHex(hex: string): [number, number, number] {
   const m = HEX.exec(hex);
@@ -81,7 +86,13 @@ function rgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-const FONT_HEX = /^#[0-9a-f]{6}$/i;
+/**
+ * 本文の文字の色（F-016）。文字の色の設定が #rrggbb なら（小文字にした）その色、
+ * "theme" や形の違う値ならテーマの文字の色。
+ */
+export function bodyFg(palette: Palette, fontColor: string): string {
+  return isHexColor(fontColor) ? fontColor.toLowerCase() : palette.fg;
+}
 
 /**
  * CSS 変数の組。透明度（%）は背景とバーにだけ当て、文字は不透明のままにする（読みやすさを保つ）。
@@ -100,7 +111,7 @@ export function themeVars(
   const alpha = pct / 100;
   return {
     '--bg': rgba(p.bg, alpha),
-    '--fg': FONT_HEX.test(fontColor) ? fontColor.toLowerCase() : p.fg,
+    '--fg': bodyFg(p, fontColor),
     '--bar': rgba(p.bar, alpha),
     '--bar-fg': p.barFg,
     '--accent': p.accent,

@@ -81,7 +81,7 @@ export function parseForm(values: FormValues, base: Settings): ParseResult {
     errors.fontFamily = `${FONT_FAMILY_MAX} 文字までで、記号 ; { } < > " \\ は使えません`;
   }
 
-  const fontColor = normalizeFontColor(values.fontColor.trim());
+  const fontColor = normalizeFontColor(values.fontColor);
   if (fontColor === null) errors.fontColor = '文字の色を選んでください';
 
   const opacity = intInRange(values.opacity, OPACITY_MIN, OPACITY_MAX);
