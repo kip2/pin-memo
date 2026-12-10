@@ -41,6 +41,7 @@ describe('ipc（詳細設計 3.1）', () => {
     expect(await b.hotkeyStatus()).toEqual({ hotkey: 'Super+Shift+E', registered: true });
     await b.flushDone();
     expect(await b.perfMark('ready')).toBe(false);
+    await b.settingsReady();
     expect(calls.map((c) => c[0])).toEqual([
       'load_memo',
       'save_memo',
@@ -51,10 +52,16 @@ describe('ipc（詳細設計 3.1）', () => {
       'hotkey_status',
       'flush_done',
       'perf_mark',
+      'settings_ready',
     ]);
     expect(calls[8]?.[1]).toEqual({ name: 'ready' });
     expect(calls[1]?.[1]).toEqual({ text: 'あ' });
     expect(calls[3]?.[1]).toEqual({ settings: DEFAULT_SETTINGS });
+    await b.updateSettings(DEFAULT_SETTINGS, ['fontSize']);
+    expect(calls.at(-1)).toEqual([
+      'update_settings',
+      { settings: DEFAULT_SETTINGS, changed: ['fontSize'] },
+    ]);
   });
 
   it('アプリの版は Tauri の app の version から取る（Q-027）', async () => {

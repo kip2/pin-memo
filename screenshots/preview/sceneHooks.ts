@@ -2,8 +2,31 @@
 import { emitFake } from './fakeEvent';
 import { scene } from './scene';
 
+/** 設定画面での操作を 1 つ行う（scene.ts の steps）。 */
+function step(s: string) {
+  const [kind, value = ''] = s.split(':');
+  const select = (id: string) => {
+    const el = document.getElementById(id) as HTMLSelectElement | null;
+    if (!el) return;
+    el.value = value;
+    el.dispatchEvent(new Event('change'));
+  };
+  if (kind === 'font') select('font-color');
+  else if (kind === 'theme') select('theme');
+  else if (kind === 'mode') document.getElementById(`appearance-${value}`)?.click();
+}
+
+/** 操作を 1 つずつ、保存と再描画（settings-changed）が終わるのを待ちながら行う。 */
+async function runSteps() {
+  for (const s of scene.steps) {
+    step(s);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 // 画面のコードの start() が終わるのを待ってから動かす
-setTimeout(() => {
+setTimeout(async () => {
+  await runSteps();
   if (scene.notice === 'save') {
     emitFake('save-error', { message: 'ディスクがいっぱいです（見本）' });
   }

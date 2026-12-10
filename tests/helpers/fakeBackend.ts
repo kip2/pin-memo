@@ -10,6 +10,7 @@ export interface FakeBackend extends Backend {
   openSettingsCount: number;
   perfEnabled: boolean;
   perfMarks: string[];
+  settingsReadyCount: number;
   version: string | Error;
   updates: Settings[];
   memo: string | Error;
@@ -30,6 +31,7 @@ export function fakeBackend(): FakeBackend {
     openSettingsCount: 0,
     perfEnabled: false,
     perfMarks: [],
+    settingsReadyCount: 0,
     version: '0.1.0',
     updates: [],
     memo: '',
@@ -67,6 +69,9 @@ export function fakeBackend(): FakeBackend {
     async perfMark(name) {
       b.perfMarks.push(name);
       return b.perfEnabled;
+    },
+    async settingsReady() {
+      b.settingsReadyCount++;
     },
     async appVersion() {
       if (b.version instanceof Error) throw b.version;

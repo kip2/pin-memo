@@ -26,6 +26,8 @@ pub struct AppState {
     pub load_notice: Mutex<Option<String>>,
     /// 大きさの保存の間引き（最後の変更だけを保存する）
     pub resize_gen: AtomicU64,
+    /// 設定ウィンドウを見せたかどうかと世代（隠して作ったウィンドウを一度だけ見せる。Q-029）
+    pub settings_reveal: Mutex<crate::window::SettingsReveal>,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

@@ -14,6 +14,7 @@ export const COMMANDS = {
   hotkeyStatus: 'hotkey_status',
   flushDone: 'flush_done',
   perfMark: 'perf_mark',
+  settingsReady: 'settings_ready',
 } as const;
 
 export interface HotkeyStatus {
@@ -30,6 +31,8 @@ export interface LoadedMemo {
 export interface UpdateResult {
   hotkeyRegistered: boolean;
   errors: string[];
+  /** 接続層が実際に入れた設定（整形・却下のあと）。知らせとの突き合わせに使う（Q-029） */
+  settings?: Settings;
 }
 
 export interface BackendEvents {
@@ -48,13 +51,16 @@ export interface Backend {
   loadMemo(): Promise<LoadedMemo>;
   saveMemo(text: string): Promise<void>;
   getSettings(): Promise<Settings>;
-  updateSettings(settings: Settings): Promise<UpdateResult>;
+  /** changed があれば、その項目だけを変える（ほかは接続層の今の値のまま。Q-029） */
+  updateSettings(settings: Settings, changed?: readonly string[]): Promise<UpdateResult>;
   chooseSaveDir(): Promise<string | null>;
   openSettings(): Promise<void>;
   hotkeyStatus(): Promise<HotkeyStatus>;
   flushDone(): Promise<void>;
   /** 計測の印。計測が有効なら true */
   perfMark(name: 'ready' | 'shown'): Promise<boolean>;
+  /** 設定ウィンドウの最初の描画が終わった（接続層がウィンドウを見せる。Q-029） */
+  settingsReady(): Promise<void>;
   /** アプリの版（tauri.conf.json の version。ステータスバーに出す。Q-027） */
   appVersion(): Promise<string>;
   on<E extends keyof BackendEvents>(
@@ -69,12 +75,17 @@ export function tauriBackend(): Backend {
     loadMemo: () => invoke<LoadedMemo>(COMMANDS.loadMemo),
     saveMemo: (text) => invoke<void>(COMMANDS.saveMemo, { text }),
     getSettings: () => invoke<Settings>(COMMANDS.getSettings),
-    updateSettings: (settings) => invoke<UpdateResult>(COMMANDS.updateSettings, { settings }),
+    updateSettings: (settings, changed) =>
+      invoke<UpdateResult>(
+        COMMANDS.updateSettings,
+        changed === undefined ? { settings } : { settings, changed: [...changed] },
+      ),
     chooseSaveDir: () => invoke<string | null>(COMMANDS.chooseSaveDir),
     openSettings: () => invoke<void>(COMMANDS.openSettings),
     hotkeyStatus: () => invoke<HotkeyStatus>(COMMANDS.hotkeyStatus),
     flushDone: () => invoke<void>(COMMANDS.flushDone),
     perfMark: (name) => invoke<boolean>(COMMANDS.perfMark, { name }),
+    settingsReady: () => invoke<void>(COMMANDS.settingsReady),
     appVersion: () => getVersion(),
     on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
   };

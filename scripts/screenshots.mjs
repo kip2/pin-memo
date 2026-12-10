@@ -167,16 +167,30 @@ const SCENES = [
   },
   {
     name: 'settings-light',
-    description: '設定: ライト（OS がライト。付箋は白黒）',
+    description: '設定: ライト（OS がライト。メモの色は白黒）',
     ...SETTINGS,
     params: { theme: 'mono', appearance: 'system' },
   },
   {
     name: 'settings-dark',
-    description: '設定: ダーク（OS がダーク。付箋は白黒）',
+    description: '設定: ダーク（OS がダーク。メモの色は白黒）',
     ...SETTINGS,
     params: { theme: 'mono', appearance: 'system' },
     dark: true,
+  },
+  {
+    name: 'settings-fontcolor-custom-then-theme',
+    description:
+      '設定: 白黒・ライトで文字の色を「自由に選ぶ」にしてから、メモの色をローズに変えたあと（文字の色は黒のまま）',
+    ...SETTINGS,
+    params: { theme: 'mono', appearance: 'light', steps: 'font:custom,theme:rose' },
+  },
+  {
+    name: 'settings-fontcolor-preset-then-theme',
+    description:
+      '設定: 文字の色を既定の色「紺」にしてから、メモの色をティール・表示モードをダークに変えたあと（紺のまま）',
+    ...SETTINGS,
+    params: { theme: 'mono', appearance: 'light', steps: 'font:#1e3a8a,theme:teal,mode:dark' },
   },
   {
     name: 'settings-light-full',

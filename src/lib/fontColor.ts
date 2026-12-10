@@ -14,7 +14,7 @@ export interface FontColorPreset {
   hex: string;
 }
 
-/** 読みやすい既定の色（付箋のシンプルな色と同じく 10 色）。 */
+/** 読みやすい既定の色（メモの色のシンプルな色と同じく 10 色）。 */
 export const FONT_COLOR_PRESETS: readonly FontColorPreset[] = [
   { name: '白', hex: '#ffffff' },
   { name: '黒', hex: '#000000' },
@@ -51,11 +51,13 @@ export const FONT_COLOR_CUSTOM = 'custom';
 
 /**
  * 保存されている値に合う選択欄の値。keepCustom（利用者が「自由に選ぶ」を選んだまま）なら、
- * 値が既定の色と同じでも「テーマに合わせる」でも「自由に選ぶ」のままにする（勝手に戻さない）。
+ * 値が既定の色と同じでも「自由に選ぶ」のままにする（勝手に戻さない）。
+ * 保存されている値が「テーマに合わせる」なら、keepCustom でも「テーマに合わせる」にする
+ * （選択欄と実際の見た目を食い違わせない。Q-029）。
  */
 export function fontColorSelection(saved: string, keepCustom: boolean): string {
-  if (keepCustom) return FONT_COLOR_CUSTOM;
   if (saved === FONT_COLOR_THEME) return FONT_COLOR_THEME;
+  if (keepCustom) return FONT_COLOR_CUSTOM;
   return FONT_COLOR_PRESETS.some((p) => p.hex === saved) ? saved : FONT_COLOR_CUSTOM;
 }
 
@@ -69,28 +71,22 @@ export interface FontColorChoice {
 }
 
 /**
- * 選択欄で選んだときの動き。「自由に選ぶ」は、色の選択欄の出発点を今メモに出ている文字の色
- * （displayed）にするだけで保存しない。保存は色の選択欄で色を決めたとき（change）に行う。
+ * 選択欄で選んだときの動き。「自由に選ぶ」は、今メモに出ている文字の色（displayed）を
+ * 色の選択欄の出発点にし、その色をすぐ保存する（Q-029）。保存しないと、選択欄は「自由に選ぶ」なのに
+ * 文字の色は「テーマに合わせる」のままで、テーマや表示モードを変えると文字の色が追随してしまう。
+ * displayed は今の背景で読める色なので、保存しても見た目は変わらない。
  */
 export function chooseFontColorOption(option: string, displayed: string): FontColorChoice {
-  if (option === FONT_COLOR_CUSTOM) return { picker: displayed, save: null, keepCustom: true };
+  if (option === FONT_COLOR_CUSTOM) return { picker: displayed, save: displayed, keepCustom: true };
   if (option === FONT_COLOR_THEME)
     return { picker: null, save: FONT_COLOR_THEME, keepCustom: false };
   return { picker: option, save: option, keepCustom: false };
 }
 
-/**
- * フォームに渡す文字の色。「自由に選ぶ」で、まだ色の選択欄で色を決めていない（pickerChosen が false）
- * ときは、保存されている値のまま（ほかの欄を変えたときに、出発点の色を勝手に保存しない）。
- */
-export function formFontColor(
-  selection: string,
-  picker: string,
-  pickerChosen: boolean,
-  saved: string,
-): string {
+/** フォームに渡す文字の色。「自由に選ぶ」なら色の選択欄の色（小文字）、ほかは選択欄の値。 */
+export function formFontColor(selection: string, picker: string): string {
   if (selection === FONT_COLOR_THEME) return FONT_COLOR_THEME;
-  if (selection === FONT_COLOR_CUSTOM) return pickerChosen ? picker.toLowerCase() : saved;
+  if (selection === FONT_COLOR_CUSTOM) return picker.toLowerCase();
   return selection;
 }
 

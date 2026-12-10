@@ -27,6 +27,11 @@ export interface Scene {
   /** 本文にフォーカスを残すか（false なら起動のあとで外す） */
   focus: boolean;
   notice: NoticeKind;
+  /**
+   * 起動のあとで設定画面で行う操作（sceneHooks.ts）。`font:<値>`（文字の色の選択欄）・
+   * `theme:<ID>`（メモの色）・`mode:<system|light|dark>`（表示モード）を順に行う。
+   */
+  steps: string[];
   /** 起動のあと本文を打ったことにする（「保存中…」などの場面） */
   type: boolean;
   /** hang なら保存の要求に返事をしない（「保存中…」のまま） */
@@ -42,7 +47,7 @@ const NOTICES: readonly NoticeKind[] = ['none', 'hotkey', 'load', 'save'];
  * 引数: theme（テーマの ID）・appearance（system / light / dark）・fontColor（theme か #rrggbb）・
  * fontSize・text（本文）・lines（本文を n 行の見本にする）・focus（1 / 0）・
  * notice（none / hotkey / load / save）・type（1 なら起動のあと打ったことにする）・
- * save（ok / hang）・scroll（top / end）。
+ * save（ok / hang）・scroll（top / end）・steps（設定画面での操作。カンマ区切り）。
  */
 export function readScene(search: string): Scene {
   const p = new URLSearchParams(search);
@@ -61,6 +66,7 @@ export function readScene(search: string): Scene {
     text: p.get('text') ?? (lines > 0 ? longText(lines) : SAMPLE_TEXT),
     focus: p.get('focus') !== '0',
     notice: NOTICES.find((n) => n === p.get('notice')) ?? 'none',
+    steps: (p.get('steps') ?? '').split(',').filter((x) => x !== ''),
     type: p.get('type') === '1',
     save: p.get('save') === 'hang' ? 'hang' : 'ok',
     scroll: p.get('scroll') === 'end' ? 'end' : 'top',

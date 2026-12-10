@@ -14,7 +14,9 @@ export interface DiskState {
   settings: {
     theme: string;
     fontSize: number;
+    fontFamily: string;
     fontColor: string;
+    opacity: number;
     autostart: boolean;
     hotkey: string;
     windowSize: { width: number; height: number };
@@ -76,6 +78,21 @@ export async function waitForDisk(pred: (d: DiskState) => boolean, msg: string):
     // 落ちたときに、ディスクの中身を残して原因を追えるようにする
     throw new Error(`${msg}／最後のディスクの状態: ${JSON.stringify(last)}`);
   }
+}
+
+/**
+ * 歯車から設定ウィンドウを開き、最初の描画（設定の読み込み）が終わって見えるまで待つ（Q-029）。
+ * 設定ウィンドウは隠したまま作られ、読み込みが終わる前に触ると、あとから届く描画で入力が消える。
+ */
+export async function openSettings(): Promise<void> {
+  await $('#open-settings').click();
+  await switchToTitle(SETTINGS_TITLE);
+  await browser.waitUntil(
+    async () =>
+      (await invoke<boolean>('e2e_settings_visible')) &&
+      !(await browser.execute(() => document.documentElement.hasAttribute('data-loading'))),
+    { timeoutMsg: '設定ウィンドウの読み込みが終わらない' },
+  );
 }
 
 /**

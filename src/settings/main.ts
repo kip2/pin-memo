@@ -16,7 +16,15 @@ import { hotkeyFromEvent } from '../lib/hotkeyCapture';
 import { detectPlatform, hotkeyLabel } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
 import type { Settings } from '../lib/settings';
-import { type FormField, type FormValues, parseForm, toFormValues } from '../lib/settingsForm';
+import {
+  type FormField,
+  type FormValues,
+  parseForm,
+  renderTextField,
+  toFormValues,
+} from '../lib/settingsForm';
+import { startSettingsWindow } from '../lib/settingsStartup';
+import { createSettingsSync } from '../lib/settingsSync';
 import { segmented, swatches, switchInput } from '../lib/settingsWidgets';
 import {
   findTheme,
@@ -94,7 +102,7 @@ const themeNote = el('p', { className: 'field__note', id: 'theme-note', hidden: 
 
 const osDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
-// 付箋の色のうち、シンプルな 10 色は丸い色見本でも選べる（Q-024）
+// メモの色のうち、シンプルな 10 色は丸い色見本でも選べる（Q-024）
 const SIMPLE_THEMES = THEMES.filter((t) => t.group === 'simple');
 /** 色見本の色: 今の表示モード（「システム」なら OS）での、各テーマの背景の色 */
 function swatchColors(mode: AppearanceMode): Record<string, string> {
@@ -156,7 +164,7 @@ const status = el('p', { className: 'status', id: 'status' });
 status.setAttribute('role', 'status');
 
 const fields: Record<FormField, ReturnType<typeof field>> = {
-  theme: field('theme', '付箋の色', theme, [themeNote]),
+  theme: field('theme', 'メモの色', theme, [themeNote]),
   appearance: field('appearance', '表示モード', appearance.root, [], false),
   fontColor: field('font-color', '文字の色', fontColor, [fontColorPicker, fontColorNote]),
   hotkey: field('hotkey', '表示・非表示のキー', hotkey, [hotkeyNote]),
@@ -191,16 +199,17 @@ root.append(
 );
 
 // ---- 表示 ----
-let current: Settings | null = null;
+/** 接続層の設定と、送ったがまだ知らせで確かめていない値（古い知らせで欄を巻き戻さない。Q-029） */
+const sync = createSettingsSync();
 /** 利用者が「自由に選ぶ」を選んだまま（再描画で既定の色などに戻さない） */
 let keepCustom = false;
-/** 「自由に選ぶ」で、色の選択欄で色を決めた（決めるまでは保存しない） */
-let pickerChosen = false;
+/** 文字の欄に最後に描いた値（編集したかどうかを見分ける。Q-029） */
+const lastRendered = { fontSize: '', fontFamily: '' };
 
-const savedFontColor = () => current?.fontColor ?? FONT_COLOR_THEME;
+const savedFontColor = () => sync.view()?.fontColor ?? FONT_COLOR_THEME;
 
 function readFontColor(): string {
-  return formFontColor(fontColor.value, fontColorPicker.value, pickerChosen, savedFontColor());
+  return formFontColor(fontColor.value, fontColorPicker.value);
 }
 
 /** 今メモに出ている文字の色（フォームのテーマ・表示モードと OS の状態から） */
@@ -238,7 +247,7 @@ function readValues(): FormValues {
   };
 }
 
-/** 色見本の選択と色を、フォームの付箋の色・表示モードに合わせる */
+/** 色見本の選択と色を、フォームのメモの色・表示モードに合わせる */
 function showSwatches() {
   themeSwatches.value = theme.value;
   themeSwatches.setColors(swatchColors(appearance.value as AppearanceMode));
@@ -251,19 +260,27 @@ function showThemeNote() {
   themeNote.textContent = `このテーマは${only}だけです（表示モードにかかわらず${only}で表示します）`;
 }
 
+/** 文字の欄を描き直す。編集中（フォーカスがあり、最後に描いた値から変えた）なら入力を残す */
+function renderText(input: HTMLInputElement, key: keyof typeof lastRendered, next: string) {
+  const r = renderTextField(next, input.value, lastRendered[key], document.activeElement === input);
+  input.value = r.value;
+  lastRendered[key] = r.rendered;
+}
+
+/** s は画面に出す設定（sync.receive / sync.view の値） */
 function render(s: Settings) {
-  current = s;
   const v = toFormValues(s);
   theme.value = v.theme;
   appearance.value = v.appearance;
   fontColor.value = fontColorSelection(v.fontColor, keepCustom);
-  // 色の選択欄の出発点は、今メモに出ている文字の色
-  pickerChosen = false;
+  // 色の選択欄は、今メモに出ている文字の色
   fontColorPicker.value = currentDisplayedFg(v.fontColor);
   hotkeyValue = v.hotkey;
   hotkey.value = hotkeyLabel(v.hotkey, platform);
-  fontSize.value = v.fontSize;
-  fontFamily.value = v.fontFamily === 'system' ? '' : v.fontFamily;
+  // 編集中の文字の欄は描き直さない（前の保存の知らせが入力のあとに届くと、入力が消えるため）。
+  // フォーカスがあっても編集していなければ、外からの変更（メモの側のキーなど）を入れる
+  renderText(fontSize, 'fontSize', v.fontSize);
+  renderText(fontFamily, 'fontFamily', v.fontFamily === 'system' ? '' : v.fontFamily);
   opacity.value = v.opacity;
   opacityOut.value = `${v.opacity}%`;
   autostart.checked = v.autostart;
@@ -288,22 +305,30 @@ function showHotkeyRegistered(registered: boolean) {
 }
 
 async function submit() {
-  if (!current) return;
+  const shown = sync.view();
+  if (!shown) return;
   opacityOut.value = `${opacity.value}%`;
   showThemeNote();
   showSwatches();
   showFontColorNote();
-  const r = parseForm(readValues(), current);
+  const r = parseForm(readValues(), shown);
   if ('errors' in r) {
     showErrors(r.errors);
     return;
   }
   showErrors({});
+  // 変えた項目だけを変えてもらう（ほかの項目を、画面の古い値で上書きしない）
+  const sent = sync.send(r.ok);
+  if (sent === null) return;
   try {
-    const res = await backend.updateSettings(r.ok);
+    const res = await backend.updateSettings(sent.payload, sent.changed);
+    sync.settled(sent.seq, res.settings);
     showHotkeyRegistered(res.hotkeyRegistered);
     status.textContent = res.errors.length > 0 ? res.errors.join(' / ') : '保存しました';
   } catch (e) {
+    sync.failed(sent.seq);
+    const v = sync.view();
+    if (v) render(v);
     status.textContent = `保存できませんでした: ${String(e)}`;
   }
 }
@@ -318,18 +343,17 @@ themeSwatches.onChange((id) => {
   void submit();
 });
 osDarkQuery.addEventListener('change', showSwatches);
+// 次の文字の色の欄の手順（change と render）は、tests/fontColor.test.ts の settingsWindow と
+// 同じ手順。片方を変えたら、もう片方も合わせる（性質テストが本物の手順を確かめられなくなるため）
 fontColor.addEventListener('change', () => {
   const c = chooseFontColorOption(fontColor.value, currentDisplayedFg(savedFontColor()));
   keepCustom = c.keepCustom;
-  pickerChosen = false;
   if (c.picker !== null) fontColorPicker.value = c.picker;
-  // 「自由に選ぶ」を選んだだけでは保存しない（色の選択欄で色を決めたときに保存する）
+  // 「自由に選ぶ」は今の文字の色をすぐ保存する（テーマ・表示モードに追随させない。Q-029）
   if (c.save !== null) void submit();
-  else showFontColorNote();
 });
 const onPicker = () => {
   keepCustom = true;
-  pickerChosen = true;
   fontColor.value = FONT_COLOR_CUSTOM;
 };
 fontColorPicker.addEventListener('input', () => {
@@ -367,9 +391,24 @@ chooseDir.addEventListener('click', async () => {
   }
 });
 
-void (async () => {
-  await backend.on('settings-changed', render);
-  await backend.on('hotkey-status', (s) => showHotkeyRegistered(s.registered));
-  render(await backend.getSettings());
-  showHotkeyRegistered((await backend.hotkeyStatus()).registered);
-})();
+// ウィンドウは隠したまま作られる。最初の描画が終わってから見せる（ちらつき対策。Q-029）
+void startSettingsWindow({
+  async load() {
+    await Promise.all([
+      backend.on('settings-changed', (s) => render(sync.receive(s))),
+      backend.on('hotkey-status', (s) => showHotkeyRegistered(s.registered)),
+    ]);
+    const [settings, hk] = await Promise.all([backend.getSettings(), backend.hotkeyStatus()]);
+    render(sync.receive(settings));
+    showHotkeyRegistered(hk.registered);
+  },
+  reveal() {
+    // 描画後の値でスタイルを計算させてから、アニメーションを止める印を外す
+    void document.body.offsetHeight;
+    delete document.documentElement.dataset.loading;
+  },
+  ready: () => backend.settingsReady(),
+  onError(e) {
+    status.textContent = `設定を読み込めませんでした: ${String(e)}`;
+  },
+});

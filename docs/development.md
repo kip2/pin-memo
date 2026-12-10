@@ -76,9 +76,9 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 ```
 
 - 仕組み: プレビュー（`screenshots/preview/`）を、本番とは別の Vite の設定（`screenshots/preview/vite.config.ts`）で `screenshots/build/` に静的にビルドする。この設定は `@tauri-apps/api/core`・`@tauri-apps/api/event`・`@tauri-apps/api/app` を偽物（`fakeCore.ts`・`fakeEvent.ts`・`fakeApp.ts`。版は `package.json` のもの）に差し替え、見本の設定とメモを返す。スクリプトは小さな HTTP サーバーを立て、headless の chromium で場面ごとにページを開いて PNG を撮る。本番のビルド（`pnpm build`・`dist/`）には偽物は入らない。
-- 撮る場面は `scripts/screenshots.mjs` の `SCENES` にある（メモの色 4 つ×ライト・ダーク、人気のテーマ 3 つ、入力中、知らせ、文字の色、ステータスバーの「保存中…」・読み込めなかったとき・キーの知らせと保存の状態を並べたとき（いちばん狭い幅も）、いちばん狭い幅、長い本文（100 行）の先頭・最後まで、設定のライト・ダーク）。長い本文の場面（`scrollbars: true`）は、スクロールバーを隠さずに撮る。PNG は 2 倍の解像度で、ウィンドウの外（角丸の外）は透明。大きさは `src-tauri/tauri.conf.json` の初期の大きさ（メモ 320×240、設定 560×600）。
+- 撮る場面は `scripts/screenshots.mjs` の `SCENES` にある（メモの色 4 つ×ライト・ダーク、人気のテーマ 3 つ、入力中、知らせ、文字の色、ステータスバーの「保存中…」・読み込めなかったとき・キーの知らせと保存の状態を並べたとき（いちばん狭い幅も）、いちばん狭い幅、長い本文（100 行）の先頭・最後まで、設定のライト・ダーク、設定で文字の色を選んでからメモの色を変えたあと）。長い本文の場面（`scrollbars: true`）は、スクロールバーを隠さずに撮る。PNG は 2 倍の解像度で、ウィンドウの外（角丸の外）は透明。大きさは `src-tauri/tauri.conf.json` の初期の大きさ（メモ 320×240、設定 560×600）。
 - 出力先には `<場面名>.png` と、場面の一覧（名前・説明・ファイル名、撮ったブランチ・コミット）の `index.json` ができる。`screenshots/build/` と `screenshots/out/` は git に入れない。
-- 場面の引数（プレビューの URL の引数）: `theme`（テーマの ID）、`appearance`（`system`・`light`・`dark`）、`fontColor`（`theme` か `#rrggbb`）、`fontSize`、`text`（本文）、`lines`（本文を n 行の見本にする）、`focus`（`1`・`0`）、`notice`（`none`・`hotkey`・`load`・`save`）、`type`（`1` なら起動のあと打ったことにする）、`save`（`hang` なら保存の要求に返事をせず「保存中…」のまま）、`scroll`（`top`・`end`）。設定画面のダークは chromium の `--force-dark-mode` で OS のダークの代わりにする。
+- 場面の引数（プレビューの URL の引数）: `theme`（テーマの ID）、`appearance`（`system`・`light`・`dark`）、`fontColor`（`theme` か `#rrggbb`）、`fontSize`、`text`（本文）、`lines`（本文を n 行の見本にする）、`focus`（`1`・`0`）、`notice`（`none`・`hotkey`・`load`・`save`）、`type`（`1` なら起動のあと打ったことにする）、`save`（`hang` なら保存の要求に返事をせず「保存中…」のまま）、`scroll`（`top`・`end`）、`steps`（設定画面で起動のあとに行う操作。カンマ区切りで `font:<値>`・`theme:<ID>`・`mode:<モード>`。偽の `update_settings` は本物と同じく `settings-changed` を送り返すので、保存のあとの再描画まで写る。Q-029）。設定画面のダークは chromium の `--force-dark-mode` で OS のダークの代わりにする。
 - chromium は環境変数 `PIN_MEMO_CHROMIUM` で指定できる。無ければ Playwright の `chrome-headless-shell`、Playwright の chromium、`/usr/bin/chromium` の順に探す。Claude Code のサンドボックスの中では、chromium 本体は起動の仕組み（プロセスのソケット）が止められて落ちるので、`chrome-headless-shell` を使う。
 - **限界**: 本物の WebKitGTK（Linux）・WebView2（Windows）ではなく chromium で描くので、フォント・文字の太さ・角の描き方など細かいところは実機と違うことがある。OS の影やウィンドウの角（Windows 11 の丸め）も写らない。実機での確認は [03_usage.md](03_usage.md) 5.4 の確認リストで行う。
 
@@ -93,7 +93,7 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 | [03_usage.md](03_usage.md) | 使い方（セットアップ・起動・テストの流し方・運用） |
 | [04_qa_log.md](04_qa_log.md) | Q&A ログ（相談内容と決定事項） |
 | [05_safety.md](05_safety.md) | 安全ルールとサンドボックス |
-| [06_themes.md](06_themes.md) | 付箋の色（テーマ）の配色の出典 |
+| [06_themes.md](06_themes.md) | メモの色（テーマ）の配色の出典 |
 | [CHANGELOG.md](../CHANGELOG.md) | 変更履歴 |
 | [CLAUDE.md](../CLAUDE.md) | Claude Code 向けの作業ルール |
 | [LICENSE](../LICENSE) | pin-memo のライセンス（MIT） |

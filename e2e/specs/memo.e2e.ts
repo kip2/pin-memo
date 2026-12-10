@@ -6,6 +6,7 @@ import {
   isRendered,
   KEY,
   MEMO_TITLE,
+  openSettings,
   SETTINGS_TITLE,
   switchToTitle,
   type WindowState,
@@ -95,8 +96,7 @@ describe('pin-memo', () => {
   });
 
   it('歯車から設定ウィンドウが開き、色・文字の大きさ・透明度の変更がメモにすぐ反映される', async () => {
-    await $('#open-settings').click();
-    await switchToTitle(SETTINGS_TITLE);
+    await openSettings();
     await $('#theme').waitForExist();
 
     await $('#theme').selectByAttribute('value', 'nord');
@@ -104,30 +104,45 @@ describe('pin-memo', () => {
     // 表示モードは 3 つの切り替えボタン（Q-024）。ボタンの見た目（ラベル）を押して選ぶ
     await $('label[for="appearance-dark"]').click();
     await expect($('#appearance-dark')).toBeSelected();
+    // 文字の欄は 1 つずつ確定して保存を待つ。前の保存の知らせが入力中に届いても、
+    // 編集中の欄は描き直さない（入力が消えない）ことも確かめる
     await $('#font-size').setValue('20');
     await browser.keys(KEY.tab);
     await $('#font-family').setValue('Noto Sans JP');
     await browser.keys(KEY.tab);
+    await waitForDisk(
+      (d: DiskState) => d.settings.fontSize === 20 && d.settings.fontFamily === 'Noto Sans JP',
+      '文字の大きさ・フォントが書かれない',
+    );
     await browser.execute(() => {
       const o = document.getElementById('opacity') as HTMLInputElement;
       o.value = '60';
       o.dispatchEvent(new Event('change'));
     });
     await waitForDisk(
-      (d: DiskState) => d.settings.theme === 'nord' && d.settings.fontSize === 20,
+      (d: DiskState) =>
+        d.settings.theme === 'nord' &&
+        d.settings.fontSize === 20 &&
+        d.settings.fontFamily === 'Noto Sans JP' &&
+        d.settings.opacity === 60,
       '設定がディスクに書かれない',
     );
 
     await switchToTitle(MEMO_TITLE);
-    await browser.waitUntil(async () => (await cssVar('--font-size')) === '20px');
+    // メモには最後の保存の知らせが届くまで待つ（届く順は決まっていない）
+    await browser.waitUntil(
+      async () =>
+        (await cssVar('--font-size')) === '20px' &&
+        (await cssVar('--font-family')).includes('Noto Sans JP') &&
+        (await cssVar('--bg')) === 'rgba(46, 52, 64, 0.6)',
+    );
     expect(await cssVar('--bg')).toBe('rgba(46, 52, 64, 0.6)'); // Nord の nord0、透明度 60%
     expect(await cssVar('--fg')).toBe('#d8dee9');
     expect(await cssVar('--font-family')).toContain('Noto Sans JP');
   });
 
   it('文字の色を選ぶと本文の文字だけが変わり、背景と読みにくい組み合わせには注意が出る（F-016）', async () => {
-    await $('#open-settings').click();
-    await switchToTitle(SETTINGS_TITLE);
+    await openSettings();
     await $('#font-color').waitForExist();
 
     // 前の場面で Nord（ダークだけ）にしてある。黒い文字は背景 #2e3440 と比べて読みにくい
@@ -143,8 +158,7 @@ describe('pin-memo', () => {
   });
 
   it('キーを変えるとバーの表示が変わり、不正なキーは弾かれて知らせが出る', async () => {
-    await $('#open-settings').click();
-    await switchToTitle(SETTINGS_TITLE);
+    await openSettings();
     await $('#hotkey').click();
     await browser.keys([KEY.ctrl, KEY.alt, 'm']);
     await waitForDisk((d) => d.settings.hotkey === 'Ctrl+Alt+M', 'キーが設定に書かれない');
@@ -163,9 +177,8 @@ describe('pin-memo', () => {
     await expect($('#hotkey-label')).toHaveText(/Ctrl\+Alt\+M/);
   });
 
-  it('色見本で付箋の色を選ぶと選んだ見本に輪が付き、自動起動はスイッチで切り替わる（Q-024）', async () => {
-    await $('#open-settings').click();
-    await switchToTitle(SETTINGS_TITLE);
+  it('色見本でメモの色を選ぶと選んだ見本に輪が付き、自動起動はスイッチで切り替わる（Q-024）', async () => {
+    await openSettings();
     await $('#theme-swatches').waitForExist();
 
     await $('label[for="theme-swatches-teal"]').click();
@@ -184,6 +197,47 @@ describe('pin-memo', () => {
     await switchToTitle(MEMO_TITLE);
     await browser.waitUntil(async () => (await cssVar('--border-focus')) !== '');
     expect(await cssVar('--border-focus')).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('設定ウィンドウは描き終えてから見え、自由に選んだ文字の色はメモの色を変えてもそのまま（Q-029）', async () => {
+    // 前の場面で開いた設定ウィンドウを閉じ、初めて開く道（隠して作り、描き終えてから見せる）を通す
+    await invoke('e2e_close_settings');
+    await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 1, {
+      timeoutMsg: '設定ウィンドウが閉じない',
+    });
+    await $('#open-settings').click();
+    await switchToTitle(SETTINGS_TITLE);
+    // 見えるまで、短い間隔で「見えているのに描画中の印が残っている」瞬間が無いかを見る。
+    // 見えたときには最初の描画が終わっている（動きを止める印が外れている）
+    await browser.waitUntil(
+      async () => {
+        // 見えているかを先に読む（印は見せる前に外すので、見えていれば印は外れているはず）
+        const visible = await invoke<boolean>('e2e_settings_visible');
+        if (!visible) return false;
+        const loading = await browser.execute(() =>
+          document.documentElement.hasAttribute('data-loading'),
+        );
+        expect(loading).toBe(false);
+        return true;
+      },
+      { interval: 20, timeoutMsg: '設定ウィンドウが見えない' },
+    );
+
+    await $('#font-color').selectByAttribute('value', 'theme');
+    await waitForDisk((d: DiskState) => d.settings.fontColor === 'theme', '文字の色が戻らない');
+    // 「自由に選ぶ」を選ぶと、今の文字の色をすぐ保存する
+    await $('#font-color').selectByAttribute('value', 'custom');
+    const fg = await $('#font-color-custom').getValue();
+    await waitForDisk((d: DiskState) => d.settings.fontColor === fg, '自由に選んだ色が書かれない');
+    // メモの色を変えても、文字の色・選択欄・色の選択欄はそのまま
+    await $('#theme').selectByAttribute('value', 'rose');
+    await waitForDisk((d: DiskState) => d.settings.theme === 'rose', 'メモの色が書かれない');
+    expect((await invoke<DiskState>('e2e_disk_state')).settings.fontColor).toBe(fg);
+    await expect($('#font-color')).toHaveValue('custom');
+    await expect($('#font-color-custom')).toHaveValue(fg);
+
+    await switchToTitle(MEMO_TITLE);
+    await browser.waitUntil(async () => (await cssVar('--fg')) === fg);
   });
 
   it('ステータスバーに歯車・保存の状態・文字数・版が出て、長い本文は本文の中だけでスクロールする（Q-027）', async () => {

@@ -156,33 +156,28 @@ describe('読みにくさの注意（コントラスト比 4.5:1 未満）', () 
   });
 });
 
-describe('設定画面の文字の色の欄（レビュー PR #10 の 1）', () => {
-  it('性質: テーマに合わせる → 自由に選ぶ にしても、保存せず、見た目（メモの --fg）も変わらない', () => {
+describe('設定画面の文字の色の欄（レビュー PR #10 の 1、Q-029）', () => {
+  it('性質: テーマに合わせる → 自由に選ぶ にすると、今の文字の色を保存し、見た目（メモの --fg）は変わらない', () => {
     fc.assert(
       fc.property(theme, mode, fc.boolean(), (t, m, os) => {
         const { scheme } = resolveScheme(m, os, t);
         const before = themeVars(t, scheme, 100, FONT_COLOR_THEME)['--fg'];
         const c = chooseFontColorOption(FONT_COLOR_CUSTOM, displayedFg(t, m, os, FONT_COLOR_THEME));
-        expect(c.save).toBeNull();
+        expect(c.save).toBe(before);
         expect(c.keepCustom).toBe(true);
         expect(c.picker).toBe(before);
-        // 色を決める前にほかの欄を変えても、保存される文字の色は今のまま
-        const form = formFontColor(FONT_COLOR_CUSTOM, c.picker ?? '', false, FONT_COLOR_THEME);
-        expect(form).toBe(FONT_COLOR_THEME);
+        const form = formFontColor(FONT_COLOR_CUSTOM, c.picker ?? '');
         expect(themeVars(t, scheme, 100, form)['--fg']).toBe(before);
-        // 出発点の色のまま決めても、見た目は同じ
-        const chosen = formFontColor(FONT_COLOR_CUSTOM, c.picker ?? '', true, FONT_COLOR_THEME);
-        expect(themeVars(t, scheme, 100, chosen)['--fg']).toBe(before);
       }),
     );
   });
 
-  it('例: 白黒・ダークで自由に選ぶにしても、黒（背景と同じ色）は保存されない', () => {
+  it('例: 白黒・ダークで自由に選ぶと、保存するのは今の文字の色（白）で、背景と同じ黒ではない', () => {
     const displayed = displayedFg(findTheme('mono'), 'dark', false, FONT_COLOR_THEME);
     expect(displayed).toBe('#ffffff');
     expect(chooseFontColorOption(FONT_COLOR_CUSTOM, displayed)).toEqual({
       picker: '#ffffff',
-      save: null,
+      save: '#ffffff',
       keepCustom: true,
     });
   });
@@ -200,18 +195,146 @@ describe('設定画面の文字の色の欄（レビュー PR #10 の 1）', () 
     });
   });
 
-  it('再描画の選択欄: 自由に選んだままなら、既定の色と同じ値でも「自由に選ぶ」を保つ', () => {
+  it('再描画の選択欄: 自由に選んだままなら、既定の色と同じ値でも「自由に選ぶ」を保つ。テーマに合わせるは保たない', () => {
     expect(fontColorSelection('#000000', true)).toBe(FONT_COLOR_CUSTOM);
-    expect(fontColorSelection(FONT_COLOR_THEME, true)).toBe(FONT_COLOR_CUSTOM);
+    expect(fontColorSelection(FONT_COLOR_THEME, true)).toBe(FONT_COLOR_THEME);
     expect(fontColorSelection('#000000', false)).toBe('#000000');
     expect(fontColorSelection('#123456', false)).toBe(FONT_COLOR_CUSTOM);
     expect(fontColorSelection(FONT_COLOR_THEME, false)).toBe(FONT_COLOR_THEME);
   });
 
-  it('フォームに渡す値: 既定の色はその色、自由に選ぶは色を決めたら選択欄の色（小文字）', () => {
-    expect(formFontColor(FONT_COLOR_THEME, '#ABCDEF', true, '#000000')).toBe(FONT_COLOR_THEME);
-    expect(formFontColor('#1e3a8a', '#ABCDEF', true, '#000000')).toBe('#1e3a8a');
-    expect(formFontColor(FONT_COLOR_CUSTOM, '#ABCDEF', true, '#000000')).toBe('#abcdef');
-    expect(formFontColor(FONT_COLOR_CUSTOM, '#ABCDEF', false, '#000000')).toBe('#000000');
+  it('フォームに渡す値: 既定の色はその色、自由に選ぶは色の選択欄の色（小文字）', () => {
+    expect(formFontColor(FONT_COLOR_THEME, '#ABCDEF')).toBe(FONT_COLOR_THEME);
+    expect(formFontColor('#1e3a8a', '#ABCDEF')).toBe('#1e3a8a');
+    expect(formFontColor(FONT_COLOR_CUSTOM, '#ABCDEF')).toBe('#abcdef');
+  });
+});
+
+/**
+ * 設定画面の文字の色の欄の動き（src/settings/main.ts と同じ手順）を、DOM を使わずにまねる。
+ * 保存すると、接続層から settings-changed が届いて再描画される（render）ところまでまねる。
+ */
+function settingsWindow(t0: Theme, m0: AppearanceMode, osDark: boolean) {
+  const s = {
+    theme: t0,
+    mode: m0,
+    saved: FONT_COLOR_THEME as string,
+    selection: FONT_COLOR_THEME as string,
+    picker: '#000000',
+    keepCustom: false,
+  };
+  const render = () => {
+    s.selection = fontColorSelection(s.saved, s.keepCustom);
+    s.picker = displayedFg(s.theme, s.mode, osDark, s.saved);
+  };
+  const submit = () => {
+    s.saved = normalizeFontColor(formFontColor(s.selection, s.picker)) ?? s.saved;
+    render();
+  };
+  render();
+  return {
+    s,
+    /** 選択欄で選ぶ */
+    choose(option: string) {
+      const c = chooseFontColorOption(option, displayedFg(s.theme, s.mode, osDark, s.saved));
+      s.keepCustom = c.keepCustom;
+      s.selection = option;
+      if (c.picker !== null) s.picker = c.picker;
+      if (c.save !== null) submit();
+    },
+    /** 色の選択欄で色を決める（change） */
+    pick(hex: string) {
+      s.keepCustom = true;
+      s.selection = FONT_COLOR_CUSTOM;
+      s.picker = hex;
+      submit();
+    },
+    setTheme(t: Theme) {
+      s.theme = t;
+      submit();
+    },
+    setMode(m: AppearanceMode) {
+      s.mode = m;
+      submit();
+    },
+    /** 今メモに出ている本文の文字の色 */
+    memoFg: () => displayedFg(s.theme, s.mode, osDark, s.saved),
+  };
+}
+
+const change = fc.oneof(
+  theme.map((t) => ({ kind: 'theme' as const, t })),
+  mode.map((m) => ({ kind: 'mode' as const, m })),
+);
+
+describe('文字の色はメモの色（テーマ）・表示モードを変えても変わらない（Q-029、イシュー #24）', () => {
+  const op = fc.oneof(
+    fc.constant({ kind: 'custom' as const }),
+    fc.constantFrom(...FONT_COLOR_PRESETS).map((p) => ({ kind: 'preset' as const, hex: p.hex })),
+    hex.map((h) => ({ kind: 'pick' as const, hex: h })),
+  );
+
+  it('性質: テーマに合わせる以外を選んだら、そのあとテーマ・表示モードを何度変えても、メモの文字の色も選択欄も色の選択欄もそのまま', () => {
+    fc.assert(
+      fc.property(
+        theme,
+        mode,
+        fc.boolean(),
+        op,
+        fc.array(change, { maxLength: 6 }),
+        (t, m, os, o, changes) => {
+          const w = settingsWindow(t, m, os);
+          if (o.kind === 'custom') w.choose(FONT_COLOR_CUSTOM);
+          else if (o.kind === 'preset') w.choose(o.hex);
+          else w.pick(o.hex);
+          const fg = w.memoFg();
+          const selection = w.s.selection;
+          expect(w.s.saved).toBe(fg);
+          for (const c of changes) {
+            if (c.kind === 'theme') w.setTheme(c.t);
+            else w.setMode(c.m);
+            expect(w.memoFg()).toBe(fg);
+            expect(w.s.selection).toBe(selection);
+            expect(w.s.picker).toBe(fg);
+          }
+        },
+      ),
+    );
+  });
+
+  it('例: 白黒・ライトで「自由に選ぶ」を選び、出発点の黒のままティールのダークにしても黒のまま', () => {
+    const w = settingsWindow(findTheme('mono'), 'light', false);
+    w.choose(FONT_COLOR_CUSTOM);
+    expect(w.s.saved).toBe('#000000');
+    w.setTheme(findTheme('teal'));
+    w.setMode('dark');
+    expect(w.memoFg()).toBe('#000000');
+    expect(w.s.selection).toBe(FONT_COLOR_CUSTOM);
+    expect(w.s.picker).toBe('#000000');
+  });
+
+  it('テーマに合わせるを選んだら、テーマ・表示モードに従う', () => {
+    fc.assert(
+      fc.property(
+        theme,
+        mode,
+        fc.boolean(),
+        hex,
+        fc.array(change, { maxLength: 6 }),
+        (t, m, os, h, changes) => {
+          const w = settingsWindow(t, m, os);
+          w.pick(h);
+          w.choose(FONT_COLOR_THEME);
+          for (const c of changes) {
+            if (c.kind === 'theme') w.setTheme(c.t);
+            else w.setMode(c.m);
+            expect(w.s.saved).toBe(FONT_COLOR_THEME);
+            expect(w.s.selection).toBe(FONT_COLOR_THEME);
+            const { scheme } = resolveScheme(w.s.mode, os, w.s.theme);
+            expect(w.memoFg()).toBe(paletteFor(w.s.theme, scheme).fg);
+          }
+        },
+      ),
+    );
   });
 });
