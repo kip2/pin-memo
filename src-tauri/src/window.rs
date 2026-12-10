@@ -61,6 +61,14 @@ pub fn place_at_startup<R: Runtime>(app: &AppHandle<R>, size: WindowSize) {
         Some(p) => {
             let _ = w.set_size(PhysicalSize::new(p.rect.width, p.rect.height));
             let _ = w.set_position(PhysicalPosition::new(p.rect.x, p.rect.y));
+            // set_position は外枠の位置。Windows の枠なし・影ありのウィンドウには見えない枠
+            // （大きさを変えるための縁）があり、見える部分（内側）がその分ずれるので、ずれを引いて置き直す
+            if let (Ok(inner), Ok(outer)) = (w.inner_position(), w.outer_position()) {
+                let (dx, dy) = (inner.x - outer.x, inner.y - outer.y);
+                if dx != 0 || dy != 0 {
+                    let _ = w.set_position(PhysicalPosition::new(p.rect.x - dx, p.rect.y - dy));
+                }
+            }
         }
         None => {
             let _ = w.set_size(tauri::LogicalSize::new(size.width, size.height));

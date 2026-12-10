@@ -18,7 +18,7 @@ pub struct WindowState {
     /// 論理ピクセル
     pub width: f64,
     pub height: f64,
-    /// 作業領域の中央からのずれ（物理ピクセル。中央なら 0 に近い）
+    /// 見える部分（内側）の中心の、作業領域の中央からのずれ（物理ピクセル。中央なら 0 に近い）
     pub offset_from_center: (i64, i64),
 }
 
@@ -44,8 +44,9 @@ pub fn e2e_window_state<R: Runtime>(app: AppHandle<R>) -> Result<WindowState, St
     let w = window::memo(&app).ok_or("メモウィンドウがありません")?;
     let e = |e: tauri::Error| e.to_string();
     let scale = w.scale_factor().map_err(e)?;
-    let size = w.outer_size().map_err(e)?;
-    let pos = w.outer_position().map_err(e)?;
+    // 外枠ではなく見える部分（内側）で測る（Windows の見えない枠を含めない）
+    let size = w.inner_size().map_err(e)?;
+    let pos = w.inner_position().map_err(e)?;
     let monitor = w.current_monitor().map_err(e)?.ok_or("画面がありません")?;
     let area = monitor.work_area();
     let cx = i64::from(area.position.x) + i64::from(area.size.width) / 2;
