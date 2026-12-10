@@ -1,11 +1,25 @@
 // 設定ウィンドウの組み立て（F-013）。検証は settingsForm.ts、最終的な検証と保存は接続層（core）。
 // 値を変えるとすぐに保存して反映する（「保存」ボタンは置かない）。
+import type { AppearanceMode } from '../lib/appearance';
+import {
+  FONT_COLOR_PRESETS,
+  FONT_COLOR_THEME,
+  lowContrastBackgrounds,
+  lowContrastMessage,
+} from '../lib/fontColor';
 import { hotkeyFromEvent } from '../lib/hotkeyCapture';
 import { detectPlatform, hotkeyLabel } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
 import type { Settings } from '../lib/settings';
 import { type FormField, type FormValues, parseForm, toFormValues } from '../lib/settingsForm';
-import { findTheme, hasBothSchemes, OPACITY_MAX, OPACITY_MIN, THEMES } from '../lib/themes';
+import {
+  findTheme,
+  hasBothSchemes,
+  OPACITY_MAX,
+  OPACITY_MIN,
+  paletteFor,
+  THEMES,
+} from '../lib/themes';
 
 const backend = tauriBackend();
 const platform = detectPlatform(navigator.userAgent);
@@ -52,6 +66,17 @@ const appearance = el(
   el('option', { value: 'dark' }, 'ダーク'),
 );
 
+// 文字の色（F-016）: テーマに合わせる・既定の色・自由に選ぶ
+const FONT_COLOR_CUSTOM = 'custom';
+const fontColor = el('select', { id: 'font-color' });
+fontColor.append(el('option', { value: FONT_COLOR_THEME }, 'テーマに合わせる'));
+const presetGroup = el('optgroup', { label: '既定の色' });
+for (const p of FONT_COLOR_PRESETS) presetGroup.append(el('option', { value: p.hex }, p.name));
+fontColor.append(presetGroup, el('option', { value: FONT_COLOR_CUSTOM }, '自由に選ぶ'));
+const fontColorPicker = el('input', { id: 'font-color-custom', type: 'color', title: '色を選ぶ' });
+fontColorPicker.setAttribute('aria-label', '文字の色を自由に選ぶ');
+const fontColorNote = el('p', { className: 'field__note', id: 'font-color-note', hidden: true });
+
 const hotkey = el('input', {
   id: 'hotkey',
   type: 'text',
@@ -82,6 +107,7 @@ status.setAttribute('role', 'status');
 const fields: Record<FormField, ReturnType<typeof field>> = {
   theme: field('theme', '付箋の色', theme, themeNote),
   appearance: field('appearance', '表示モード', appearance),
+  fontColor: field('font-color', '文字の色', fontColor, fontColorPicker, fontColorNote),
   hotkey: field('hotkey', '表示・非表示のキー', hotkey, hotkeyNote),
   fontSize: field('font-size', '文字の大きさ', fontSize),
   fontFamily: field('font-family', 'フォント', fontFamily),
@@ -94,6 +120,7 @@ root.append(
   el('h1', {}, '設定'),
   fields.theme.row,
   fields.appearance.row,
+  fields.fontColor.row,
   fields.hotkey.row,
   dirField.row,
   fields.fontSize.row,
@@ -106,6 +133,29 @@ root.append(
 // ---- 表示 ----
 let current: Settings | null = null;
 
+function readFontColor(): string {
+  if (fontColor.value === FONT_COLOR_THEME) return FONT_COLOR_THEME;
+  if (fontColor.value === FONT_COLOR_CUSTOM) return fontColorPicker.value;
+  return fontColor.value;
+}
+
+/** 色の値に合う選択肢（既定の色に同じものがあればそれ、なければ「自由に選ぶ」）。 */
+function fontColorOption(hex: string): string {
+  return FONT_COLOR_PRESETS.some((p) => p.hex === hex) ? hex : FONT_COLOR_CUSTOM;
+}
+
+function showFontColorNote() {
+  const msg = lowContrastMessage(
+    lowContrastBackgrounds(
+      readFontColor(),
+      findTheme(theme.value),
+      appearance.value as AppearanceMode,
+    ),
+  );
+  fontColorNote.hidden = msg === null;
+  fontColorNote.textContent = msg ?? '';
+}
+
 function readValues(): FormValues {
   return {
     theme: theme.value,
@@ -113,6 +163,7 @@ function readValues(): FormValues {
     hotkey: hotkeyValue,
     fontSize: fontSize.value,
     fontFamily: fontFamily.value,
+    fontColor: readFontColor(),
     opacity: opacity.value,
     autostart: autostart.checked,
   };
@@ -130,6 +181,14 @@ function render(s: Settings) {
   const v = toFormValues(s);
   theme.value = v.theme;
   appearance.value = v.appearance;
+  if (v.fontColor === FONT_COLOR_THEME) {
+    fontColor.value = FONT_COLOR_THEME;
+    // 自由に選ぶときの出発点は、今のテーマの文字の色
+    fontColorPicker.value = paletteFor(findTheme(v.theme), 'light').fg;
+  } else {
+    fontColor.value = fontColorOption(v.fontColor);
+    fontColorPicker.value = v.fontColor;
+  }
   hotkeyValue = v.hotkey;
   hotkey.value = hotkeyLabel(v.hotkey, platform);
   fontSize.value = v.fontSize;
@@ -139,6 +198,7 @@ function render(s: Settings) {
   autostart.checked = v.autostart;
   saveDir.value = s.saveDir ?? '既定（アプリのデータフォルダ）';
   showThemeNote();
+  showFontColorNote();
 }
 
 function showErrors(errors: Partial<Record<FormField, string>>) {
@@ -159,6 +219,7 @@ async function submit() {
   if (!current) return;
   opacityOut.value = `${opacity.value}%`;
   showThemeNote();
+  showFontColorNote();
   const r = parseForm(readValues(), current);
   if ('errors' in r) {
     showErrors(r.errors);
@@ -178,6 +239,20 @@ async function submit() {
 for (const c of [theme, appearance, fontSize, fontFamily, autostart]) {
   c.addEventListener('change', () => void submit());
 }
+fontColor.addEventListener('change', () => {
+  if (fontColor.value !== FONT_COLOR_THEME && fontColor.value !== FONT_COLOR_CUSTOM) {
+    fontColorPicker.value = fontColor.value;
+  }
+  void submit();
+});
+fontColorPicker.addEventListener('input', () => {
+  fontColor.value = fontColorOption(fontColorPicker.value.toLowerCase());
+  showFontColorNote();
+});
+fontColorPicker.addEventListener('change', () => {
+  fontColor.value = fontColorOption(fontColorPicker.value.toLowerCase());
+  void submit();
+});
 opacity.addEventListener('input', () => {
   opacityOut.value = `${opacity.value}%`;
 });

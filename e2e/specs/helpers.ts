@@ -14,6 +14,7 @@ export interface DiskState {
   settings: {
     theme: string;
     fontSize: number;
+    fontColor: string;
     hotkey: string;
     windowSize: { width: number; height: number };
   };

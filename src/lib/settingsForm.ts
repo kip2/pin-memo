@@ -1,6 +1,7 @@
 // 設定フォームの値の検証と、設定オブジェクトへの変換（詳細設計 2.3・4.2）。
 // 最終的な検証は core（update_settings）が行う。ここでは入力欄の段階で分かる誤りを先に知らせる。
 import type { AppearanceMode } from './appearance';
+import { normalizeFontColor } from './fontColor';
 import {
   FONT_FAMILY_MAX,
   FONT_SIZE_MAX,
@@ -17,6 +18,8 @@ export interface FormValues {
   hotkey: string;
   fontSize: string;
   fontFamily: string;
+  /** "theme" か #rrggbb */
+  fontColor: string;
   opacity: string;
   autostart: boolean;
 }
@@ -40,6 +43,7 @@ export function toFormValues(s: Settings): FormValues {
     hotkey: s.hotkey,
     fontSize: String(s.fontSize),
     fontFamily: s.fontFamily,
+    fontColor: s.fontColor,
     opacity: String(s.opacity),
     autostart: s.autostart,
   };
@@ -77,12 +81,17 @@ export function parseForm(values: FormValues, base: Settings): ParseResult {
     errors.fontFamily = `${FONT_FAMILY_MAX} 文字までで、記号 ; { } < > " \\ は使えません`;
   }
 
+  const fontColor = normalizeFontColor(values.fontColor.trim());
+  if (fontColor === null) errors.fontColor = '文字の色を選んでください';
+
   const opacity = intInRange(values.opacity, OPACITY_MIN, OPACITY_MAX);
   if (opacity === null) {
     errors.opacity = `${OPACITY_MIN}〜${OPACITY_MAX} の整数を入れてください`;
   }
 
-  if (Object.keys(errors).length > 0 || appearance === undefined) return { errors };
+  if (Object.keys(errors).length > 0 || appearance === undefined || fontColor === null) {
+    return { errors };
+  }
   return {
     ok: {
       ...base,
@@ -91,6 +100,7 @@ export function parseForm(values: FormValues, base: Settings): ParseResult {
       hotkey,
       fontSize: fontSize as number,
       fontFamily,
+      fontColor,
       opacity: opacity as number,
       autostart: values.autostart,
       windowSize: { ...base.windowSize },

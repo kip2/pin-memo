@@ -330,3 +330,17 @@
     - Osaka Jade は 2026-10-25 に上流から外れた（Jade Horse に置き換え）ので、出典を外れる直前のコミット b987526c に固定した（THIRD_PARTY_NOTICES.md・[06_themes.md](06_themes.md)・`themes.json`。配色の値は変えていない）。
     - README の SHA256 の確かめ方を、Release の Assets にある `SHA256SUMS.txt`（Q-020）と比べる書き方にした。アンインストールでデータを消すと WebView2 のデータ（`%LOCALAPPDATA%\com.pinmemo.app`）も消えることを添えた。
 - **反映先**: [README.md](../README.md)、[development.md](development.md)、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`package.json`、`src-tauri/tauri.conf.json`、[CLAUDE.md](../CLAUDE.md) 1 章、[basic_design.md](02_design/basic_design.md) 8 章、[06_themes.md](06_themes.md)、`themes.json`
+
+## Q-022: 文字の色を、付箋の色（テーマ）とは別に設定できるようにする（2026-12-10）
+
+- **相談**（ユーザーの要望。まとめ役からの依頼）: フォントの色とテーマの色を別に管理できるようにしたい。
+- **前の状態**: 付箋の色（シンプルな色 10 色と人気のテーマ 9 つ）を選ぶと、背景と文字の色が組で決まり、文字の色だけを変える手段はなかった。
+- **決定**（まとめ役）:
+  - 設定に「文字の色」（`fontColor`）を足す。既定は「テーマに合わせる」（`"theme"`）で、今と同じ見た目になる。
+  - 選べるもの: 「テーマに合わせる」、読みやすい既定の色 10 色（白・黒・濃い灰・灰・薄い灰・紺・深緑・こげ茶・生成り・淡い黄）、自由に選べる色（`<input type="color">`）。保存の形は `"theme"` か `#rrggbb`（小文字に正規化）。既定の色は画面の一覧にあるだけで、保存の形は自由な色と同じ。
+  - 表示モード（ライト・ダーク）との関係: 「テーマに合わせる」以外を選んだら、表示モードや OS のテーマにかかわらずその色で表示する（背景はテーマと表示モードに従って変わる）。モードごとに別の色は持たない（設定を増やさず、分かりやすくするため）。
+  - 文字の色が変えるのは本文の文字（CSS 変数 `--fg`）だけ。バーの文字（`--bar-fg`）・カーソルと枠の色（`--accent`）はテーマのまま。
+  - 背景との明るさの差が小さく読みにくいとき（WCAG のコントラスト比 4.5:1 未満）は、設定画面に注意を出す。止めはしない。比べる背景は、今の表示モードで出うる背景すべて（「システムに合わせる」で両方の配色を持つテーマならライトとダークの両方）。透明度は考えない（不透明の背景で比べる）。
+  - 保存は今の `settings.json` に足す（版は 1 のまま）。古い `settings.json`（項目なし）や外れた値を読んだら「テーマに合わせる」にする。
+  - 変えたらすぐ反映・すぐ保存（今の設定と同じ）。
+- **反映先**: [01_requirements.md](01_requirements.md) F-013・F-016、[basic_design.md](02_design/basic_design.md) 5・7.2・7.4・10 章、[detailed_design.md](02_design/detailed_design.md) 2.3・4.2・4.4・7 章、[03_usage.md](03_usage.md)、[README.md](../README.md)、`crates/core/src/settings.rs`、`src/lib/`、`src/settings/main.ts`、`src/memo/controller.ts`

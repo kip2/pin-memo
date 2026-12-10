@@ -121,6 +121,18 @@ describe('メモ画面の動き（例）', () => {
     expect(view.vars['--bg']).toBe('rgba(0, 0, 0, 1)');
   });
 
+  it('文字の色を選ぶと、本文の文字だけがその色になり、OS のダークに切り替えても変わらない（F-016）', async () => {
+    const { view, c, backend } = await started();
+    await backend.emit('settings-changed', { ...DEFAULT_SETTINGS, fontColor: '#1e3a8a' });
+    expect(view.vars['--fg']).toBe('#1e3a8a');
+    expect(view.vars['--bar-fg']).toBe('#000000');
+    c.setOsDark(true);
+    expect(view.vars['--bg']).toBe('rgba(0, 0, 0, 1)');
+    expect(view.vars['--fg']).toBe('#1e3a8a');
+    await backend.emit('settings-changed', { ...DEFAULT_SETTINGS, fontColor: 'theme' });
+    expect(view.vars['--fg']).toBe('#ffffff');
+  });
+
   it('歯車で設定を開く', async () => {
     const { c, backend } = await started();
     await c.openSettings();
@@ -262,7 +274,9 @@ function checkCommon(m: Model, r: Real) {
   expect(r.c.isFrozen()).toBe(m.frozen);
   const theme = findTheme(m.settings.theme);
   const { scheme } = resolveScheme(m.settings.appearance, m.osDark, theme);
-  expect(r.view.vars).toEqual(themeVars(theme, scheme, m.settings.opacity));
+  expect(r.view.vars).toEqual(themeVars(theme, scheme, m.settings.opacity, m.settings.fontColor));
+  // 文字の色（F-016）: テーマに合わせる以外は、表示モード・OS・テーマにかかわらずその色
+  if (m.settings.fontColor !== 'theme') expect(r.view.vars['--fg']).toBe(m.settings.fontColor);
   expect(r.view.fontSize).toBe(m.settings.fontSize);
 }
 
@@ -389,6 +403,7 @@ const settingsArb = fc
     appearance: fc.constantFrom('system' as const, 'light' as const, 'dark' as const),
     opacity: fc.integer({ min: 30, max: 100 }),
     fontSize: fc.integer({ min: 10, max: 32 }),
+    fontColor: fc.constantFrom('theme', '#ffffff', '#1e3a8a', '#abcdef'),
   })
   .map((p) => ({ ...DEFAULT_SETTINGS, ...p }));
 

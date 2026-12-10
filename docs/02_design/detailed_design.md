@@ -26,6 +26,7 @@ pin-memo/
 │   │   ├── autosave.ts      # 入力が止まってからの保存（デバウンス）と、すぐの保存（flush）
 │   │   ├── appearance.ts    # 表示モード × OS のテーマ × テーマの持つ配色 → 使う配色
 │   │   ├── themes.ts        # themes.json の読み込み、CSS 変数への変換、コントラスト比
+│   │   ├── fontColor.ts     # 文字の色（F-016）の既定の色・検証・読みにくさの判定
 │   │   ├── hotkeyLabel.ts   # キーの文字列 → バーに出す表示（Win+Shift+E など）
 │   │   ├── hotkeyCapture.ts # キーボードの入力 → キーの文字列（設定画面のキー入力欄）
 │   │   ├── settingsForm.ts  # 設定フォームの値の検証と、設定オブジェクトへの変換
@@ -114,7 +115,8 @@ pin-memo/
 |---|---|---|
 | `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
 | `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
-| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`themeVars(theme, scheme, opacity)`、`contrastRatio(a, b)` |
+| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`themeVars(theme, scheme, opacity, fontColor?)`（`fontColor` が `#rrggbb` なら `--fg` だけをその色にする）、`contrastRatio(a, b)` |
+| `fontColor.ts` | 文字の色（F-016）の既定の色の一覧、値の検証、読みにくさの判定 | `FONT_COLOR_PRESETS`、`FONT_COLOR_THEME`（`"theme"`）、`normalizeFontColor(raw) -> string \| null`、`effectiveFg(palette, fontColor)`、`lowContrastBackgrounds(fontColor, theme, mode, osDark) -> { scheme, ratio }[]`（4.5:1 未満の背景。「システムに合わせる」なら OS のライト・ダークの両方で出うる背景を調べる） |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
 | `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま） |
@@ -296,6 +298,7 @@ sequenceDiagram
 | `saveDir` | string \| null | `null`（既定のフォルダ） | 絶対パス。null は既定 |
 | `fontSize` | number | `14` | 10〜32 の整数 |
 | `fontFamily` | string | `"system"` | 1〜64 文字。制御文字と `;{}<>"\` を含まない。`"system"` は OS の標準フォント |
+| `fontColor` | string | `"theme"` | `"theme"`（テーマに合わせる）か `#rrggbb`（16 進 6 桁。大文字も受け付け、小文字にして持つ）。ない・外れた値は `"theme"`（F-016、Q-022） |
 | `opacity` | number | `100` | 30〜100 の整数（%） |
 | `autostart` | boolean | `false` | — |
 | `windowSize` | `{ width, height }` | `{ 320, 240 }` | 論理ピクセル。幅 200〜4000、高さ 120〜4000 |
@@ -336,6 +339,7 @@ sequenceDiagram
 - `variants` は `light` と `dark` の少なくとも片方。片方だけのテーマは、表示モードにかかわらずその配色を使い、設定画面に「このテーマはダークだけです」などと出す。
 - 色は `bg`（本文の背景）、`fg`（本文の文字）、`bar`（バーの背景）、`barFg`（バーの文字）、`accent`（本文のカーソルとフォーカスの枠）。`fg/bg` と `barFg/bar` のコントラスト比は 4.5:1 以上、`accent/bg` は 3:1 以上（テストで全組み合わせを確かめる）。
 - 透明度はウィンドウ全体ではなく背景色の不透明度として当てる（文字は薄くしない）。
+- 設定の文字の色（`fontColor`）が `#rrggbb` のときは、`fg` だけをその色に置き換える（`--fg`。本文の文字と、選んだ文字の色）。表示モード・OS のテーマでは変えない。`barFg`・`accent` はテーマのまま。設定画面は、出うる背景（`resolveScheme` を OS のライト・ダークの両方で求めたもの）と比べ、コントラスト比が 4.5:1 未満なら「背景（ダーク）とのコントラスト比が 2.1:1 で、読みにくいかもしれません」のような注意を出す。保存は止めない。
 - 出典とライセンスは [docs/06_themes.md](../06_themes.md) に記す。
 
 ## 5. 設定値・環境変数
@@ -371,7 +375,7 @@ sequenceDiagram
 | プロパティベース（Rust） | 基本設計 7.2 の core の性質 | `crates/core/tests/properties.rs`（`proptest`） |
 | モデルベース（Rust） | 自動保存・表示・設定・保存先・再起動 | `crates/core/tests/model.rs`（`proptest-state-machine`）。操作の名前は 3.2 の対応表 |
 | ユニット・プロパティ・モデル（画面） | `src/lib/`、`src/memo/controller.ts` | `tests/*.test.ts`（Vitest + jsdom + fast-check） |
-| コントラスト | すべてのテーマ × 配色 | `tests/themes.test.ts` と core の `theme` のテスト |
+| コントラスト | すべてのテーマ × 配色、文字の色の注意 | `tests/themes.test.ts`、`tests/fontColor.test.ts` と core の `theme` のテスト |
 | E2E | 組み立てたアプリ | `e2e/`（WebdriverIO + tauri-driver、feature `e2e`）。設定は `e2e/wdio.conf.ts`、場面は `e2e/specs/memo.e2e.ts`。失敗したときの画面は `e2e/.artifacts/` |
 | 形式検証 | 自動保存 | `spec/AutoSave.tla`、`scripts/tlc.sh` |
 | ベンチマーク | core の書き込み・自動保存 | `crates/core/tests/bench.rs`（`#[ignore]`。8.4） |

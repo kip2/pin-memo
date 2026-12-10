@@ -81,10 +81,18 @@ function rgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+const FONT_HEX = /^#[0-9a-f]{6}$/i;
+
 /**
  * CSS 変数の組。透明度（%）は背景とバーにだけ当て、文字は不透明のままにする（読みやすさを保つ）。
+ * fontColor が #rrggbb なら、本文の文字（--fg）だけをその色にする（F-016）。"theme" ならテーマの色。
  */
-export function themeVars(theme: Theme, scheme: Scheme, opacity: number): Record<string, string> {
+export function themeVars(
+  theme: Theme,
+  scheme: Scheme,
+  opacity: number,
+  fontColor = 'theme',
+): Record<string, string> {
   const p = paletteFor(theme, scheme);
   const pct = Number.isFinite(opacity)
     ? Math.min(OPACITY_MAX, Math.max(OPACITY_MIN, Math.round(opacity)))
@@ -92,7 +100,7 @@ export function themeVars(theme: Theme, scheme: Scheme, opacity: number): Record
   const alpha = pct / 100;
   return {
     '--bg': rgba(p.bg, alpha),
-    '--fg': p.fg,
+    '--fg': FONT_HEX.test(fontColor) ? fontColor.toLowerCase() : p.fg,
     '--bar': rgba(p.bar, alpha),
     '--bar-fg': p.barFg,
     '--accent': p.accent,

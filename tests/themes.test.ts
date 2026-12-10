@@ -166,6 +166,21 @@ describe('themeVars（透明度）', () => {
     expect(themeVars(mono, 'dark', Number.NaN)['--bg']).toBe('rgba(0, 0, 0, 1)');
   });
 
+  it('文字の色（F-016）: #rrggbb なら --fg だけその色、theme や形の違う値ならテーマの色', () => {
+    fc.assert(
+      fc.property(theme, scheme, hex, (t, s, c) => {
+        const p = paletteFor(t, s);
+        const vars = themeVars(t, s, 100, c.toUpperCase());
+        expect(vars['--fg']).toBe(c);
+        expect(vars['--bar-fg']).toBe(p.barFg);
+        expect(vars['--accent']).toBe(p.accent);
+        expect(vars['--bg']).toBe(themeVars(t, s, 100)['--bg']);
+        expect(themeVars(t, s, 100, 'theme')['--fg']).toBe(p.fg);
+        expect(themeVars(t, s, 100, 'red')['--fg']).toBe(p.fg);
+      }),
+    );
+  });
+
   it('持っていない配色を求めたら、持っている方を使う', () => {
     const jade = findTheme('osaka-jade');
     expect(themeVars(jade, 'light', 100)).toEqual(themeVars(jade, 'dark', 100));

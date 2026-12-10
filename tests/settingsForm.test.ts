@@ -72,10 +72,21 @@ describe('settingsForm（F-013）', () => {
       saveDir: null,
       fontSize: 14,
       fontFamily: 'system',
+      fontColor: 'theme',
       opacity: 100,
       autostart: false,
       windowSize: { width: 320, height: 240 },
     });
+  });
+
+  it('文字の色は theme か #rrggbb（小文字にする）。ほかは弾く（F-016）', () => {
+    expect(parseForm({ ...ok, fontColor: '#ABCDEF' }, base)).toEqual({
+      ok: { ...base, fontColor: '#abcdef' },
+    });
+    expect(errorsOf({ fontColor: 'theme' })).toEqual({});
+    for (const bad of ['', 'red', '#abc', '#abcdeg', 'abcdef', 'Theme', 'custom']) {
+      expect(errorsOf({ fontColor: bad }).fontColor).toBeDefined();
+    }
   });
 
   it('知らないテーマ・表示モード、空のキーは弾く', () => {
@@ -91,6 +102,13 @@ describe('settingsForm（F-013）', () => {
       hotkey: fc.constantFrom('Super+Shift+E', 'Ctrl+Alt+M'),
       fontSize: fc.integer({ min: 10, max: 32 }).map(String),
       fontFamily: fc.constantFrom('system', 'Noto Sans JP', 'Meiryo'),
+      fontColor: fc.oneof(
+        fc.constant('theme'),
+        fc.tuple(fc.integer({ min: 0, max: 0xffffff }), fc.boolean()).map(([n, upper]) => {
+          const h = `#${n.toString(16).padStart(6, '0')}`;
+          return upper ? h.toUpperCase() : h;
+        }),
+      ),
       opacity: fc.integer({ min: 30, max: 100 }).map(String),
       autostart: fc.boolean(),
     });
@@ -103,6 +121,7 @@ describe('settingsForm（F-013）', () => {
           expect(r.ok.opacity).toBe(Number(v.opacity));
           expect(r.ok.theme).toBe(v.theme);
           expect(r.ok.autostart).toBe(v.autostart);
+          expect(r.ok.fontColor).toBe(v.fontColor.toLowerCase());
           expect(r.ok.saveDir).toBe(base.saveDir);
         }
       }),
