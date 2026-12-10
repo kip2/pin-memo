@@ -330,3 +330,14 @@
     - Osaka Jade は 2026-10-25 に上流から外れた（Jade Horse に置き換え）ので、出典を外れる直前のコミット b987526c に固定した（THIRD_PARTY_NOTICES.md・[06_themes.md](06_themes.md)・`themes.json`。配色の値は変えていない）。
     - README の SHA256 の確かめ方を、Release の Assets にある `SHA256SUMS.txt`（Q-020）と比べる書き方にした。アンインストールでデータを消すと WebView2 のデータ（`%LOCALAPPDATA%\com.pinmemo.app`）も消えることを添えた。
 - **反映先**: [README.md](../README.md)、[development.md](development.md)、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`package.json`、`src-tauri/tauri.conf.json`、[CLAUDE.md](../CLAUDE.md) 1 章、[basic_design.md](02_design/basic_design.md) 8 章、[06_themes.md](06_themes.md)、`themes.json`
+
+## Q-024: デザインの方向を決める相談（案 3 つ、ユーザーが選ぶ）（2026-12-10）
+
+- **相談**（ユーザーの要望。まとめ役からの依頼）: 「デザインに凝ってほしい」。今の見た目は素朴で、付箋のウィンドウの視認性もよくない。凝り方の方向はユーザーが選ぶので、そのための案を作る（実装はしない）。
+- **回答/検討**:
+  - 方向の違う案を 3 つ作った。A: 紙の付箋（紙の質感・柔らかい影・少し丸い角・任意の罫線）、B: すっきりしたモダン（1px の細い枠・控えめな影・線画のアイコン・設定画面のまとまり）、C: ガラス風・半透明（Windows の Mica／Acrylic で背景をぼかし、透明度の設定を色の膜の濃さにする）。
+  - どの案も、色は themes.json の値のまま（派生の色を `color-mix()` で作るだけ）、新しい依存なし、Q-022（文字の色）・Q-023（フォーカスの枠を消し、ウィンドウに枠を付ける）と両立する形にした。
+  - Tauri v2 の設定の文書で確かめたこと: 枠なしで `shadow: true` のウィンドウは Windows 11 で角が丸くなる。`windowEffects` は透明なウィンドウが条件で、Mica は Windows 11 だけ、Acrylic は Windows 10 v1903 以降と Windows 11 build 22000 でドラッグ・大きさの変更が重い。CSS の `backdrop-filter` ではデスクトップをぼかせない。
+  - まとめ役へのおすすめは案 B（視認性に確実に効く、コントラストのテストを保てる、手間が小さい、A・C の要素をあとから足せる）。
+- **決定**: 未決（ユーザーが案を選ぶ）。決まったら、要件・設計を更新して実装し、CHANGELOG に書く。
+- **反映先**: [design/2026-12-10_design_proposal.md](design/2026-12-10_design_proposal.md)、[design/mockups/](design/mockups/)（`a_paper.html`・`b_modern.html`・`c_glass.html`）
