@@ -62,6 +62,7 @@ pin-memo/
 │       ├── window.rs        # メモウィンドウの表示・非表示・配置・大きさ
 │       ├── tray.rs          # タスクトレイ
 │       ├── shortcut.rs      # グローバルホットキーの登録
+│       ├── browser_args.rs  # feature `e2e` のときだけ: WebDriver の引数を WebView2 に届ける
 │       └── e2e.rs           # feature `e2e` のときだけ入るテスト用のコマンド
 ├── spec/                    # TLA+（AutoSave.tla、AutoSave.cfg）
 ├── e2e/                     # WebdriverIO + tauri-driver の E2E
@@ -95,9 +96,10 @@ pin-memo/
 | `saver.rs` | `Mutex<AutoSave>` を持ち、専用のスレッドが書き込みを 1 本ずつ流す（同時に 2 つ書かない）。失敗したら 5 秒後か次の要求で書き直す。知らせは関数で外へ出すので、Tauri なしでテストできる |
 | `state.rs` | `AppState`（設定のフォルダ、既定の保存先、設定、`Saver`、表示の状態、キーの状態、起動時の知らせ） |
 | `quit.rs` | 終了の手順（3.2 末尾） |
-| `window.rs` | 表示・非表示（表示し直すときに最前面を付け直す）、起動時の配置、大きさの変更を間引いて保存（止まって 500 ミリ秒）、設定ウィンドウを開く。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
+| `window.rs` | ウィンドウの作成（属性は `tauri.conf.json` の `app.windows` に `create: false` で書き、`from_config` で作る。メモも設定も同じ）、表示・非表示（表示し直すときに最前面を付け直す）、起動時の配置（Windows の見えない枠の分を引いて、見える部分を中央に置く）、大きさの変更を間引いて保存（止まって 500 ミリ秒）、設定ウィンドウを開く。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
 | `tray.rs` | トレイのアイコンとメニュー（表示／隠す、設定を開く、終了） |
 | `shortcut.rs` | core の `Hotkey` を Tauri の `Shortcut` に変えて登録。失敗したら知らせを出す |
+| `browser_args.rs` | feature `e2e` のときだけ。環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`（msedgedriver が渡す）を wry の既定の引数につなげて `additional_browser_args` に、`--user-data-dir` は `data_directory` に渡す。WebView2 はアプリが引数を明示すると環境変数を無視するため（Q&A Q-015） |
 | `e2e.rs` | feature `e2e` のときだけ。`e2e_toggle_visibility`（ホットキー・トレイと同じ処理）、`e2e_window_state`（表示・最前面・枠・大きさ・中央からのずれ）、`e2e_disk_state`（ディスクのメモと設定）、`e2e_set_size`（端のドラッグの代わり）を提供する |
 
 ### 2.3 画面
@@ -249,7 +251,7 @@ sequenceDiagram
 
 1. 設定ファイルを読む（壊れていれば既定値で埋め、壊れたファイルは `settings.json.broken` に退避）。
 2. 保存先の残りかすの一時ファイル（`.memo.txt.tmp-*`）を消す。
-3. メモウィンドウの大きさを設定から決め、マウスのある画面の作業領域の中央に置く（`place_window`）。
+3. メモウィンドウを `tauri.conf.json` の設定から作り、大きさを設定から決め、マウスのある画面の作業領域の中央に置く（`place_window`。外枠と見える部分の差を引いて置き直す）。
 4. ホットキーを登録する。失敗したら `hotkey-status` で知らせる。
 5. トレイを出す。自動起動の設定を OS に合わせる。
 
