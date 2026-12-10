@@ -64,11 +64,14 @@ export async function cssVar(name: string): Promise<string> {
 
 /** ディスクに書き終えるまで待つ。 */
 export async function waitForDisk(pred: (d: DiskState) => boolean, msg: string): Promise<void> {
-  await browser.waitUntil(
-    async () => {
-      const d = await invoke<DiskState>('e2e_disk_state');
-      return d.idle && pred(d);
-    },
-    { timeoutMsg: msg },
-  );
+  let last: DiskState | undefined;
+  try {
+    await browser.waitUntil(async () => {
+      last = await invoke<DiskState>('e2e_disk_state');
+      return last.idle && pred(last);
+    });
+  } catch {
+    // 落ちたときに、ディスクの中身を残して原因を追えるようにする
+    throw new Error(`${msg}／最後のディスクの状態: ${JSON.stringify(last)}`);
+  }
 }

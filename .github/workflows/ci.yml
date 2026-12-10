@@ -213,6 +213,25 @@ jobs:
       - name: E2E（Linux、xvfb の上）
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum pnpm test:e2e
+      # WebDriver がセッションを作れないとき（DevToolsActivePort など）に原因を追えるよう、
+      # E2E の前にアプリを単独で起動し、10 秒動き続けるかと、出力を確かめる
+      - name: アプリが単独で起動するか確かめる（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PIN_MEMO_CONFIG_DIR: ${{ runner.temp }}\pin-memo-smoke
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path e2e\.artifacts | Out-Null
+          $p = Start-Process -FilePath target\debug\pin-memo.exe -PassThru `
+            -RedirectStandardOutput e2e\.artifacts\smoke-stdout.txt `
+            -RedirectStandardError e2e\.artifacts\smoke-stderr.txt
+          Start-Sleep -Seconds 10
+          $alive = -not $p.HasExited
+          if ($alive) { Stop-Process -Id $p.Id -Force }
+          Write-Host '--- stdout ---'; Get-Content e2e\.artifacts\smoke-stdout.txt
+          Write-Host '--- stderr ---'; Get-Content e2e\.artifacts\smoke-stderr.txt
+          if (-not $alive) { throw "アプリが 10 秒以内に終わった（終了コード $($p.ExitCode)）" }
       - name: E2E（Windows）
         if: runner.os == 'Windows'
         run: pnpm test:e2e

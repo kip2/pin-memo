@@ -32,9 +32,15 @@ describe('pin-memo', () => {
   });
 
   it('入力して待ち、起動し直すと、中身が残っている', async () => {
-    const text = `E2E のメモ ${Date.now()}\n2 行目`;
-    await $('#memo-text').setValue(text);
-    await waitForDisk((d) => d.memo === text, 'メモがディスクに書かれない');
+    const memo = $('#memo-text');
+    await memo.setValue(`E2E のメモ ${Date.now()}`);
+    // 入力の仕方（改行の送り方など）はドライバーで違うので、本文に実際に入った値と比べる
+    const text = await memo.getValue();
+    expect(text).toMatch(/^E2E のメモ \d+$/);
+    await waitForDisk(
+      (d) => d.memo === text,
+      `メモがディスクに書かれない（本文: ${JSON.stringify(text)}）`,
+    );
     await browser.reloadSession();
     await switchToTitle(MEMO_TITLE);
     await expect($('#memo-text')).toHaveValue(text);

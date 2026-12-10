@@ -176,8 +176,13 @@ mod tests {
 
     #[test]
     fn invalid_fields_keep_current_values_and_valid_ones_apply() {
+        // 絶対パスの形は OS で違う（Windows の "/memo" は絶対パスではない）ので、一時フォルダを使う
+        let dir = std::env::temp_dir()
+            .join("memo")
+            .to_string_lossy()
+            .into_owned();
         let current = Settings {
-            save_dir: Some("/memo".into()),
+            save_dir: Some(dir.clone()),
             ..Settings::default()
         };
         let requested = Settings {
@@ -191,7 +196,7 @@ mod tests {
         assert_eq!(next.font_size, current.font_size);
         assert_eq!(next.hotkey, current.hotkey);
         assert_eq!(next.opacity, 50);
-        assert_eq!(next.save_dir.as_deref(), Some("/memo"));
+        assert_eq!(next.save_dir.as_deref(), Some(dir.as_str()));
         let fields: Vec<_> = errors.iter().map(|e| e.field).collect();
         assert!(fields.contains(&"fontSize"));
         assert!(fields.contains(&"hotkey"));
