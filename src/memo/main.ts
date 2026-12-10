@@ -1,6 +1,7 @@
 // メモウィンドウの組み立て。DOM とモジュールをつなぐだけ（動きは controller.ts）。
 import { detectPlatform } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
+import { charCountLabel, saveStateLabel, versionLabel } from '../lib/status';
 import { cornersFor, readPlatformVersion } from '../lib/windowCorners';
 import { createMemoController, type MemoView } from './controller';
 
@@ -14,6 +15,9 @@ const text = byId<HTMLTextAreaElement>('memo-text');
 const label = byId<HTMLSpanElement>('hotkey-label');
 const notice = byId<HTMLSpanElement>('notice');
 const gear = byId<HTMLButtonElement>('open-settings');
+const state = byId<HTMLSpanElement>('save-state');
+const count = byId<HTMLSpanElement>('char-count');
+const version = byId<HTMLSpanElement>('app-version');
 const root = document.documentElement;
 
 const view: MemoView = {
@@ -23,10 +27,25 @@ const view: MemoView = {
   setHotkeyLabel(l) {
     label.textContent = l;
   },
-  setNotice(n) {
+  // 知らせは保存の状態の後ろに並べる。保存の状態を隠すかは controller が決める（Q-027）。
+  // 知らせを長く見せるため、知らせがある間は版を隠す（文字数は残す）。
+  // #notice は読み上げ（role="status"）のため、空でも描画したままにする（中の文字だけ替える）
+  setNotice(n, replacesSaveState) {
     notice.textContent = n ?? '';
-    notice.hidden = n === null;
     notice.title = n ?? '';
+    state.hidden = replacesSaveState;
+    version.hidden = n !== null;
+  },
+  setSaveState(s) {
+    state.textContent = saveStateLabel(s);
+    state.dataset.state = s;
+  },
+  setCharCount(n) {
+    count.textContent = charCountLabel(n);
+  },
+  setVersion(v) {
+    version.textContent = versionLabel(v);
+    version.title = v ? `pin-memo ${versionLabel(v)}` : '';
   },
   applyStyle(vars, size, family) {
     for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);

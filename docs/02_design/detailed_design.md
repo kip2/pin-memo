@@ -24,6 +24,7 @@ pin-memo/
 ├── src/                     # 画面（TypeScript）
 │   ├── lib/                 # 判断を持つモジュール（DOM に触らない。テストの主な対象）
 │   │   ├── autosave.ts      # 入力が止まってからの保存（デバウンス）と、すぐの保存（flush）
+│   │   ├── status.ts        # ステータスバーの文字（保存の状態・文字数・版。Q-027）
 │   │   ├── appearance.ts    # 表示モード × OS のテーマ × テーマの持つ配色 → 使う配色
 │   │   ├── themes.ts        # themes.json の読み込み、CSS 変数への変換、コントラスト比
 │   │   ├── fontColor.ts     # 文字の色（F-016）の既定の色・検証・読みにくさの判定
@@ -116,21 +117,28 @@ pin-memo/
 
 | モジュール | 責務 | 主な関数 |
 |---|---|---|
-| `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
+| `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial, onUnchanged })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。送らなかったときは `onUnchanged` を呼ぶ（画面の「保存中…」を戻すため。Q-027）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
 | `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
 | `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`isHexColor(s)`（`#rrggbb` かの判定。画面ではここだけで行う）、`bodyFg(palette, fontColor)`（本文の文字の色）、`themeVars(theme, scheme, opacity, fontColor?)`（`fontColor` が `#rrggbb` なら `--fg` だけをその色にする。`--border` はテーマの `fg` から作り、`fontColor` に従わない）、`borderColor(palette)`、`focusBorderColor(palette)`（フォーカス中の枠。`--border-focus`）、`mixHex(a, b, t)`、`contrastRatio(a, b)` |
 | `fontColor.ts` | 文字の色（F-016）の既定の色の一覧、値の検証、読みにくさの判定、設定画面の文字の色の欄の決めごと | `FONT_COLOR_PRESETS`、`FONT_COLOR_THEME`（`"theme"`）、`normalizeFontColor(raw) -> string \| null`、`displayedFg(theme, mode, osDark, fontColor)`（今メモに出ている文字の色）、`lowContrastBackgrounds(fontColor, theme, mode) -> { scheme, bg, ratio }[]`（4.5:1 未満の背景。「システムに合わせる」なら OS のライト・ダークの両方で出うる背景を調べるので OS の状態は要らない）、`lowContrastMessage(lows) -> string \| null`（注意の文）、`chooseFontColorOption(option, displayed)`・`fontColorSelection(saved, keepCustom)`・`formFontColor(selection, picker, pickerChosen, saved)`（下の決めごと） |
 | `windowCorners.ts` | メモのウィンドウの角（Q-024）。Windows 10 では角丸を 0 にする | `cornersFor(platform, platformVersion) -> 'round' \| 'square'`（Windows で `platformVersion` の先頭の数が 1〜12（13 より前）なら `square`）、`readPlatformVersion(navigator)`（User-Agent Client Hints の `platformVersion`。取れなければ `null`）。`memo/main.ts` が起動の後で `<html data-corners>` に当てる（起動は待たせない） |
 | `settingsWidgets.ts` | 設定画面の部品（Q-024） | `segmented(id, labelledBy, choices)`（切り替えボタン。ラジオボタンの組で、各ボタンの id は `<id>-<値>`）、`swatches(id, labelledBy, items)`（丸い色見本。ラジオボタンの組。`.setColors(colors)` で塗り直す）、`switchInput(id)`（`role="switch"` のチェックボックス）。組は `.value`（選ばれた値。なければ `''`。知らない値を入れるとどれも選ばない）と `.onChange(fn)`（利用者が選び直したときだけ呼ぶ） |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
+| `status.ts` | ステータスバーの文字（Q-027） | `SaveState`（`loading`・`saved`・`saving`・`failed`・`readonly`）、`saveStateLabel(state)`（読み込み中… / 保存済み / 保存中… / 保存できませんでした / 編集できません）、`countChars(text)`（コードポイントで数える。配列を作らない）、`charCountLabel(n)`（「1,234 文字」）、`versionLabel(v)`（「v0.1.0」。`null` なら空） |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
 | `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま）、`renderTextField(next, current, rendered, focused) -> { value, rendered }`（再描画で文字の欄に入れる値と、最後に描いた値。編集中＝フォーカスがあり最後に描いた値から変えた、なら今の値のまま） |
 | `settingsSync.ts` | 設定画面と接続層の設定の食い違いを防ぐ（Q-029） | `createSettingsSync()`、`.receive(settings) -> 画面に出す設定`、`.view()`、`.send(next) -> { seq, payload, changed } \| null`（変えた項目が無ければ null）、`.settled(seq, stored?)`、`.failed(seq)`。項目ごとに「送ったが、まだ知らせで確かめていない値（返事待ち）」を持ち、返事待ちの項目はそれより前の知らせでは描き直さない |
-| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice`・`applyStyle`・`setReadOnly` |
+| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice(message, replacesSaveState)`・`applyStyle`・`setReadOnly`・`setSaveState`・`setCharCount`・`setVersion`（後の 3 つはステータスバー。Q-027） |
 
 メモ画面の決めごと（`memo/controller.ts`）:
 
-- バーの知らせは 1 つだけ出す。優先は「保存の失敗」→「キーを登録できない」→「メモを読み込めない」。
+- 知らせは 1 つだけ出す。優先は「保存の失敗」→「キーを登録できない」→「メモを読み込めない」→「退避した」。出す場所はステータスバーの保存の状態の後ろ（Q-027）。`setNotice(message, replacesSaveState)` の `replacesSaveState` で、保存の状態を隠すかを controller が決める（Vitest で押さえる）。隠すのは、出す知らせが保存の失敗か読み込みの失敗のとき（知らせが状態と同じことを言うため）だけ。キーの知らせ・退避の知らせは消えないことがあるので、保存の状態を隠さず並べる。知らせがある間は版を隠す（`memo/main.ts`）。
+- 画面に出る保存の状態の文字: 「保存できませんでした」（`failed`）は状態の文字としては出ず、保存の失敗の知らせ（`保存できませんでした: 理由`）が代わりに出る（`failed` は `data-state` と状態の値として持つ）。「編集できません」（`readonly`）は、読み込めず、上の優先の知らせ（キーを登録できない）が出ているときに、その知らせと並べて出る。読み込めないの知らせだけのときは、知らせが代わりに出る。
+- 幅が足りないとき（`styles/memo.css`）: 知らせがある間は版を隠し、知らせを「…」で省略する（`flex: 1 1 auto`・`min-width: 0`・全文は `title`）。歯車・保存の状態・文字数は縮めない（`flex: 0 0 auto`）。
+- 知らせの `#notice`（`role="status"`）は、空でも描画したままにし、中の文字だけを入れ替える（`display: none` から出ると読み上げられないことがあるため）。空のときは先頭の点を出さず、残りの幅を埋めて文字数と版を右に寄せる。保存の状態はライブリージョンにしない（入力のたびに読み上げないため）。
+- 保存の状態（Q-027）: 起動したら `loading`。読み込めたら、保存の失敗（`save-error` の `message` か `save_memo` の失敗）があれば `failed`、送っていない入力（`hasPending()`）か返事待ちの `save_memo` があれば `saving`、なければ `saved`。入力・`save_memo` を送る・返事・`save-error`・`onUnchanged` のたびに決め直し、変わったときだけ `setSaveState` を呼ぶ。読み込めなかったら `readonly`。`save_memo` が返るのは core が受け取ったときで、書き終えたときではない（core はすぐ書き、失敗は `save-error` で届く）ので、`saved` は「送り終えて、失敗の知らせがない」の意味。
+- 文字数は、`save_memo` を送るとき（と起動時）に `countChars` で数えて `setCharCount` に渡す。キーを打つたびには数えない（8.1）。
+- 版は起動のときに `backend.appVersion()`（Tauri の `getVersion()`）で取り、読み込みは待たせない。取れなければ `setVersion(null)`。
 - メモを読み込めなかったときは本文を読み取り専用にする（空のまま入力されて上書きするのを防ぐ）。終了を求められたら、送らずに `flush_done` だけ返す。
 - `flush-request(quit)` を受けたら、`flush(true)` → `freeze()` → 本文を読み取り専用 → `flush_done` の順。2 回目は何もしない。
 - 設定ウィンドウは値を変えるとすぐに `update_settings` を呼ぶ（保存ボタンは置かない）。
@@ -144,9 +152,11 @@ pin-memo/
 - 枠の色 `--border` は `borderColor(palette)` = 背景 `bg` を文字色 `fg` の方へ 40%（`BORDER_MIX`）寄せた色。ライトでは背景より暗く、ダークでは背景より明るくなる。全配色で、背景とのコントラスト比 1.5 以上・バーとの 1.4 以上をテストで確かめる。透明度は当てない（背景が透けていても縁が見える）。枠はテーマの `fg` から作り、文字の色（F-016）には従わない（自由に選べる文字の色から作ると、全配色で確かめた枠のコントラストが保てないため。枠はメモの色に属する）。
 - フォーカス中の枠: メモのウィンドウにフォーカスがある間（`.memo:focus-within`。本文または歯車にフォーカスがあるとき）は、枠の色を `--border-focus` = `focusBorderColor(palette)`（背景 `bg` を強調色 `accent` の方へ 55%（`FOCUS_BORDER_MIX`）寄せた不透明の色）に 0.2 秒で変える。入力欄のフォーカスの枠（消したもの）の代わりに、今どこに打っているかを示す。強調色そのものにしないのは、白黒（ダーク）で白い枠（Q-023 で消したもの）に戻らないようにするため。全配色で背景と 1.5 以上・バーと 1.4 以上をテストで確かめる。
 - 角丸: Windows 11 は枠なしウィンドウ（`decorations: false`、`shadow: true`）の角を丸めて切り抜くので、`.memo` にも同じ `border-radius: 8px`（`--radius`）と `overflow: hidden` を付け、枠が角で欠けないようにする。**Windows 10 では角丸を 0 にする**（Q-024）: OS が角を丸めず、影と縁が四角いまま残るので、CSS だけ丸めると四角い影の内側に角の透明な隙間ができるため。`memo/main.ts` が `windowCorners.ts` で Windows 10 と見分けたら `<html data-corners="square">` にし、CSS が `--radius: 0px` にする。見分けられないときは 8px のまま。`tauri.conf.json` は変えない（影はこれまでどおり OS が付ける）。
-- 上部のバー（高さ 30px）: 左から、つかめる場所の印（6 点の SVG。`pointer-events: none` で、押すとバーのドラッグに届く）、ショートカットの札（等幅 11px、`barFg` の 8% の地と 14% の縁）、知らせ（11px、文字は `barFg`、先頭に `accent` の点。強調色の文字はバーとのコントラストが 3:1 に届かない配色があるため）、右端に線画の歯車（16px、線 1.3px の SVG）。歯車は普段 70% の濃さ、ホバーで 100% と `barFg` の 10% の地、押すと 18%、動きは 0.12 秒。本文との境目に `barFg` の 10% の 1px の線。派生の色は `color-mix()` で作る。`prefers-reduced-motion` では動きを止める。
+- 上部のバー（高さ 30px）: 左から、つかめる場所の印（6 点の SVG。`pointer-events: none` で、押すとバーのドラッグに届く）、キーの説明「表示/非表示キー」（11px、75% の濃さ。狭いときは「…」で省略）、ショートカットの札（等幅 11px、`barFg` の 8% の地と 14% の縁。省略しない）。説明と札をまとめた `.bar__key` に `title`「メモの表示/非表示を切り替えるショートカットキー」。右側は空けてドラッグの場所にする（Q-027）。本文との境目に `barFg` の 10% の 1px の線。派生の色は `color-mix()` で作る。
+- ステータスバー（`footer.status`、高さ 24px、Q-027）: 地は `--bar`、文字は `--bar-fg`（文字の色の設定には従わない）。本文との境目に `barFg` の 10% の 1px の線。左から、線画の歯車のボタン（26×22px、絵 17px・線 1.5px。普段 85% の濃さ、ホバーで 100% と `barFg` の 12% の地、押すと 20%、動きは 0.12 秒。`:focus-visible` は 2px の枠）、保存の状態（11px、75% の濃さ）または知らせ（11px の太字、文字は `barFg`、先頭に `accent` の点。強調色の文字はバーとのコントラストが 3:1 に届かない配色があるため）、文字数・版（75% の濃さ、数字は等幅）。状態と知らせは残りの幅を使い、はみ出したら「…」で省略する（知らせの全文は `title`）。帯と文字には `data-tauri-drag-region` を付け、歯車には付けない。`prefers-reduced-motion` では動きを止める。
+- 長い本文（Q-027）: `.memo__text` は `flex: 1 1 auto`・`min-height: 0`・`overflow-y: auto` で、上のバーとステータスバーの間で伸び縮みし、本文の中だけでスクロールする。スクロールバーは `scrollbar-width: thin` と `scrollbar-color`（テーマの `fg` の 30%）。本文はウィンドウの角に触れないので、角丸（8px）でスクロールバーの端が欠けない。
 - 本文: 余白は上下 10px・左右 12px、行間 1.6。
-- 本文（`.memo__text`）は、通常・`:focus`・`:focus-visible` のどれでも `outline: none` と `box-shadow: none` にする。入力中かどうかはキャレット（`accent` の色）でわかる。歯車ボタンの `:focus-visible` の枠は、キーボードで操作するときのために残す。
+- 本文（`.memo__text`）は、通常・`:focus`・`:focus-visible` のどれでも `outline: none` と `box-shadow: none` にする。入力中かどうかはキャレット（`accent` の色）でわかる。歯車ボタン（ステータスバー）の `:focus-visible` の枠は、キーボードで操作するときのために残す。
 
 設定画面の見た目（`settings/main.ts`・`styles/settings.css`、Q-024）:
 
@@ -174,6 +184,7 @@ pin-memo/
 | `hotkey_status` | なし | `{ hotkey: string, registered: bool }` | バーの表示と知らせ |
 | `flush_done` | なし | `void` | 終了前の保存を送り終えた（core の `flush_received`） |
 | `perf_mark` | `{ name: "ready" \| "shown" }` | `bool`（計測が有効か） | 計測（8.2）。`ready` は起動して入力を受け付けたとき、`shown` は `perf-ping` のあと画面が描かれたとき。計測が無効なら何もせず `false` |
+| `plugin:app\|version`（Tauri の `getVersion()`） | なし | `string` | アプリの版（`tauri.conf.json` の `version`）。メモのステータスバーに出す（Q-027）。メモのウィンドウの権限 `core:app:allow-version` で許す |
 
 知らせ（接続層 → 画面。`emit`）:
 
@@ -182,7 +193,7 @@ pin-memo/
 | `settings-changed` | `Settings` | メモ・設定の両ウィンドウに反映 |
 | `hotkey-status` | `{ hotkey, registered }` | バーの表示と、登録できなかったときの知らせ |
 | `flush-request` | `{ reason: "hide" \| "quit" }` | 隠す前・終了前に、待たずに保存してもらう |
-| `save-error` | `{ message: string \| null }` | 書き込みに失敗した（バーに知らせを出す）。失敗のあと書けたら `null` で知らせを消す |
+| `save-error` | `{ message: string \| null }` | 書き込みに失敗した（ステータスバーに知らせを出す）。失敗のあと書けたら `null` で知らせを消す |
 | `perf-ping` | なし | 計測が有効なときだけ、ホットキーで出したあとに送る。画面は次の描画で `perf_mark("shown")` を返す（8.2） |
 
 ### 3.2 自動保存（core の `AutoSave` と TLA+ の対応）

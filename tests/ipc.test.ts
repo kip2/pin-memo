@@ -64,6 +64,16 @@ describe('ipc（詳細設計 3.1）', () => {
     ]);
   });
 
+  it('アプリの版は Tauri の app の version から取る（Q-027）', async () => {
+    const calls: string[] = [];
+    mockIPC((cmd) => {
+      calls.push(cmd);
+      return cmd === 'plugin:app|version' ? '1.2.3' : null;
+    });
+    expect(await tauriBackend().appVersion()).toBe('1.2.3');
+    expect(calls).toEqual(['plugin:app|version']);
+  });
+
   it('知らせを受け取り、解除できる', async () => {
     mockIPC(() => null, { shouldMockEvents: true });
     const b = tauriBackend();
