@@ -14,6 +14,8 @@ export interface Settings {
   saveDir: string | null;
   fontSize: number;
   fontFamily: string;
+  /** "theme"（テーマに合わせる）か #rrggbb（F-016） */
+  fontColor: string;
   opacity: number;
   autostart: boolean;
   windowSize: WindowSize;
@@ -33,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   saveDir: null,
   fontSize: 14,
   fontFamily: SYSTEM_FONT,
+  fontColor: 'theme',
   opacity: 100,
   autostart: false,
   windowSize: { width: 320, height: 240 },

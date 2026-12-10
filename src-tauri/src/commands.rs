@@ -95,6 +95,7 @@ pub fn merge_settings(current: &Settings, requested: Settings) -> (Settings, Vec
             "hotkey" => next.hotkey.clone_from(&current.hotkey),
             "fontSize" => next.font_size = current.font_size,
             "fontFamily" => next.font_family.clone_from(&current.font_family),
+            "fontColor" => next.font_color.clone_from(&current.font_color),
             "opacity" => next.opacity = current.opacity,
             _ => {}
         }
@@ -224,5 +225,31 @@ mod tests {
         let (next, errors) = merge_settings(&current, requested);
         assert!(errors.is_empty());
         assert_eq!(next.theme, "nord");
+    }
+
+    #[test]
+    fn font_color_is_normalized_or_kept_when_invalid() {
+        let current = Settings {
+            font_color: "#112233".into(),
+            ..Settings::default()
+        };
+        let ok = Settings {
+            font_color: "#AABBCC".into(),
+            ..Settings::default()
+        };
+        let (next, errors) = merge_settings(&current, ok);
+        assert!(errors.is_empty());
+        assert_eq!(next.font_color, "#aabbcc");
+
+        let bad = Settings {
+            font_color: "red".into(),
+            ..Settings::default()
+        };
+        let (next, errors) = merge_settings(&current, bad);
+        assert_eq!(next.font_color, "#112233");
+        assert_eq!(
+            errors.iter().map(|e| e.field).collect::<Vec<_>>(),
+            ["fontColor"]
+        );
     }
 }
