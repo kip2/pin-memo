@@ -25,7 +25,7 @@
 | Rosé Pine | Dawn / Main | https://github.com/rose-pine/rose-pine-theme | MIT | https://github.com/rose-pine/neovim の `lua/rose-pine/palette.lua` |
 | Everforest | Light Medium / Dark Medium | https://github.com/sainnhe/everforest | MIT | `autoload/everforest.vim` |
 | Kanagawa | Lotus / Wave | https://github.com/rebelot/kanagawa.nvim | MIT | `lua/kanagawa/colors.lua` |
-| Osaka Jade | ダークだけ | https://github.com/omacom/omarchy（`themes/osaka-jade`。旧 basecamp/omarchy） | MIT | `themes/osaka-jade/alacritty.toml`（Omarchy 独自のテーマ） |
+| Osaka Jade | ダークだけ | https://github.com/omacom/omarchy/tree/b987526c1e049480c91fc52025aaa20611de513f/themes/osaka-jade（omacom/omarchy のコミット b987526c で固定。旧 basecamp/omarchy） | MIT | `themes/osaka-jade/colors.toml`（Omarchy 独自のテーマ） |
 | Flexoki | Light / Dark | https://github.com/kepano/flexoki | MIT | `README.md` の色の表 |
 
 ### 2.1 使った色の名前
@@ -45,7 +45,7 @@
 | Everforest | Dark Medium | bg0 `#2d353b` | fg `#d3c6aa` | bg_dim `#232a2e` | fg | green `#a7c080` |
 | Kanagawa | Lotus | lotusWhite3 `#f2ecbc` | lotusInk1 `#545464` | lotusWhite4 `#e7dba0` | lotusInk1 | lotusBlue4 `#4d699b` |
 | Kanagawa | Wave | sumiInk3 `#1f1f28` | fujiWhite `#dcd7ba` | sumiInk0 `#16161d` | fujiWhite | crystalBlue `#7e9cd8` |
-| Osaka Jade | ダーク | background `#111c18` | foreground `#c1c497` | normal black `#23372b` | foreground | normal cyan `#2dd5b7` |
+| Osaka Jade | ダーク | background `#111c18` | foreground `#c1c497` | lighter_background `#23372b` | foreground | cyan `#2dd5b7` |
 | Flexoki | Light | paper `#fffcf0` | black `#100f0f` | base-50 `#f2f0e5` | black | blue-600 `#205ea6` |
 | Flexoki | Dark | black `#100f0f` | base-200 `#cecdc3` | base-950 `#1c1b1a` | base-200 | blue-400 `#4385be` |
 
@@ -58,6 +58,7 @@
 - **Nord**: 上流が配色として出しているのはダーク（Polar Night の背景）だけなので、ダークだけを持つ（1 章の「上流にない配色は作らない」）。文字は nord6 ではなく、上流が本文の文字に使う nord4（`nord.css` の「Main color for text」、nord.vim の `Normal`）。コントラスト比は本文 9.25、バー 7.45。
 - **Everforest Light Medium**: accent は上流の blue（`#3a94c5`、背景との比 3.13）。green（`#8da101`）は 2.69 で、カーソルとフォーカスの枠に要る 3:1 に届かないため。
 - **Osaka Jade**: Omarchy（omacom/omarchy。旧 basecamp/omarchy）が独自に持つテーマで、上流にライト版はない。ダークだけ。
+  - 2026-10-25 のコミット a1ea6096（Replace Osaka Jade with Jade Horse）で上流から外れ、既定のブランチにはもうない。出典は外れる直前のコミット b987526c に固定した（2026-12-10、PR #9 のレビューの指摘）。そのコミットにあるのは `colors.toml` などで、`alacritty.toml` はない。色の名前は `colors.toml` に合わせて書き直した（値は変えていない）。
 
 ## 3. シンプルな色
 

@@ -421,7 +421,7 @@
       "id": "osaka-jade",
       "name": "Osaka Jade",
       "group": "popular",
-      "source": "https://github.com/omacom/omarchy（themes/osaka-jade）",
+      "source": "https://github.com/omacom/omarchy/tree/b987526c1e049480c91fc52025aaa20611de513f/themes/osaka-jade（2026-10-25 に上流から外れた）",
       "license": "MIT",
       "variants": {
         "dark": {

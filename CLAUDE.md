@@ -10,9 +10,9 @@ Claude Code はこのファイルを毎セッション読み込む。以下は *
    - どう作るか（全体） → [docs/02_design/basic_design.md](docs/02_design/basic_design.md)
    - どう作るか（詳細） → [docs/02_design/detailed_design.md](docs/02_design/detailed_design.md)
 3. 実装する。
-4. 使い方・機能・セットアップ・テストの方法が変わったら、[docs/03_usage.md](docs/03_usage.md) と [README.md](README.md) を更新する。
+4. 使い方・機能が変わったら [docs/03_usage.md](docs/03_usage.md) と [README.md](README.md) を、開発の手順（セットアップ・ビルド・テスト・CI）が変わったら [docs/development.md](docs/development.md) を更新する。README は使う人向け、開発向けの情報は docs/development.md に書く。
 5. 作業の最後に [CHANGELOG.md](CHANGELOG.md) の `[Unreleased]` に変更内容を追記する。
-6. ドキュメントとコードが食い違ったまま作業を終えない。作業の終わりに、README の「主な機能」「動作環境」「セットアップとビルド」「使い方」「テスト」が今の実装と合っているかを見る。
+6. ドキュメントとコードが食い違ったまま作業を終えない。作業の終わりに、README の「主な機能」「動作環境」「インストール」「使い方」と、docs/development.md の「セットアップとビルド」「テスト」が今の実装と合っているかを見る。
 
 - 要件が曖昧なときは推測で進めず、質問する。質問と回答は Q&A ログに残す。
 - ドキュメントは日本語で書く。日付は `YYYY-MM-DD` 形式。

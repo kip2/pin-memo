@@ -309,3 +309,24 @@
   - 使っていない verify の `outputs.version` を消した。使い方 8.2 の手順を、上から流せる順（切り替え → 検査 → タグ）に並べ替えた。
   - README にリリースの入口を書く件は、README を書き直している別の作業（Q-021）で扱う。Git Bash の `sha256sum` が付けることのある `*` は直さない（最初のリリースで形を見る）。
 - **反映先**: `.github/workflows/release.yml`、`scripts/check-release-version.sh`・`scripts/release-notes.sh`、[basic_design.md](02_design/basic_design.md) 8.1・8.3・8.6、[detailed_design.md](02_design/detailed_design.md) 1 章、[03_usage.md](03_usage.md) 8 章
+
+## Q-021: README を使う人向けにし、開発向けの情報を docs に移す。MIT ライセンスを付ける（2026-12-10）
+
+- **相談**: PR #7 で書き直した README が開発向けの情報（ビルド・テスト・CI・ブランチ運用など）になっている。使う人向けの情報にして、開発向けは docs などに書いてほしい。あわせてライセンスも付けてほしい（ユーザーの指摘。まとめ役からの依頼）。
+- **回答**（ユーザー）: ライセンスは **MIT**。
+- **決定**:
+  - README は使う人向けにする。節の順: 概要 → 主な機能 → 動作環境 → インストール → 使い方 → 設定とデータの保存先 → アンインストール → ライセンス → 開発に参加する人へ（[docs/development.md](development.md) へのリンクだけ）。
+  - 開発向けの内容（開発に必要なツール、セットアップとビルド、テストと CI、ドキュメント一覧、ブランチ運用、Claude Code の起動方法）は、新しく作る [docs/development.md](development.md) に移す。詳しい手順は [03_usage.md](03_usage.md) などへのリンクで済ませ、重複を増やさない。
+  - インストールは GitHub の Releases ページからインストーラー（`.exe`）を落として実行する書き方にする。リリースを出す仕組み（`release.yml`）は Q-020 の別の PR が作り、出し方はそちらが [03_usage.md](03_usage.md) に書く。
+  - インストーラーは署名していないので、SmartScreen の警告が出ることと進め方を README に書く。
+  - アンインストールの挙動は Tauri の NSIS のひな形（`installer.nsi`）で確かめた: アンインストーラーの確認画面の「アプリケーションデータを削除する」（英語の画面では「Delete the application data」）にチェックを入れたときだけ `%APPDATA%\com.pinmemo.app` を消す。既定ではチェックが入っておらず、メモと設定は残る。保存先を変えていた場合、そのメモはチェックを入れても残る。自動起動の登録はアンインストールで消える。
+  - `LICENSE`（MIT、`Copyright (c) 2026 kip2`）を作り、`package.json` に `"license": "MIT"`、`src-tauri/tauri.conf.json` の `bundle.licenseFile` に `../LICENSE` を足す（Tauri v2 のスキーマに `bundle.licenseFile` があることを確かめた。NSIS のインストーラーにライセンスの画面が出る）。
+  - 付箋の色で使った外部のテーマの出典・ライセンス・著作権者を `THIRD_PARTY_NOTICES.md` にまとめる。著作権者は各リポジトリの LICENSE の記述どおりに書き、LICENSE に記載がないもの（Tokyo Night は Apache-2.0 のひな形のまま、Gruvbox は LICENSE ファイルがない）は推測で書かない。
+  - `CLAUDE.md` の進め方 4・6 を、README は使う人向け・開発向けは `docs/development.md` という分け方に合わせて直す。
+  - `deny.toml`（cargo-deny）は変えない。
+  - PR #9 のレビューの指摘で、次を足した（2026-12-10）。
+    - インストーラーを日本語と英語にした（`bundle.windows.nsis.languages` に `["Japanese", "English"]`）。理由: README の手順と画面を合わせるため。`languages` が無いと Tauri は英語だけを使い、README に書いた日本語の文言が画面に出なかった。Windows の表示言語がどちらでもないときは、先頭の日本語で出る。
+    - `THIRD_PARTY_NOTICES.md` を `bundle.resources` で配るものに入れた（インストール先の直下に置く）。配色の値だけの利用でも、MIT の著作権表示と Apache-2.0 の 4(a) を慎重に満たすため。
+    - Osaka Jade は 2026-10-25 に上流から外れた（Jade Horse に置き換え）ので、出典を外れる直前のコミット b987526c に固定した（THIRD_PARTY_NOTICES.md・[06_themes.md](06_themes.md)・`themes.json`。配色の値は変えていない）。
+    - README の SHA256 の確かめ方を、Release の Assets にある `SHA256SUMS.txt`（Q-020）と比べる書き方にした。アンインストールでデータを消すと WebView2 のデータ（`%LOCALAPPDATA%\com.pinmemo.app`）も消えることを添えた。
+- **反映先**: [README.md](../README.md)、[development.md](development.md)、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`package.json`、`src-tauri/tauri.conf.json`、[CLAUDE.md](../CLAUDE.md) 1 章、[basic_design.md](02_design/basic_design.md) 8 章、[06_themes.md](06_themes.md)、`themes.json`
