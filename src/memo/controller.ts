@@ -5,14 +5,21 @@ import { type Autosaver, createAutosaver, type TextSource, type Timers } from '.
 import { hotkeyLabel, type Platform } from '../lib/hotkeyLabel';
 import type { Backend, HotkeyStatus, Unlisten } from '../lib/ipc';
 import { DEFAULT_SETTINGS, fontStack, type Settings } from '../lib/settings';
+import { countChars, type SaveState } from '../lib/status';
 import { findTheme, themeVars } from '../lib/themes';
 
 /** 画面の部品（main.ts が DOM で作る。テストでは記録するだけの偽物）。 */
 export interface MemoView {
   setText(text: string): void;
   setHotkeyLabel(label: string): void;
-  /** null なら知らせを消す */
+  /** null なら知らせを消す（ステータスバーに出す。Q-027） */
   setNotice(message: string | null): void;
+  /** 保存の状態（ステータスバー） */
+  setSaveState(state: SaveState): void;
+  /** 本文の文字数（ステータスバー）。保存の要求を送るときに数える */
+  setCharCount(count: number): void;
+  /** アプリの版（ステータスバー）。取れなかったら null */
+  setVersion(version: string | null): void;
   /** CSS 変数（--bg など）と文字の大きさ・フォントを当てる */
   applyStyle(vars: Record<string, string>, fontSizePx: number, fontFamily: string): void;
   setReadOnly(readOnly: boolean): void;
@@ -39,7 +46,7 @@ export interface MemoController {
   start(): Promise<void>;
   /** 本文が入力された（関数を渡すと、本文は保存するときに読む） */
   input(text: TextSource): void;
-  /** 歯車が押された */
+  /** 歯車（ステータスバーの左下）が押された */
   openSettings(): Promise<void>;
   /** OS のライト・ダークが変わった（F-014） */
   setOsDark(dark: boolean): void;
@@ -59,6 +66,10 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
   let frozen = false;
   let autosaver: Autosaver | null = null;
   let disposed = false;
+  let loaded = false;
+  /** 送ったが、まだ返事のない保存の要求の数 */
+  let inflight = 0;
+  let saveState: SaveState | null = null;
   const unlistens: Unlisten[] = [];
   const requestFrame =
     deps.requestFrame ??
@@ -81,6 +92,20 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     else view.setNotice(null);
   };
 
+  // 保存の状態は、保存の失敗 → 送っていない入力・返事待ち → 保存済み の順に決める。
+  // 変わったときだけ画面に渡す（キーを打つたびに DOM を書き換えない。詳細設計 8.1）
+  const setState = (next: SaveState) => {
+    if (next === saveState) return;
+    saveState = next;
+    view.setSaveState(next);
+  };
+  const refreshState = () => {
+    if (!loaded) return;
+    if (saveError !== null) setState('failed');
+    else if (inflight > 0 || autosaver?.hasPending()) setState('saving');
+    else setState('saved');
+  };
+
   const applySettings = (next: Settings) => {
     settings = next;
     const theme = findTheme(next.theme);
@@ -99,15 +124,25 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
   };
 
   // 届かなかったら false を返す（autosaver は次に同じ中身でも送る）
-  const save = (text: string) =>
-    backend.saveMemo(text).then(
-      () => true,
+  const save = (text: string) => {
+    view.setCharCount(countChars(text));
+    inflight++;
+    refreshState();
+    return backend.saveMemo(text).then(
+      () => {
+        inflight--;
+        refreshState();
+        return true;
+      },
       (e: unknown) => {
+        inflight--;
         saveError = String(e);
         showNotice();
+        refreshState();
         return false;
       },
     );
+  };
 
   // 計測（詳細設計 8.2）。無効なら perf_mark が false を返し、何も待ち受けない
   const startPerf = async () => {
@@ -141,6 +176,16 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
   return {
     async start() {
       view.setReadOnly(true);
+      setState('loading');
+      // 版は起動を待たせないよう、読み込みとは別に取る
+      void backend.appVersion().then(
+        (v) => {
+          if (!disposed) view.setVersion(v);
+        },
+        () => {
+          if (!disposed) view.setVersion(null);
+        },
+      );
       // 待ち受けは順に待たず、まとめて待つ（IPC の往復を 1 回分にする。詳細設計 3.4）
       unlistens.push(
         ...(await Promise.all([
@@ -150,6 +195,7 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
           backend.on('save-error', (p) => {
             saveError = p.message;
             showNotice();
+            refreshState();
           }),
         ])),
       );
@@ -165,16 +211,21 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
       loadFailed = memo === null;
       loadNotice = memo?.notice ?? null;
       showNotice();
+      if (loadFailed) setState('readonly');
       if (loadFailed || frozen) return;
       const text = memo?.text ?? '';
       view.setText(text);
-      autosaver = createAutosaver({ save, initial: text, ...timerOpts });
+      view.setCharCount(countChars(text));
+      autosaver = createAutosaver({ save, initial: text, onUnchanged: refreshState, ...timerOpts });
+      loaded = true;
+      refreshState();
       view.setReadOnly(false);
       void startPerf();
     },
     input(text) {
       if (frozen) return;
       autosaver?.input(text);
+      refreshState();
     },
     openSettings: () => backend.openSettings(),
     setOsDark(dark) {

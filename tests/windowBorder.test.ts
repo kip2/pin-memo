@@ -56,8 +56,8 @@ describe('メモの入力欄のフォーカスの枠（Q-023）', () => {
     }
   });
 
-  it('歯車ボタンのフォーカスの表示は残す', () => {
-    expect(rulesFor('.bar__gear:focus-visible').join('\n')).toMatch(/outline:\s*2px solid/);
+  it('歯車ボタン（ステータスバー。Q-027）のフォーカスの表示は残す', () => {
+    expect(rulesFor('.status__gear:focus-visible').join('\n')).toMatch(/outline:\s*2px solid/);
   });
 });
 
@@ -183,14 +183,14 @@ describe('Windows 10 の角（Q-024）', () => {
   });
 });
 
-describe('上部のバー（Q-024、案 B）', () => {
+describe('上部のバーとステータスバー（Q-024、案 B。Q-027）', () => {
   it('つかむ印と歯車の絵は押せず、押すとバー（ドラッグ）・ボタンに届く', () => {
     expect(rulesFor('.bar__grip').join('\n')).toMatch(/pointer-events:\s*none/);
-    expect(rulesFor('.bar__gear svg').join('\n')).toMatch(/pointer-events:\s*none/);
+    expect(rulesFor('.status__gear svg').join('\n')).toMatch(/pointer-events:\s*none/);
   });
 
   it('知らせの文字はバーの文字色のまま（強調色の文字にしない）', () => {
-    expect(rulesFor('.bar__notice').join('\n')).not.toMatch(/(^|[^-])color:\s*var\(--accent\)/);
+    expect(rulesFor('.status__notice').join('\n')).not.toMatch(/(^|[^-])color:\s*var\(--accent\)/);
   });
 });
 

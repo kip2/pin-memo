@@ -16,10 +16,14 @@ export function invoke<T>(cmd: string, _args?: Record<string, unknown>): Promise
       return answer({ hotkeyRegistered: true, errors: [] });
     case COMMANDS.perfMark:
       return answer(false);
+    case COMMANDS.saveMemo:
+      // 保存中の場面では返事を返さない（「保存中…」のまま撮る。Q-027）
+      if (scene.save === 'hang') return new Promise<T>(() => {});
+      return answer(undefined);
     case COMMANDS.chooseSaveDir:
       return answer(null);
     default:
-      // save_memo・open_settings・flush_done は何もしない
+      // open_settings・flush_done は何もしない
       return answer(undefined);
   }
 }

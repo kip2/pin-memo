@@ -15,6 +15,7 @@
   --font-family: system-ui, "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
   --mono-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   --bar-height: 30px;
+  --status-height: 24px;
   --ease: 0.12s;
 }
 
@@ -49,7 +50,7 @@ body {
   transition: border-color 0.2s;
 }
 
-/* 本文または歯車にフォーカスがある間は、枠を強調色に寄せた色にする（入力欄のフォーカスの枠の代わり。Q-024） */
+/* 本文または歯車（ステータスバー）にフォーカスがある間は、枠を強調色に寄せた色にする（入力欄のフォーカスの枠の代わり。Q-024） */
 .memo:focus-within {
   border-color: var(--border-focus);
 }
@@ -95,19 +96,113 @@ body {
   white-space: nowrap;
 }
 
-.bar__notice {
-  flex: 1 1 auto;
+/* キーの札と、何のキーかの説明（Q-027）。狭いときは説明の方を省略して、札は最後まで見せる */
+.bar__key {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bar__caption {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
+  opacity: 0.75;
+}
+
+/* ステータスバー（Q-027）。色はテーマのバーの色から作る（文字の色の設定には従わない） */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 var(--status-height);
+  min-width: 0;
+  padding: 0 10px 0 2px;
+  background: var(--bar);
+  color: var(--bar-fg);
+  border-top: 1px solid color-mix(in srgb, var(--bar-fg) 10%, transparent);
+  font:
+    11px / 1 system-ui,
+    "Segoe UI",
+    "Yu Gothic UI",
+    sans-serif;
+  user-select: none;
+  cursor: grab;
+}
+
+/* 設定を開く歯車（左下）。前より大きく濃くし、右上の閉じるボタンと見間違えないようにする */
+.status__gear {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.85;
+  cursor: pointer;
+  transition:
+    opacity var(--ease),
+    background-color var(--ease);
+}
+
+.status__gear svg {
+  width: 17px;
+  height: 17px;
+  pointer-events: none;
+}
+
+.status__gear:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--bar-fg) 12%, transparent);
+}
+
+.status__gear:active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--bar-fg) 20%, transparent);
+}
+
+/* キーボードで操作するときのフォーカスの表示は残す */
+.status__gear:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--bar-fg);
+  outline-offset: -2px;
+}
+
+/* 保存の状態と知らせは同じ場所に出す。知らせがある間は知らせだけ（main.ts） */
+.status__state,
+.status__notice {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status__state {
+  opacity: 0.75;
+}
+
+.status__state[hidden],
+.status__notice[hidden] {
+  display: none;
+}
+
+/* 知らせは太字。印は強調色の点で、文字はバーの文字色のまま（強調色はバーとのコントラストが 3:1 に
+   届かない配色があり、保存の失敗などの大事な知らせを読みにくくしないため。Q-024） */
+.status__notice {
   font-weight: 600;
 }
 
-/* 知らせの印は強調色の点。文字はバーの文字色のまま（強調色はバーとのコントラストが 3:1 に届かない配色があり、
-   保存の失敗などの大事な知らせを読みにくくしないため。Q-024） */
-.bar__notice::before {
+.status__notice::before {
   content: "";
   display: inline-block;
   width: 6px;
@@ -118,55 +213,19 @@ body {
   vertical-align: 1px;
 }
 
-.bar__notice[hidden] {
-  display: block;
-  visibility: hidden;
-}
-
-.bar__gear {
+.status__count,
+.status__version {
   flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  margin-left: auto;
-  width: 26px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  opacity: 0.7;
-  cursor: pointer;
-  transition:
-    opacity var(--ease),
-    background-color var(--ease);
-}
-
-.bar__gear svg {
-  width: 16px;
-  height: 16px;
-  pointer-events: none;
-}
-
-.bar__gear:hover {
-  opacity: 1;
-  background: color-mix(in srgb, var(--bar-fg) 10%, transparent);
-}
-
-.bar__gear:active {
-  opacity: 1;
-  background: color-mix(in srgb, var(--bar-fg) 18%, transparent);
-}
-
-/* キーボードで操作するときのフォーカスの表示は残す */
-.bar__gear:focus-visible {
-  opacity: 1;
-  outline: 2px solid var(--bar-fg);
-  outline-offset: -2px;
+  white-space: nowrap;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
 }
 
 .memo__text {
+  /* 長い本文は本文の中だけでスクロールする。min-height: 0 で、バーとステータスバーを押し出さない（Q-027） */
   flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   width: 100%;
   margin: 0;
   padding: 10px 12px;
@@ -181,6 +240,10 @@ body {
   font-family: var(--font-family);
   font-size: var(--font-size);
   line-height: 1.6;
+  /* スクロールバーは細く、テーマの文字色から作る。本文は上下のバーに挟まれ、ウィンドウの角に
+     触れないので、角丸でスクロールバーの端が欠けない（Q-027） */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--fg) 30%, transparent) transparent;
 }
 
 /* WebView2 が textarea のフォーカスに出す既定の枠も消す。歯車ボタンの focus-visible は残す */
@@ -197,7 +260,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .memo,
-  .bar__gear {
+  .status__gear {
     transition: none;
   }
 }

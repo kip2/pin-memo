@@ -184,6 +184,48 @@ describe('pin-memo', () => {
     expect(await cssVar('--border-focus')).toMatch(/^#[0-9a-f]{6}$/);
   });
 
+  it('ステータスバーに歯車・保存の状態・文字数・版が出て、長い本文は本文の中だけでスクロールする（Q-027）', async () => {
+    // 歯車は下のステータスバーにあり、上のバーにはない
+    expect(await $('footer.status #open-settings').isExisting()).toBe(true);
+    expect(await $('header.bar #open-settings').isExisting()).toBe(false);
+    await expect($('#app-version')).toHaveText(/^v\d+\.\d+\.\d+/);
+    await expect($('.bar__caption')).toHaveText('表示/非表示キー');
+
+    // 100 行の本文を入れる（打ったときと同じ input の知らせを出す）
+    const text = Array.from({ length: 100 }, (_, i) => `${i + 1} 行目`).join('\n');
+    await browser.execute((t: string) => {
+      const el = document.getElementById('memo-text') as HTMLTextAreaElement;
+      el.value = t;
+      el.dispatchEvent(new Event('input'));
+    }, text);
+    await waitForDisk((d) => d.memo === text, '長い本文がディスクに書かれない');
+    await expect($('#save-state')).toHaveText('保存済み');
+    await expect($('#char-count')).toHaveText(`${text.length.toLocaleString('ja-JP')} 文字`);
+
+    // 最後までスクロールしても、本文は上のバーとステータスバーの間に収まる
+    const layout = await browser.execute(() => {
+      const el = document.getElementById('memo-text') as HTMLTextAreaElement;
+      el.scrollTop = el.scrollHeight;
+      const r = (s: string) => (document.querySelector(s) as Element).getBoundingClientRect();
+      const t = r('#memo-text');
+      return {
+        scrollable: el.scrollHeight > el.clientHeight,
+        atEnd: Math.abs(el.scrollTop + el.clientHeight - el.scrollHeight) <= 1,
+        textTop: t.top,
+        textBottom: t.bottom,
+        barBottom: r('.bar').bottom,
+        statusTop: r('.status').top,
+        statusBottom: r('.status').bottom,
+        memoBottom: r('.memo').bottom,
+      };
+    });
+    expect(layout.scrollable).toBe(true);
+    expect(layout.atEnd).toBe(true);
+    expect(layout.textTop).toBeGreaterThanOrEqual(layout.barBottom - 0.5);
+    expect(layout.textBottom).toBeLessThanOrEqual(layout.statusTop + 0.5);
+    expect(layout.statusBottom).toBeLessThanOrEqual(layout.memoBottom + 0.5);
+  });
+
   it('表示・非表示の処理（ホットキー・トレイと同じ）で、隠れて、また出る', async () => {
     await invoke('e2e_toggle_visibility');
     await browser.waitUntil(async () => !(await invoke<WindowState>('e2e_window_state')).visible);

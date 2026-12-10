@@ -1,10 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "memo",
-  "description": "メモウィンドウ: ドラッグ・大きさの変更と、アプリのコマンド・知らせだけ",
+  "description": "メモウィンドウ: ドラッグ・大きさの変更、アプリの版を読むこと（ステータスバー）と、アプリのコマンド・知らせだけ",
   "windows": ["memo"],
   "permissions": [
     "core:event:default",
+    "core:app:allow-version",
     "core:window:allow-start-dragging",
     "core:window:allow-start-resize-dragging"
   ]

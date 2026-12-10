@@ -13,12 +13,26 @@ export const SAMPLE_TEXT = [
 
 export type NoticeKind = 'none' | 'hotkey' | 'load' | 'save';
 
+/** 長い本文の見本（Q-027）。n 行 */
+export function longText(lines: number): string {
+  return Array.from(
+    { length: lines },
+    (_, i) => `${i + 1} 行目: 長いメモのスクロールを確かめるための行です。`,
+  ).join('\n');
+}
+
 export interface Scene {
   settings: Settings;
   text: string;
   /** 本文にフォーカスを残すか（false なら起動のあとで外す） */
   focus: boolean;
   notice: NoticeKind;
+  /** 起動のあと本文を打ったことにする（「保存中…」などの場面） */
+  type: boolean;
+  /** hang なら保存の要求に返事をしない（「保存中…」のまま） */
+  save: 'ok' | 'hang';
+  /** 本文のスクロールの位置（top / end） */
+  scroll: 'top' | 'end';
 }
 
 const APPEARANCES = ['system', 'light', 'dark'] as const;
@@ -26,12 +40,15 @@ const NOTICES: readonly NoticeKind[] = ['none', 'hotkey', 'load', 'save'];
 
 /**
  * 引数: theme（テーマの ID）・appearance（system / light / dark）・fontColor（theme か #rrggbb）・
- * fontSize・text（本文）・focus（1 / 0）・notice（none / hotkey / load / save）。
+ * fontSize・text（本文）・lines（本文を n 行の見本にする）・focus（1 / 0）・
+ * notice（none / hotkey / load / save）・type（1 なら起動のあと打ったことにする）・
+ * save（ok / hang）・scroll（top / end）。
  */
 export function readScene(search: string): Scene {
   const p = new URLSearchParams(search);
   const appearance = APPEARANCES.find((a) => a === p.get('appearance')) ?? 'light';
   const fontSize = Number(p.get('fontSize') ?? DEFAULT_SETTINGS.fontSize);
+  const lines = Math.max(0, Math.min(10_000, Number(p.get('lines') ?? 0) || 0));
   const settings: Settings = {
     ...DEFAULT_SETTINGS,
     theme: p.get('theme') ?? DEFAULT_SETTINGS.theme,
@@ -41,9 +58,12 @@ export function readScene(search: string): Scene {
   };
   return {
     settings,
-    text: p.get('text') ?? SAMPLE_TEXT,
+    text: p.get('text') ?? (lines > 0 ? longText(lines) : SAMPLE_TEXT),
     focus: p.get('focus') !== '0',
     notice: NOTICES.find((n) => n === p.get('notice')) ?? 'none',
+    type: p.get('type') === '1',
+    save: p.get('save') === 'hang' ? 'hang' : 'ok',
+    scroll: p.get('scroll') === 'end' ? 'end' : 'top',
   };
 }
 
