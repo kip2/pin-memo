@@ -81,6 +81,30 @@ export function contrastRatio(a: string, b: string): number {
 export const OPACITY_MIN = 30;
 export const OPACITY_MAX = 100;
 
+/** 2 色を混ぜる。t=0 で a、t=1 で b。結果は #rrggbb。 */
+export function mixHex(a: string, b: string, t: number): string {
+  const ca = parseHex(a);
+  const cb = parseHex(b);
+  return `#${ca
+    .map((v, i) =>
+      Math.round(v + ((cb[i] ?? v) - v) * t)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+}
+
+/** ウィンドウの枠で、背景を文字色の方へ寄せる割合（Q-023）。 */
+export const BORDER_MIX = 0.4;
+
+/**
+ * ウィンドウの縁の枠の色（Q-023）。背景を文字色の方へ寄せるので、ライトでは背景より暗く、
+ * ダークでは背景より明るくなる。透明度は当てない（透けていても縁が見えるように）。
+ */
+export function borderColor(p: Palette): string {
+  return mixHex(p.bg, p.fg, BORDER_MIX);
+}
+
 function rgba(hex: string, alpha: number): string {
   const [r, g, b] = parseHex(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
@@ -95,8 +119,9 @@ export function bodyFg(palette: Palette, fontColor: string): string {
 }
 
 /**
- * CSS 変数の組。透明度（%）は背景とバーにだけ当て、文字は不透明のままにする（読みやすさを保つ）。
+ * CSS 変数の組。透明度（%）は背景とバーにだけ当て、文字と枠は不透明のままにする（読みやすさを保つ）。
  * fontColor が #rrggbb なら、本文の文字（--fg）だけをその色にする（F-016）。"theme" ならテーマの色。
+ * 縁の枠（--border）はテーマの文字の色から作り、fontColor には従わない（Q-023）。
  */
 export function themeVars(
   theme: Theme,
@@ -115,5 +140,6 @@ export function themeVars(
     '--bar': rgba(p.bar, alpha),
     '--bar-fg': p.barFg,
     '--accent': p.accent,
+    '--border': borderColor(p),
   };
 }

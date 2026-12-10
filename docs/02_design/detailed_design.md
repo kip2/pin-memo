@@ -115,7 +115,7 @@ pin-memo/
 |---|---|---|
 | `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
 | `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
-| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`isHexColor(s)`（`#rrggbb` かの判定。画面ではここだけで行う）、`bodyFg(palette, fontColor)`（本文の文字の色）、`themeVars(theme, scheme, opacity, fontColor?)`（`fontColor` が `#rrggbb` なら `--fg` だけをその色にする）、`contrastRatio(a, b)` |
+| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`isHexColor(s)`（`#rrggbb` かの判定。画面ではここだけで行う）、`bodyFg(palette, fontColor)`（本文の文字の色）、`themeVars(theme, scheme, opacity, fontColor?)`（`fontColor` が `#rrggbb` なら `--fg` だけをその色にする。`--border` はテーマの `fg` から作り、`fontColor` に従わない）、`borderColor(palette)`、`mixHex(a, b, t)`、`contrastRatio(a, b)` |
 | `fontColor.ts` | 文字の色（F-016）の既定の色の一覧、値の検証、読みにくさの判定、設定画面の文字の色の欄の決めごと | `FONT_COLOR_PRESETS`、`FONT_COLOR_THEME`（`"theme"`）、`normalizeFontColor(raw) -> string \| null`、`displayedFg(theme, mode, osDark, fontColor)`（今メモに出ている文字の色）、`lowContrastBackgrounds(fontColor, theme, mode) -> { scheme, bg, ratio }[]`（4.5:1 未満の背景。「システムに合わせる」なら OS のライト・ダークの両方で出うる背景を調べるので OS の状態は要らない）、`lowContrastMessage(lows) -> string \| null`（注意の文）、`chooseFontColorOption(option, displayed)`・`fontColorSelection(saved, keepCustom)`・`formFontColor(selection, picker, pickerChosen, saved)`（下の決めごと） |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
@@ -129,6 +129,13 @@ pin-memo/
 - `flush-request(quit)` を受けたら、`flush(true)` → `freeze()` → 本文を読み取り専用 → `flush_done` の順。2 回目は何もしない。
 - 設定ウィンドウは値を変えるとすぐに `update_settings` を呼ぶ（保存ボタンは置かない）。
 - 文字の色の欄: 「テーマに合わせる」・既定の色はすぐ保存する。「自由に選ぶ」は、色の選択欄の出発点を今メモに出ている文字の色（`displayedFg`）にするだけで保存せず、色の選択欄で色を決めたとき（`change`）に保存する（選んだ瞬間に読めない色が保存されるのを防ぐ）。「自由に選ぶ」を選んだあとは、保存後の再描画で既定の色と同じ値になっても選択欄を「自由に選ぶ」のまま保つ。キーの欄はキーを押すと `hotkeyFromEvent` で文字列にする。
+
+メモ画面の見た目（`styles/memo.css`、[Q-023](../04_qa_log.md)）:
+
+- ウィンドウの縁の枠: `.memo`（ウィンドウ全体の箱）に `border: 1px solid var(--border)` を付ける。`box-sizing: border-box` なので枠は内側に収まり、バー（ドラッグ）と本文の大きさは枠の分だけ縮むだけで、はみ出さない。端のリサイズは OS がウィンドウの外周で判定するので、枠の影響を受けない。
+- 枠の色 `--border` は `borderColor(palette)` = 背景 `bg` を文字色 `fg` の方へ 40%（`BORDER_MIX`）寄せた色。ライトでは背景より暗く、ダークでは背景より明るくなる。全配色で、背景とのコントラスト比 1.5 以上・バーとの 1.4 以上をテストで確かめる。透明度は当てない（背景が透けていても縁が見える）。枠はテーマの `fg` から作り、文字の色（F-016）には従わない（自由に選べる文字の色から作ると、全配色で確かめた枠のコントラストが保てないため。枠は付箋の色に属する）。
+- 角丸: Windows 11 は枠なしウィンドウ（`decorations: false`、`shadow: true`）の角を丸めて切り抜くので、`.memo` にも同じくらいの `border-radius: 8px` と `overflow: hidden` を付け、枠が角で欠けないようにする。Windows 10 では OS が角を丸めないため、CSS の角丸の外側は透明（`transparent: true`）になるが、OS の影（と縁）は四角いまま残る見込み（Tauri の `shadow` は、枠なしウィンドウに Windows で 1px の縁と影を付け、角を丸めるのは Windows 11 だけ）。実機で確かめる。Windows 10 で角丸を 0 にするかは、デザイン案（[Q-024](../04_qa_log.md)）と一緒に決める宿題とする。`tauri.conf.json` は変えない。
+- 本文（`.memo__text`）は、通常・`:focus`・`:focus-visible` のどれでも `outline: none` と `box-shadow: none` にする。入力中かどうかはキャレット（`accent` の色）でわかる。歯車ボタンの `:focus-visible` の枠は、キーボードで操作するときのために残す。設定ウィンドウのフォーカスの表示も変えない。
 
 ## 3. 処理フロー
 
@@ -338,9 +345,9 @@ sequenceDiagram
 
 - `group` は `simple`（シンプルな色）か `popular`（人気のテーマ）。
 - `variants` は `light` と `dark` の少なくとも片方。片方だけのテーマは、表示モードにかかわらずその配色を使い、設定画面に「このテーマはダークだけです」などと出す。
-- 色は `bg`（本文の背景）、`fg`（本文の文字）、`bar`（バーの背景）、`barFg`（バーの文字）、`accent`（本文のカーソルとフォーカスの枠）。`fg/bg` と `barFg/bar` のコントラスト比は 4.5:1 以上、`accent/bg` は 3:1 以上（テストで全組み合わせを確かめる）。
+- 色は `bg`（本文の背景）、`fg`（本文の文字）、`bar`（バーの背景）、`barFg`（バーの文字）、`accent`（本文のカーソルと選択の色）。ウィンドウの縁の枠の色は `bg` と `fg` から計算する（2.3 の「メモ画面の見た目」）。`fg/bg` と `barFg/bar` のコントラスト比は 4.5:1 以上、`accent/bg` は 3:1 以上（テストで全組み合わせを確かめる）。
 - 透明度はウィンドウ全体ではなく背景色の不透明度として当てる（文字は薄くしない）。
-- 設定の文字の色（`fontColor`）が `#rrggbb` のときは、`fg` だけをその色に置き換える（`--fg`。本文の文字と、選んだ文字の色）。表示モード・OS のテーマでは変えない。`barFg`・`accent` はテーマのまま。設定画面は、出うる背景（`resolveScheme` を OS のライト・ダークの両方で求めたもの）と比べ、コントラスト比が 4.5:1 未満なら「背景（ダーク）とのコントラスト比が 2.1:1 で、読みにくいかもしれません」のような注意を出す。保存は止めない。
+- 設定の文字の色（`fontColor`）が `#rrggbb` のときは、`fg` だけをその色に置き換える（`--fg`。本文の文字と、選んだ文字の色）。表示モード・OS のテーマでは変えない。`barFg`・`accent`・縁の枠（`--border`）はテーマのまま。設定画面は、出うる背景（`resolveScheme` を OS のライト・ダークの両方で求めたもの）と比べ、コントラスト比が 4.5:1 未満なら「背景（ダーク）とのコントラスト比が 2.1:1 で、読みにくいかもしれません」のような注意を出す。保存は止めない。
 - 出典とライセンスは [docs/06_themes.md](../06_themes.md) に記す。
 
 ## 5. 設定値・環境変数

@@ -31,6 +31,26 @@ describe('pin-memo', () => {
     expect(await $('#memo-text').getAttribute('data-tauri-drag-region')).toBeNull();
   });
 
+  it('ウィンドウの縁に枠が見え、本文を選んでもフォーカスの枠が出ない（Q-023）', async () => {
+    const border = await cssVar('--border');
+    expect(border).toMatch(/^#[0-9a-f]{6}$/);
+    const n = Number.parseInt(border.slice(1), 16);
+    const rgb = `rgb(${(n >> 16) & 0xff}, ${(n >> 8) & 0xff}, ${n & 0xff})`;
+    const frame = await browser.execute(() => {
+      const s = getComputedStyle(document.querySelector('.memo') as Element);
+      return { width: s.borderTopWidth, style: s.borderTopStyle, color: s.borderTopColor };
+    });
+    expect(frame).toEqual({ width: '1px', style: 'solid', color: rgb });
+
+    await $('#memo-text').click();
+    const focus = await browser.execute(() => {
+      const el = document.activeElement as HTMLElement;
+      const s = getComputedStyle(el);
+      return { id: el.id, outline: s.outlineStyle, shadow: s.boxShadow };
+    });
+    expect(focus).toEqual({ id: 'memo-text', outline: 'none', shadow: 'none' });
+  });
+
   it('入力して待ち、起動し直すと、中身が残っている', async () => {
     const memo = $('#memo-text');
     await memo.setValue(`E2E のメモ ${Date.now()}`);
