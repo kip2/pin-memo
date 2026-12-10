@@ -196,4 +196,6 @@
 - **2 回目の CI（run 48439225467）**: test-rust (windows) と e2e (ubuntu) は通った。e2e (windows) は同じ `DevToolsActivePort` で落ちた。アプリは単独なら 10 秒動き続け（出力なし）、Edge と msedgedriver の版も合っていた（158.0.4370.45）。つまり、アプリが落ちているのではなく、msedgedriver と WebView2 のつなぎで止まっている。
   - 切り分けのため、msedgedriver を `--verbose --log-path` 付きの包み（`--native-driver`）で動かし、記録を `e2e/.artifacts/msedgedriver.log` に残して、失敗したときはログに出す。WebView2 Runtime の版も出す（Edge とは別に更新されるため）。`e2e/wdio.conf.ts` は環境変数 `TAURI_NATIVE_DRIVER` があれば tauri-driver に渡す。
   - 起動の確かめの段は、WebView2 の子プロセスも残さないよう、プロセスの木ごと止める。
+- **3 回目の CI（run 48440539500）**: e2e (windows) だけが同じ理由で落ちた。Edge・msedgedriver・WebView2 Runtime の版はすべて 158.0.4370.61 で一致。msedgedriver の記録では、アプリを起動したあと 60 秒デバッグ用の口（DevTools）に繋がらず、`Failed to connect to msedge` で止めていた。アプリの WebView2 が、msedgedriver が環境変数で渡すデバッグ用の引数を受け取っていないとみられる。wry の WebView2 の作り方は Tauri の既定どおりで、このアプリ固有の設定はない。
+  - 切り分けのため、起動の確かめの段で `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` を付けて起動し、ポートに繋がるかと、WebView2 のブラウザーのプロセスの実際の引数を出す。
 - **反映先**: `src-tauri/src/commands.rs`、`e2e/specs/`、`.github/workflows/ci.yml`

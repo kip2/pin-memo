@@ -220,6 +220,7 @@ jobs:
         shell: pwsh
         env:
           PIN_MEMO_CONFIG_DIR: ${{ runner.temp }}\pin-memo-smoke
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path e2e\.artifacts | Out-Null
@@ -228,6 +229,17 @@ jobs:
             -RedirectStandardError e2e\.artifacts\smoke-stderr.txt
           Start-Sleep -Seconds 10
           $alive = -not $p.HasExited
+          # msedgedriver と同じやり方（環境変数でデバッグ用のポートを渡す）が WebView2 に届くか確かめる
+          Write-Host '--- WebView2 のプロセスと引数 ---'
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+            Where-Object { $_.CommandLine -notmatch '--type=' } |
+            ForEach-Object { Write-Host $_.ProcessId $_.CommandLine }
+          try {
+            $v = Invoke-RestMethod -Uri 'http://127.0.0.1:9222/json/version' -TimeoutSec 5
+            Write-Host "デバッグ用のポートに繋がった: $($v.Browser)"
+          } catch {
+            Write-Host "デバッグ用のポートに繋がらない: $($_.Exception.Message)"
+          }
           # WebView2 の子プロセスも残さない（E2E の起動に影響させない）
           if ($alive) { taskkill /PID $p.Id /T /F | Out-Null }
           Write-Host '--- stdout ---'; Get-Content e2e\.artifacts\smoke-stdout.txt
