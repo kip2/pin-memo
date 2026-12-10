@@ -96,6 +96,9 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - `Bash(export GITHUB_TOKEN*)`
 - `Bash(bash *github-setup.sh*)`
 - `Bash(sh *github-setup.sh*)`
+- `Bash(bash *protect-existing-repos.sh*)`
+- `Bash(sh *protect-existing-repos.sh*)`
+- `Bash(secret-tool *)`
 - `Read(~/.ssh/**)`
 - `Read(~/.gnupg/**)`
 - `Read(~/.aws/**)`
@@ -201,6 +204,7 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - gh の既定のリポジトリの変更は禁止
 - push 先（リモート）の追加・変更はユーザーが行う
 - git の認証情報・push 先の URL の設定は禁止
+- キーリングの秘密の読み書き（secret-tool）はユーザーが行う
 - gh を別のログインやトークンで動かす指定は禁止
 - GitHub のセットアップスクリプトはユーザーが自分のターミナルで実行する
 - GitHub のセットアップスクリプトはユーザーが自分のターミナルで実行する
@@ -227,7 +231,6 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 
 確認:
 
-- `Bash(git commit *)`
 - `Bash(curl *)`
 - `Bash(wget *)`
 - `Bash(npm install *)`
