@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>案 B: すっきりしたモダン — pin-memo デザイン案</title>
+<style>
+/* 外部の読み込みはしない。色は themes.json の値をそのまま使う。 */
+:root { font: 14px/1.6 system-ui, "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif; }
+body { margin: 0; background: #f4f5f7; color: #1f2328; }
+.page { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+.page h1 { margin: 0 0 4px; font-size: 22px; }
+.page > p { margin: 0 0 16px; max-width: 70em; }
+.scene { padding: 28px 24px 32px; border-radius: 12px; margin-bottom: 24px; }
+.scene h2 { margin: 0 0 18px; font-size: 15px; letter-spacing: .05em; }
+.scene--light { background: #dfe3ea; }
+.scene--dark { background: #16181d; color: #ddd; }
+.row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.caption { font-size: 12px; margin-top: 8px; opacity: .8; }
+
+/* ---- テーマ（themes.json の bg / fg / bar / barFg / accent） ---- */
+.t-mono-l  { --bg:#ffffff; --fg:#000000; --bar:#f0f0f0; --bar-fg:#000000; --accent:#000000; }
+.t-teal-l  { --bg:#e8f8f6; --fg:#0b3b37; --bar:#d0f0ec; --bar-fg:#0b3b37; --accent:#0f766e; }
+.t-ctp-l   { --bg:#eff1f5; --fg:#4c4f69; --bar:#e6e9ef; --bar-fg:#4c4f69; --accent:#1e66f5; }
+.t-mono-d  { --bg:#000000; --fg:#ffffff; --bar:#1a1a1a; --bar-fg:#ffffff; --accent:#ffffff; }
+.t-teal-d  { --bg:#0f2f2c; --fg:#ccfbf1; --bar:#0a2421; --bar-fg:#ccfbf1; --accent:#5eead4; }
+.t-ctp-d   { --bg:#1e1e2e; --fg:#cdd6f4; --bar:#181825; --bar-fg:#cdd6f4; --accent:#89b4fa; }
+
+/* ---- メモのウィンドウ ----
+   角丸 8px は Windows 11 の DWM が枠なしウィンドウに付ける角と同じ。
+   枠は 1px の細い線（Q-023 の「ウィンドウの枠」をこの線にする）。
+   影は DWM の影（shadow: true）に任せ、CSS の影は見本のためだけ。 */
+.memo {
+  width: 300px; height: 230px; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--fg);
+  border-radius: 8px; overflow: hidden;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent), 0 2px 8px rgb(0 0 0 / .14), 0 0 0 .5px rgb(0 0 0 / .2);
+  transition: box-shadow .2s;
+}
+.memo.is-active { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 4px 16px rgb(0 0 0 / .2), 0 0 0 .5px rgb(0 0 0 / .2); }
+.bar {
+  display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px 0 10px;
+  background: var(--bar); color: var(--bar-fg); font-size: 12px; user-select: none; cursor: grab;
+  border-bottom: 1px solid color-mix(in srgb, var(--bar-fg) 10%, transparent);
+}
+.grip { width: 10px; height: 14px; flex: none; opacity: .35; }      /* つかめる場所の印 */
+.kbd {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px;
+  font: 11px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  background: color-mix(in srgb, var(--bar-fg) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bar-fg) 14%, transparent);
+}
+.notice { font-size: 11px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icons { margin-left: auto; display: flex; gap: 2px; }
+.ibtn {
+  width: 26px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 5px;
+  background: transparent; color: inherit; opacity: .7; cursor: pointer;
+  transition: opacity .12s, background-color .12s;
+}
+.ibtn:hover { opacity: 1; background: color-mix(in srgb, var(--bar-fg) 10%, transparent); }
+.ibtn:active { background: color-mix(in srgb, var(--bar-fg) 18%, transparent); }
+.ibtn svg { width: 16px; height: 16px; }
+.text { flex: 1; padding: 10px 12px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+.caret { display: inline-block; width: 1.5px; height: 1.1em; vertical-align: -2px; background: var(--accent); }
+
+/* ---- 設定のウィンドウ（OS のライト・ダークに合わせる） ---- */
+.settings {
+  width: 420px; border-radius: 8px; overflow: hidden;
+  --s-bg:#f9fafb; --s-card:#ffffff; --s-fg:#1f2328; --s-mute:#5b6470; --s-line:#e3e6ea; --s-accent:#0f766e; --s-hover:#f1f3f5;
+  background: var(--s-bg); color: var(--s-fg);
+  box-shadow: 0 0 0 .5px rgb(0 0 0 / .25), 0 8px 28px rgb(0 0 0 / .18);
+}
+.scene--dark .settings { --s-bg:#1b1d22; --s-card:#23262c; --s-fg:#e6e8eb; --s-mute:#9aa3ad; --s-line:#33373e; --s-accent:#5eead4; --s-hover:#2b2f36; }
+.s-head { display: flex; align-items: center; gap: 8px; padding: 14px 18px 6px; font-size: 16px; font-weight: 600; }
+.group { margin: 8px 14px 12px; }
+.group h3 { margin: 0 0 6px 4px; font-size: 11.5px; font-weight: 600; color: var(--s-mute); text-transform: none; letter-spacing: .06em; }
+.list { background: var(--s-card); border: 1px solid var(--s-line); border-radius: 8px; }
+.item { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 6px 12px; font-size: 13px; transition: background-color .12s; }
+.item + .item { border-top: 1px solid var(--s-line); }
+.item:hover { background: var(--s-hover); }
+.item > span:first-child { flex: 1; }
+.swatches { display: grid; grid-template-columns: repeat(10, 20px); gap: 6px; padding: 8px 12px 10px; }
+.sw { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); cursor: pointer; transition: transform .12s; }
+.sw:hover { transform: scale(1.12); }
+.sw.on { box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15), 0 0 0 2px var(--s-card), 0 0 0 4px var(--s-accent); }
+.seg { display: inline-flex; padding: 2px; border-radius: 6px; background: var(--s-hover); border: 1px solid var(--s-line); }
+.seg span { padding: 2px 10px; border-radius: 4px; font-size: 12px; color: var(--s-mute); cursor: pointer; }
+.seg span.on { background: var(--s-card); color: var(--s-fg); box-shadow: 0 1px 2px rgb(0 0 0 / .15); }
+.sel { font: inherit; font-size: 12.5px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--s-line); background: var(--s-card); color: inherit; }
+.skbd { font: 11.5px ui-monospace, "Cascadia Mono", Consolas, monospace; padding: 2px 8px; border-radius: 5px; border: 1px solid var(--s-line); background: var(--s-bg); }
+.toggle { width: 34px; height: 20px; border-radius: 10px; background: var(--s-accent); position: relative; }
+.toggle::after { content: ""; position: absolute; top: 3px; right: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--s-card); }
+.range { width: 130px; accent-color: var(--s-accent); }
+.val { width: 3em; text-align: right; font-variant-numeric: tabular-nums; color: var(--s-mute); font-size: 12px; }
+.path { font: 11.5px ui-monospace, Consolas, monospace; color: var(--s-mute); }
+.btn { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--s-line); background: var(--s-card); color: inherit; cursor: pointer; }
+.btn:hover { background: var(--s-hover); }
+.status { padding: 0 18px 12px; font-size: 11.5px; color: var(--s-mute); }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>案 B: すっきりしたモダン</h1>
+  <p>Windows 11 の見た目に合わせる。角丸 8px（OS の角と同じ）、1px の細い枠、控えめな影、線画でそろえたアイコン、余白の整理。ショートカットはキーの形の小さな札で見せる。設定は「見た目／文字／操作／保存と起動」にまとめ、表示モードは 3 つの切り替えボタン、自動起動はスイッチにする。色は themes.json の値をそのまま使う。左端のメモはフォーカス中（枠が強調色になる）。</p>
+
+  <section class="scene scene--light">
+    <h2>ライト（白黒 ／ ティール ／ Catppuccin Latte）</h2>
+    <div class="row">
+      <div>
+        <div class="memo t-mono-l is-active">
+          <div class="bar">
+            <svg class="grip" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="3" r="1.1"/><circle cx="7" cy="3" r="1.1"/><circle cx="3" cy="7" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="3" cy="11" r="1.1"/><circle cx="7" cy="11" r="1.1"/></svg>
+            <span class="kbd">Ctrl+Alt+M</span>
+            <div class="icons">
+              <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button>
+            </div>
+          </div>
+          <div class="text">買い物: 牛乳、卵、パン
+15:00 打ち合わせ（会議室 B）
+返信: 見積もりの件<span class="caret"></span></div>
+        </div>
+        <div class="caption">シンプル: 白黒（フォーカス中）</div>
+      </div>
+      <div>
+        <div class="memo t-teal-l">
+          <div class="bar">
+            <svg class="grip" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="3" r="1.1"/><circle cx="7" cy="3" r="1.1"/><circle cx="3" cy="7" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="3" cy="11" r="1.1"/><circle cx="7" cy="11" r="1.1"/></svg>
+            <span class="kbd">Ctrl+Alt+M</span>
+            <span class="notice">キーを登録できませんでした</span>
+            <div class="icons">
+              <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button>
+            </div>
+          </div>
+          <div class="text">- [ ] レビューの返事
+- [ ] 請求書を出す
+- [x] 会議の予約</div>
+        </div>
+        <div class="caption">シンプル: ティール（知らせを出しているとき）</div>
+      </div>
+      <div>
+        <div class="memo t-ctp-l">
+          <div class="bar">
+            <svg class="grip" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="3" r="1.1"/><circle cx="7" cy="3" r="1.1"/><circle cx="3" cy="7" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="3" cy="11" r="1.1"/><circle cx="7" cy="11" r="1.1"/></svg>
+            <span class="kbd">Ctrl+Alt+M</span>
+            <div class="icons">
+              <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button>
+            </div>
+          </div>
+          <div class="text">git rebase origin/develop
+pnpm test
+→ 明日 PR を出す</div>
+        </div>
+        <div class="caption">人気: Catppuccin Latte</div>
+      </div>
+      <div>
+        <div class="settings">
+          <div class="s-head">設定</div>
+          <div class="group"><h3>見た目</h3>
+            <div class="list">
+              <div class="item"><span>付箋の色</span><select class="sel"><option>シンプル: ティール</option></select></div>
+              <div class="swatches">
+                <span class="sw" style="background:#ffffff"></span><span class="sw" style="background:#eef0ff"></span><span class="sw" style="background:#eaf4ff"></span><span class="sw on" style="background:#e8f8f6"></span><span class="sw" style="background:#ecf8e8"></span><span class="sw" style="background:#fff8c5"></span><span class="sw" style="background:#fff1e4"></span><span class="sw" style="background:#fff0f3"></span><span class="sw" style="background:#f6efff"></span><span class="sw" style="background:#f3f4f6"></span>
+              </div>
+              <div class="item"><span>表示モード</span><span class="seg"><span class="on">システム</span><span>ライト</span><span>ダーク</span></span></div>
+              <div class="item"><span>文字の色</span><select class="sel"><option>テーマに合わせる</option></select></div>
+              <div class="item"><span>透明度</span><input class="range" type="range" value="100"><span class="val">100%</span></div>
+            </div>
+          </div>
+          <div class="group"><h3>文字</h3>
+            <div class="list">
+              <div class="item"><span>大きさ</span><select class="sel"><option>14 px</option></select></div>
+              <div class="item"><span>フォント</span><select class="sel"><option>システム</option></select></div>
+            </div>
+          </div>
+          <div class="group"><h3>操作・保存・起動</h3>
+            <div class="list">
+              <div class="item"><span>表示・非表示のキー</span><span class="skbd">Ctrl+Alt+M</span></div>
+              <div class="item"><span>保存先 <span class="path">%APPDATA%\com.pinmemo.app</span></span><button class="btn">変更…</button></div>
+              <div class="item"><span>Windows の起動時に起動する</span><span class="toggle"></span></div>
+            </div>
+          </div>
+          <div class="status">変更はすぐに保存されます</div>
+        </div>
+        <div class="caption">設定（ライト）</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene scene--dark">
+    <h2>ダーク（白黒 ／ ティール ／ Catppuccin Mocha）</h2>
+    <div class="row">
+      <div>
+        <div class="memo t-mono-d is-active">
+          <div class="bar">
+            <svg class="grip" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="3" r="1.1"/><circle cx="7" cy="3" r="1.1"/><circle cx="3" cy="7" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="3" cy="11" r="1.1"/><circle cx="7" cy="11" r="1.1"/></svg>
+            <span class="kbd">Ctrl+Alt+M</span>
+            <div class="icons">
+              <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button>
+            </div>
+          </div>
+          <div class="text">買い物: 牛乳、卵、パン
+15:00 打ち合わせ（会議室 B）
+返信: 見積もりの件<span class="caret"></span></div>
+        </div>
+        <div class="caption">白黒（ダーク・フォーカス中）: 枠の線で黒い背景の上でも輪郭が出る</div>
+      </div>
+      <div>
+        <div class="memo t-teal-d">
+          <div class="bar">
+            <svg class="grip" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="3" r="1.1"/><circle cx="7" cy="3" r="1.1"/><circle cx="3" cy="7" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="3" cy="11" r="1.1"/><circle cx="7" cy="11" r="1.1"/></svg>
+            <span class="kbd">Ctrl+Alt+M</span>
+            <div class="icons">
+              <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button>
+            </div>
+          </div>
+          <div class="text">- [ ] レビューの返事
+- [ ] 請求書を出す
+- [x] 会議の予約</div>
+        </div>
+        <div class="caption">ティール（ダーク）</div>
+      </div>
+      <div>
+        <div class="memo t-ctp-d">
+          <div class="bar">
+            <svg class="grip" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="3" r="1.1"/><circle cx="7" cy="3" r="1.1"/><circle cx="3" cy="7" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="3" cy="11" r="1.1"/><circle cx="7" cy="11" r="1.1"/></svg>
+            <span class="kbd">Ctrl+Alt+M</span>
+            <div class="icons">
+              <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button>
+            </div>
+          </div>
+          <div class="text">git rebase origin/develop
+pnpm test
+→ 明日 PR を出す</div>
+        </div>
+        <div class="caption">人気: Catppuccin Mocha</div>
+      </div>
+      <div>
+        <div class="settings">
+          <div class="s-head">設定</div>
+          <div class="group"><h3>見た目</h3>
+            <div class="list">
+              <div class="item"><span>付箋の色</span><select class="sel"><option>シンプル: ティール</option></select></div>
+              <div class="swatches">
+                <span class="sw" style="background:#000000"></span><span class="sw" style="background:#1e1b4b"></span><span class="sw" style="background:#0f2540"></span><span class="sw on" style="background:#0f2f2c"></span><span class="sw" style="background:#16301a"></span><span class="sw" style="background:#2e2a10"></span><span class="sw" style="background:#33200f"></span><span class="sw" style="background:#341520"></span><span class="sw" style="background:#261a3d"></span><span class="sw" style="background:#1f2937"></span>
+              </div>
+              <div class="item"><span>表示モード</span><span class="seg"><span class="on">システム</span><span>ライト</span><span>ダーク</span></span></div>
+              <div class="item"><span>文字の色</span><select class="sel"><option>テーマに合わせる</option></select></div>
+              <div class="item"><span>透明度</span><input class="range" type="range" value="100"><span class="val">100%</span></div>
+            </div>
+          </div>
+          <div class="group"><h3>文字</h3>
+            <div class="list">
+              <div class="item"><span>大きさ</span><select class="sel"><option>14 px</option></select></div>
+              <div class="item"><span>フォント</span><select class="sel"><option>システム</option></select></div>
+            </div>
+          </div>
+          <div class="group"><h3>操作・保存・起動</h3>
+            <div class="list">
+              <div class="item"><span>表示・非表示のキー</span><span class="skbd">Ctrl+Alt+M</span></div>
+              <div class="item"><span>保存先 <span class="path">%APPDATA%\com.pinmemo.app</span></span><button class="btn">変更…</button></div>
+              <div class="item"><span>Windows の起動時に起動する</span><span class="toggle"></span></div>
+            </div>
+          </div>
+          <div class="status">変更はすぐに保存されます</div>
+        </div>
+        <div class="caption">設定（ダーク）</div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>案 C: ガラス風・半透明 — pin-memo デザイン案</title>
+<style>
+/* 外部の読み込みはしない。
+   この見本では、デスクトップの壁紙を CSS のグラデーションで描き、backdrop-filter でぼかしを「まね」している。
+   実際のアプリでは、WebView の CSS（backdrop-filter）はウィンドウの外（デスクトップ）をぼかせない。
+   ぼかしは Windows の Mica / Acrylic（Tauri の windowEffects）が受け持ち、CSS は色の膜（半透明の背景）だけを描く。 */
+:root { font: 14px/1.6 system-ui, "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif; }
+body { margin: 0; background: #eceef2; color: #1f2328; }
+.page { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+.page h1 { margin: 0 0 4px; font-size: 22px; }
+.page > p { margin: 0 0 16px; max-width: 70em; }
+.scene { padding: 28px 24px 32px; border-radius: 12px; margin-bottom: 24px; position: relative; overflow: hidden; }
+.scene h2 { margin: 0 0 18px; font-size: 15px; letter-spacing: .05em; position: relative; }
+/* 壁紙の代わり（色の多い背景で、ぼかしと透け具合が分かるように） */
+.scene--light { background:
+  radial-gradient(circle at 15% 30%, #ffb38a 0 18%, transparent 40%),
+  radial-gradient(circle at 70% 20%, #7cc4ff 0 16%, transparent 38%),
+  radial-gradient(circle at 45% 85%, #9be7a8 0 18%, transparent 42%),
+  radial-gradient(circle at 90% 80%, #d7a6ff 0 14%, transparent 36%),
+  linear-gradient(135deg, #f6efe6, #e4ecf7); color: #1a1a1a; }
+.scene--dark { background:
+  radial-gradient(circle at 15% 30%, #7a2f5a 0 18%, transparent 42%),
+  radial-gradient(circle at 70% 20%, #1f4f8f 0 16%, transparent 40%),
+  radial-gradient(circle at 45% 85%, #1f6b52 0 18%, transparent 42%),
+  radial-gradient(circle at 90% 80%, #5a3a9a 0 14%, transparent 36%),
+  linear-gradient(135deg, #14161c, #0c0f16); color: #e6e6e6; }
+.row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; position: relative; }
+.caption { font-size: 12px; margin-top: 8px; padding: 2px 6px; border-radius: 4px; background: rgb(255 255 255 / .55); display: inline-block; }
+.scene--dark .caption { background: rgb(0 0 0 / .45); }
+
+/* ---- テーマ（themes.json の値）。--tint は背景の膜の濃さ（透明度の設定から決まる） ---- */
+.t-purple-l { --bg:#f6efff; --fg:#2e1065; --bar:#eadcff; --bar-fg:#2e1065; --accent:#7e22ce; }
+.t-gray-l   { --bg:#f3f4f6; --fg:#111827; --bar:#e5e7eb; --bar-fg:#111827; --accent:#4b5563; }
+.t-rose-l   { --bg:#faf4ed; --fg:#464261; --bar:#f2e9e1; --bar-fg:#464261; --accent:#907aa9; } /* Rosé Pine Dawn */
+.t-purple-d { --bg:#261a3d; --fg:#f3e8ff; --bar:#1d132f; --bar-fg:#f3e8ff; --accent:#d8b4fe; }
+.t-gray-d   { --bg:#1f2937; --fg:#f3f4f6; --bar:#111827; --bar-fg:#f3f4f6; --accent:#9ca3af; }
+.t-rose-d   { --bg:#191724; --fg:#e0def4; --bar:#1f1d2e; --bar-fg:#e0def4; --accent:#c4a7e7; } /* Rosé Pine Main */
+
+/* ---- メモのウィンドウ ---- */
+.memo {
+  --tint: 72%;
+  width: 300px; height: 230px; display: flex; flex-direction: column; color: var(--fg);
+  background: color-mix(in srgb, var(--bg) var(--tint), transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);   /* 見本のためのまね */
+  border-radius: 8px; overflow: hidden;
+  /* 上側の明るい縁（光の当たり）と、外側の細い線 */
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), inset 0 0 0 1px rgb(255 255 255 / .18), 0 0 0 .5px rgb(0 0 0 / .25), 0 8px 24px rgb(0 0 0 / .18);
+}
+.scene--dark .memo { box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), inset 0 0 0 1px rgb(255 255 255 / .08), 0 0 0 .5px rgb(0 0 0 / .6), 0 8px 24px rgb(0 0 0 / .4); }
+.memo.t-85 { --tint: 88%; }
+.memo.t-50 { --tint: 50%; }
+.bar {
+  display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px 0 10px;
+  background: color-mix(in srgb, var(--bar) 40%, transparent);       /* バーは本文より薄い膜 */
+  color: var(--bar-fg); font-size: 12px; user-select: none; cursor: grab;
+}
+.hk { opacity: .8; font-variant-numeric: tabular-nums; }
+.ibtn {
+  margin-left: auto; width: 26px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px;
+  background: transparent; color: inherit; cursor: pointer; transition: background-color .15s;
+}
+.ibtn:hover { background: color-mix(in srgb, var(--bar-fg) 14%, transparent); }
+.ibtn:active { background: color-mix(in srgb, var(--bar-fg) 22%, transparent); }
+.ibtn svg { width: 16px; height: 16px; }
+.text { flex: 1; padding: 8px 12px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+.caret { display: inline-block; width: 1.5px; height: 1.1em; vertical-align: -2px; background: var(--accent); }
+
+/* ---- 設定のウィンドウ（Mica を想定: ほぼ不透明で、壁紙の色がうっすら混ざる） ---- */
+.settings {
+  width: 420px; border-radius: 8px; overflow: hidden;
+  --s-fg:#1f2328; --s-mute:#5b6470; --s-card: rgb(255 255 255 / .7); --s-line: rgb(0 0 0 / .08); --s-accent:#7e22ce;
+  background: rgb(243 243 243 / .82); color: var(--s-fg);
+  -webkit-backdrop-filter: blur(40px) saturate(1.6); backdrop-filter: blur(40px) saturate(1.6);
+  box-shadow: 0 0 0 .5px rgb(0 0 0 / .25), 0 10px 30px rgb(0 0 0 / .2);
+}
+.scene--dark .settings { --s-fg:#e8e8ea; --s-mute:#a4a8b0; --s-card: rgb(255 255 255 / .06); --s-line: rgb(255 255 255 / .08); --s-accent:#d8b4fe; background: rgb(32 32 36 / .8); }
+.s-head { padding: 14px 18px 6px; font-size: 16px; font-weight: 600; }
+.group { margin: 6px 14px 12px; }
+.group h3 { margin: 0 0 6px 4px; font-size: 11.5px; font-weight: 600; color: var(--s-mute); letter-spacing: .06em; }
+.list { background: var(--s-card); border: 1px solid var(--s-line); border-radius: 8px; }
+.item { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 6px 12px; font-size: 13px; }
+.item + .item { border-top: 1px solid var(--s-line); }
+.item > span:first-child { flex: 1; }
+.sel { font: inherit; font-size: 12.5px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--s-line); background: var(--s-card); color: inherit; }
+.range { width: 130px; accent-color: var(--s-accent); }
+.val { width: 3em; text-align: right; color: var(--s-mute); font-size: 12px; }
+.seg { display: inline-flex; padding: 2px; border-radius: 6px; border: 1px solid var(--s-line); }
+.seg span { padding: 2px 10px; border-radius: 4px; font-size: 12px; color: var(--s-mute); }
+.seg span.on { background: var(--s-card); color: var(--s-fg); box-shadow: 0 1px 2px rgb(0 0 0 / .15); }
+.warn { margin: 0 14px 12px; padding: 8px 10px; border-radius: 6px; font-size: 12px; background: color-mix(in srgb, var(--s-accent) 12%, transparent); }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>案 C: ガラス風・半透明</h1>
+  <p>メモの後ろのデスクトップをぼかして透かす（Windows 11 は Mica、Windows 10 は Acrylic）。付箋の色は「ガラスに乗せた色の膜」になり、今の「透明度」の設定が膜の濃さを決める。<strong>この見本のぼかしは CSS でまねたもの。</strong>実際のアプリでは、ぼかしは OS（Tauri の windowEffects）が描き、CSS は半透明の色を塗るだけ。左から膜の濃さ 88%・72%・50%。50% は壁紙によって文字が読みにくくなる例。</p>
+
+  <section class="scene scene--light">
+    <h2>ライト（パープル ／ グレー ／ Rosé Pine Dawn）</h2>
+    <div class="row">
+      <div>
+        <div class="memo t-purple-l t-85">
+          <div class="bar"><span class="hk">Ctrl+Alt+M</span>
+            <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button></div>
+          <div class="text">買い物: 牛乳、卵、パン
+15:00 打ち合わせ（会議室 B）
+返信: 見積もりの件<span class="caret"></span></div>
+        </div>
+        <div class="caption">パープル・膜 88%</div>
+      </div>
+      <div>
+        <div class="memo t-gray-l">
+          <div class="bar"><span class="hk">Ctrl+Alt+M</span>
+            <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button></div>
+          <div class="text">- [ ] レビューの返事
+- [ ] 請求書を出す
+- [x] 会議の予約</div>
+        </div>
+        <div class="caption">グレー・膜 72%</div>
+      </div>
+      <div>
+        <div class="memo t-rose-l t-50">
+          <div class="bar"><span class="hk">Ctrl+Alt+M</span>
+            <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button></div>
+          <div class="text">git rebase origin/develop
+pnpm test
+→ 明日 PR を出す</div>
+        </div>
+        <div class="caption">Rosé Pine Dawn・膜 50%（読みにくくなる例）</div>
+      </div>
+      <div>
+        <div class="settings">
+          <div class="s-head">設定</div>
+          <div class="group"><h3>見た目</h3>
+            <div class="list">
+              <div class="item"><span>付箋の色</span><select class="sel"><option>シンプル: パープル</option></select></div>
+              <div class="item"><span>表示モード</span><span class="seg"><span class="on">システム</span><span>ライト</span><span>ダーク</span></span></div>
+              <div class="item"><span>文字の色</span><select class="sel"><option>テーマに合わせる</option></select></div>
+              <div class="item"><span>背景のぼかし</span><select class="sel"><option>Mica（Windows 11）</option><option>Acrylic</option><option>なし</option></select></div>
+              <div class="item"><span>色の濃さ（透明度）</span><input class="range" type="range" value="72"><span class="val">72%</span></div>
+            </div>
+          </div>
+          <div class="warn">ぼかしは Windows 11 でいちばんきれいに出る。Windows 10 の Acrylic は、ドラッグや大きさの変更が重くなることがある。</div>
+        </div>
+        <div class="caption">設定（ライト・Mica を想定）</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene scene--dark">
+    <h2>ダーク（パープル ／ グレー ／ Rosé Pine Main）</h2>
+    <div class="row">
+      <div>
+        <div class="memo t-purple-d t-85">
+          <div class="bar"><span class="hk">Ctrl+Alt+M</span>
+            <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button></div>
+          <div class="text">買い物: 牛乳、卵、パン
+15:00 打ち合わせ（会議室 B）
+返信: 見積もりの件<span class="caret"></span></div>
+        </div>
+        <div class="caption">パープル（ダーク）・膜 88%</div>
+      </div>
+      <div>
+        <div class="memo t-gray-d">
+          <div class="bar"><span class="hk">Ctrl+Alt+M</span>
+            <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button></div>
+          <div class="text">- [ ] レビューの返事
+- [ ] 請求書を出す
+- [x] 会議の予約</div>
+        </div>
+        <div class="caption">グレー（ダーク）・膜 72%</div>
+      </div>
+      <div>
+        <div class="memo t-rose-d t-50">
+          <div class="bar"><span class="hk">Ctrl+Alt+M</span>
+            <button class="ibtn" title="設定"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button></div>
+          <div class="text">git rebase origin/develop
+pnpm test
+→ 明日 PR を出す</div>
+        </div>
+        <div class="caption">Rosé Pine Main・膜 50%</div>
+      </div>
+      <div>
+        <div class="settings">
+          <div class="s-head">設定</div>
+          <div class="group"><h3>見た目</h3>
+            <div class="list">
+              <div class="item"><span>付箋の色</span><select class="sel"><option>シンプル: パープル</option></select></div>
+              <div class="item"><span>表示モード</span><span class="seg"><span class="on">システム</span><span>ライト</span><span>ダーク</span></span></div>
+              <div class="item"><span>文字の色</span><select class="sel"><option>テーマに合わせる</option></select></div>
+              <div class="item"><span>背景のぼかし</span><select class="sel"><option>Mica（Windows 11）</option></select></div>
+              <div class="item"><span>色の濃さ（透明度）</span><input class="range" type="range" value="72"><span class="val">72%</span></div>
+            </div>
+          </div>
+          <div class="warn">ダークでは壁紙の明るい部分が透けると文字が沈みやすい。膜は 70% 以上を勧める。</div>
+        </div>
+        <div class="caption">設定（ダーク・Mica を想定）</div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
