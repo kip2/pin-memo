@@ -302,4 +302,10 @@
   - 検査と本文づくりは `scripts/check-release-version.sh` と `scripts/release-notes.sh` に分け、ローカルでも試せるようにした。
   - 成果物の受け渡しには `actions/download-artifact`（v8.0.2、SHA で固定）を新しく使う。
   - タグを作って push するのはユーザー（外への操作なので Claude はしない）。タグ `v*` を消せない・書き換えられないようにする ruleset は、任意の設定としてユーザーが行う。
+- **PR #8 のレビューの指摘への対応**（まとめ役の決定）:
+  - rc でも、インストーラーのファイル名とアプリの中の版は `0.1.0`（タグの `-` 以降は版のファイルに書かない）。設計として受け入れ、どの rc かは Release のページと `SHA256SUMS.txt` で見分ける。
+  - Release ができたあとのやり直し（同じタグの Release があると `gh` が「already exists」で失敗する）は、ワークフローを変えず文書で済ませる。Release だけを消して（タグは残す）release の仕事を再実行する。出してしまった版は付け直さず、次の番号で出す。
+  - 配るものの組み立てではキャッシュ（rust-cache、setup-node の `cache: pnpm`）を使わない。キャッシュの汚染を避けるため（遅くなるのは受け入れる）。
+  - 使っていない verify の `outputs.version` を消した。使い方 8.2 の手順を、上から流せる順（切り替え → 検査 → タグ）に並べ替えた。
+  - README にリリースの入口を書く件は、README を書き直している別の作業（Q-021）で扱う。Git Bash の `sha256sum` が付けることのある `*` は直さない（最初のリリースで形を見る）。
 - **反映先**: `.github/workflows/release.yml`、`scripts/check-release-version.sh`・`scripts/release-notes.sh`、[basic_design.md](02_design/basic_design.md) 8.1・8.3・8.6、[detailed_design.md](02_design/detailed_design.md) 1 章、[03_usage.md](03_usage.md) 8 章

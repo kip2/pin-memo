@@ -36,7 +36,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      version: ${{ steps.check.outputs.version }}
       prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,21 +56,19 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
-      # ci.yml の build-windows と同じ手順・同じ Action（同じ SHA）
+      # ci.yml の build-windows と同じ手順・同じ Action（同じ SHA）。
+      # ただし、配るものの組み立てではキャッシュを使わない（rust-cache と setup-node の cache: pnpm を外す）。
+      # キャッシュの汚染を避けるため。遅くなるのは受け入れる（基本設計 8.6）。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable（2026-11-15）
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          key: release
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
       # インストーラー（NSIS）は署名しない（基本設計 8.2）
       - run: pnpm tauri build

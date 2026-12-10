@@ -236,23 +236,26 @@ scripts/tlc.sh            # spec/AutoSave.tla を spec/AutoSave.cfg で調べる
    - `src-tauri/tauri.conf.json` の `"version"`
    - ルートの `Cargo.toml` の `[workspace.package]` の `version`（直したあと `cargo build` で `Cargo.lock` も更新して一緒にコミットする）
    - 正式リリースのときは、`CHANGELOG.md` の `[Unreleased]` を `## [0.1.0] - YYYY-MM-DD` の節に移すと、その節が Release の本文になる（なければ `[Unreleased]` の中身を使う）。
-2. **手元で検査する**（任意）。タグを付けたいコミットを開いた状態で流す。
-   ```bash
-   git fetch origin
-   scripts/check-release-version.sh v0.1.0-rc.1   # 「合格」なら OK
-   ```
-3. **タグを付けて push する**（自分で流す）。
+2. **タグを付けるコミットに切り替える**。
    ```bash
    git switch develop          # 試すとき。正式リリースは main
-   git pull --ff-only
+   git pull --ff-only          # origin/main も取ってくる（正式リリースの検査に要る）
+   ```
+3. **手元で検査する**（任意）。
+   ```bash
+   scripts/check-release-version.sh v0.1.0-rc.1   # 「合格」なら OK
+   ```
+4. **タグを付けて push する**（自分で流す）。
+   ```bash
    git tag -a v0.1.0-rc.1 -m "pin-memo v0.1.0-rc.1"
    git push origin v0.1.0-rc.1
    ```
-4. **Actions を確かめる**: GitHub の「Actions」→「Release」で、`verify` → `build-windows` → `release` の順に緑になるのを待つ（組み立てに 15〜30 分ほど）。`gh run list --workflow release.yml` でも見られる。
+5. **Actions を確かめる**: GitHub の「Actions」→「Release」で、`verify` → `build-windows` → `release` の順に緑になるのを待つ（組み立てに 15〜30 分ほど）。`gh run list --workflow release.yml` でも見られる。
    - `verify` で落ちたら、ログの「NG:」の行を読む（タグの形・版の食い違い・main に含まれない）。直したらタグを付け直す（次の 8.3）。
-5. **ダウンロードする**: GitHub の「Releases」に `v0.1.0-rc.1`（プレリリースの印つき）ができる。`pin-memo_0.1.0_x64-setup.exe` と `SHA256SUMS.txt` を Windows の実機に落とす。
-6. **ハッシュを確かめる**: PowerShell で `Get-FileHash .\pin-memo_0.1.0_x64-setup.exe -Algorithm SHA256` を流し、`SHA256SUMS.txt` の同じファイル名の行と同じか比べる（大文字・小文字は問わない）。
-7. **インストールする**: 署名していないので、初回は SmartScreen が「Windows によって PC が保護されました」と出る。「詳細情報」→「実行」で進める。入れたら 5.4 の確認リストを流す。
+6. **ダウンロードする**: GitHub の「Releases」に `v0.1.0-rc.1`（プレリリースの印つき）ができる。`pin-memo_0.1.0_x64-setup.exe` と `SHA256SUMS.txt` を Windows の実機に落とす。
+   - rc でも、ファイル名とアプリの中の版（「アプリと機能」の表示も）は `0.1.0` のまま。どの rc かは、Release のページ（タグ名）と `SHA256SUMS.txt` のハッシュで見分ける。
+7. **ハッシュを確かめる**: PowerShell で `Get-FileHash .\pin-memo_0.1.0_x64-setup.exe -Algorithm SHA256` を流し、`SHA256SUMS.txt` の同じファイル名の行と同じか比べる（大文字・小文字は問わない）。
+8. **インストールする**: 署名していないので、初回は SmartScreen が「Windows によって PC が保護されました」と出る。「詳細情報」→「実行」で進める。入れたら 5.4 の確認リストを流す。
 
 ### 8.3 失敗したときのやり直し
 
@@ -260,6 +263,10 @@ scripts/tlc.sh            # spec/AutoSave.tla を spec/AutoSave.cfg で調べる
   ```bash
   git tag -d v0.1.0-rc.1
   git push origin :refs/tags/v0.1.0-rc.1
+  ```
+- `release` の仕事で落ちたり、Re-run したりして、同じタグの Release がもうあるときは「already exists」で失敗する。Release ができてから作り直すときは、Release だけを消し（タグは残す）、Actions で `release` の仕事を再実行する（自分で流す）。
+  ```bash
+  gh release delete v0.1.0-rc.1   # タグは残る（--cleanup-tag は付けない）
   ```
 - 一度出した版は、付け直さずに次の番号（`-rc.2` など）で出し直すのがよい（ダウンロード済みのものと中身が食い違わないため）。
 

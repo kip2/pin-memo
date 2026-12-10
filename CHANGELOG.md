@@ -24,7 +24,7 @@
 - 2026-12-10: 計測の仕組み。環境変数 `PIN_MEMO_PERF=1` で起動すると、起動・ホットキーから表示・書き込みの時間を `perf.log` に書く（`perf_mark` コマンド・`perf-ping` イベント）。Windows で常駐メモリ（WebView2 を含む）と入力中の CPU を計る手順を `docs/03_usage.md` 5.5 に追加。
 - 2026-12-10: 依存を足さないベンチマーク（`crates/core/tests/bench.rs`、`--ignored` で流す）。
 - 2026-12-10: 要件に性能の計る項目とメモリの項目、基本設計 11 章・詳細設計 8 章に性能とメモリの方針を追加（Q-014）。
-- 2026-12-10: リリースのワークフロー（`.github/workflows/release.yml`、Q-020）。タグ `v*` を push すると、タグと版を検査し（`scripts/check-release-version.sh`）、Windows のインストーラー（NSIS、署名なし）と `SHA256SUMS.txt` を作って GitHub Release に載せる。`-` 付きのタグ（`v0.1.0-rc.1` など）はプレリリース、`-` なしは main に含まれるコミットだけの正式リリース。本文は CHANGELOG から作る（`scripts/release-notes.sh`）。リリースの出し方を `docs/03_usage.md` 8 章、基本設計 8.6 に追加。
+- 2026-12-10: リリースのワークフロー（`.github/workflows/release.yml`、Q-020）。タグ `v*` を push すると、タグと版を検査し（`scripts/check-release-version.sh`）、Windows のインストーラー（NSIS、署名なし）と `SHA256SUMS.txt` を作って GitHub Release に載せる。`-` 付きのタグ（`v0.1.0-rc.1` など）はプレリリース、`-` なしは main に含まれるコミットだけの正式リリース。本文は CHANGELOG から作る（`scripts/release-notes.sh`）。配るものの組み立てではキャッシュを使わない。リリースの出し方（Release ができたあとのやり直し、rc でもファイル名と中の版は同じことを含む）を `docs/03_usage.md` 8 章、基本設計 8.6 に追加。
 
 ### 変更
 
