@@ -13,6 +13,7 @@ export const COMMANDS = {
   hotkeyStatus: 'hotkey_status',
   flushDone: 'flush_done',
   perfMark: 'perf_mark',
+  settingsReady: 'settings_ready',
 } as const;
 
 export interface HotkeyStatus {
@@ -54,6 +55,8 @@ export interface Backend {
   flushDone(): Promise<void>;
   /** 計測の印。計測が有効なら true */
   perfMark(name: 'ready' | 'shown'): Promise<boolean>;
+  /** 設定ウィンドウの最初の描画が終わった（接続層がウィンドウを見せる。Q-029） */
+  settingsReady(): Promise<void>;
   on<E extends keyof BackendEvents>(
     event: E,
     handler: (payload: BackendEvents[E]) => void | Promise<void>,
@@ -72,6 +75,7 @@ export function tauriBackend(): Backend {
     hotkeyStatus: () => invoke<HotkeyStatus>(COMMANDS.hotkeyStatus),
     flushDone: () => invoke<void>(COMMANDS.flushDone),
     perfMark: (name) => invoke<boolean>(COMMANDS.perfMark, { name }),
+    settingsReady: () => invoke<void>(COMMANDS.settingsReady),
     on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
   };
 }

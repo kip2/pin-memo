@@ -1,8 +1,11 @@
-// @tauri-apps/api/core の偽物（プレビュー用。Q-026）。見本の設定とメモを返し、保存は何もしない。
+// @tauri-apps/api/core の偽物（プレビュー用。Q-026）。見本の設定とメモを返す。設定の保存は、
+// 本物の接続層と同じく settings-changed を送り返す（ファイルには書かない）。
 import { COMMANDS } from '../../src/lib/ipc';
+import type { Settings } from '../../src/lib/settings';
+import { emitFake } from './fakeEvent';
 import { scene } from './scene';
 
-export function invoke<T>(cmd: string, _args?: Record<string, unknown>): Promise<T> {
+export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const answer = (v: unknown) => Promise.resolve(v as T);
   switch (cmd) {
     case COMMANDS.loadMemo:
@@ -12,14 +15,17 @@ export function invoke<T>(cmd: string, _args?: Record<string, unknown>): Promise
       return answer(scene.settings);
     case COMMANDS.hotkeyStatus:
       return answer({ hotkey: scene.settings.hotkey, registered: scene.notice !== 'hotkey' });
-    case COMMANDS.updateSettings:
+    case COMMANDS.updateSettings: {
+      scene.settings = args?.settings as Settings;
+      setTimeout(() => emitFake('settings-changed', scene.settings), 0);
       return answer({ hotkeyRegistered: true, errors: [] });
+    }
     case COMMANDS.perfMark:
       return answer(false);
     case COMMANDS.chooseSaveDir:
       return answer(null);
     default:
-      // save_memo・open_settings・flush_done は何もしない
+      // save_memo・open_settings・flush_done・settings_ready は何もしない
       return answer(undefined);
   }
 }

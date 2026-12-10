@@ -60,7 +60,7 @@ describe('切り替えボタン（表示モード）', () => {
   });
 });
 
-describe('色見本（付箋の色のシンプルな 10 色）', () => {
+describe('色見本（メモの色のシンプルな 10 色）', () => {
   const make = () =>
     swatches('theme-swatches', 'theme-swatches-label', [
       { value: 'mono', name: '白黒', color: '#ffffff' },
@@ -91,7 +91,7 @@ describe('色見本（付箋の色のシンプルな 10 色）', () => {
     expect(dots.map((d) => d.style.backgroundColor)).toEqual(['rgb(0, 0, 0)', 'rgb(15, 47, 44)']);
   });
 
-  it('見本を選ぶと、その付箋の色で知らせる', () => {
+  it('見本を選ぶと、そのメモの色で知らせる', () => {
     const g = make();
     const fn = vi.fn();
     g.onChange(fn);

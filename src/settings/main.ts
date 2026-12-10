@@ -17,6 +17,7 @@ import { detectPlatform, hotkeyLabel } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
 import type { Settings } from '../lib/settings';
 import { type FormField, type FormValues, parseForm, toFormValues } from '../lib/settingsForm';
+import { startSettingsWindow } from '../lib/settingsStartup';
 import { segmented, swatches, switchInput } from '../lib/settingsWidgets';
 import {
   findTheme,
@@ -94,7 +95,7 @@ const themeNote = el('p', { className: 'field__note', id: 'theme-note', hidden: 
 
 const osDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
-// 付箋の色のうち、シンプルな 10 色は丸い色見本でも選べる（Q-024）
+// メモの色のうち、シンプルな 10 色は丸い色見本でも選べる（Q-024）
 const SIMPLE_THEMES = THEMES.filter((t) => t.group === 'simple');
 /** 色見本の色: 今の表示モード（「システム」なら OS）での、各テーマの背景の色 */
 function swatchColors(mode: AppearanceMode): Record<string, string> {
@@ -156,7 +157,7 @@ const status = el('p', { className: 'status', id: 'status' });
 status.setAttribute('role', 'status');
 
 const fields: Record<FormField, ReturnType<typeof field>> = {
-  theme: field('theme', '付箋の色', theme, [themeNote]),
+  theme: field('theme', 'メモの色', theme, [themeNote]),
   appearance: field('appearance', '表示モード', appearance.root, [], false),
   fontColor: field('font-color', '文字の色', fontColor, [fontColorPicker, fontColorNote]),
   hotkey: field('hotkey', '表示・非表示のキー', hotkey, [hotkeyNote]),
@@ -194,13 +195,11 @@ root.append(
 let current: Settings | null = null;
 /** 利用者が「自由に選ぶ」を選んだまま（再描画で既定の色などに戻さない） */
 let keepCustom = false;
-/** 「自由に選ぶ」で、色の選択欄で色を決めた（決めるまでは保存しない） */
-let pickerChosen = false;
 
 const savedFontColor = () => current?.fontColor ?? FONT_COLOR_THEME;
 
 function readFontColor(): string {
-  return formFontColor(fontColor.value, fontColorPicker.value, pickerChosen, savedFontColor());
+  return formFontColor(fontColor.value, fontColorPicker.value);
 }
 
 /** 今メモに出ている文字の色（フォームのテーマ・表示モードと OS の状態から） */
@@ -238,7 +237,7 @@ function readValues(): FormValues {
   };
 }
 
-/** 色見本の選択と色を、フォームの付箋の色・表示モードに合わせる */
+/** 色見本の選択と色を、フォームのメモの色・表示モードに合わせる */
 function showSwatches() {
   themeSwatches.value = theme.value;
   themeSwatches.setColors(swatchColors(appearance.value as AppearanceMode));
@@ -257,8 +256,7 @@ function render(s: Settings) {
   theme.value = v.theme;
   appearance.value = v.appearance;
   fontColor.value = fontColorSelection(v.fontColor, keepCustom);
-  // 色の選択欄の出発点は、今メモに出ている文字の色
-  pickerChosen = false;
+  // 色の選択欄は、今メモに出ている文字の色
   fontColorPicker.value = currentDisplayedFg(v.fontColor);
   hotkeyValue = v.hotkey;
   hotkey.value = hotkeyLabel(v.hotkey, platform);
@@ -321,15 +319,12 @@ osDarkQuery.addEventListener('change', showSwatches);
 fontColor.addEventListener('change', () => {
   const c = chooseFontColorOption(fontColor.value, currentDisplayedFg(savedFontColor()));
   keepCustom = c.keepCustom;
-  pickerChosen = false;
   if (c.picker !== null) fontColorPicker.value = c.picker;
-  // 「自由に選ぶ」を選んだだけでは保存しない（色の選択欄で色を決めたときに保存する）
+  // 「自由に選ぶ」は今の文字の色をすぐ保存する（テーマ・表示モードに追随させない。Q-029）
   if (c.save !== null) void submit();
-  else showFontColorNote();
 });
 const onPicker = () => {
   keepCustom = true;
-  pickerChosen = true;
   fontColor.value = FONT_COLOR_CUSTOM;
 };
 fontColorPicker.addEventListener('input', () => {
@@ -367,9 +362,24 @@ chooseDir.addEventListener('click', async () => {
   }
 });
 
-void (async () => {
-  await backend.on('settings-changed', render);
-  await backend.on('hotkey-status', (s) => showHotkeyRegistered(s.registered));
-  render(await backend.getSettings());
-  showHotkeyRegistered((await backend.hotkeyStatus()).registered);
-})();
+// ウィンドウは隠したまま作られる。最初の描画が終わってから見せる（ちらつき対策。Q-029）
+void startSettingsWindow({
+  async load() {
+    await Promise.all([
+      backend.on('settings-changed', render),
+      backend.on('hotkey-status', (s) => showHotkeyRegistered(s.registered)),
+    ]);
+    const [settings, hk] = await Promise.all([backend.getSettings(), backend.hotkeyStatus()]);
+    render(settings);
+    showHotkeyRegistered(hk.registered);
+  },
+  reveal() {
+    // 描画後の値でスタイルを計算させてから、アニメーションを止める印を外す
+    void document.body.offsetHeight;
+    delete document.documentElement.dataset.loading;
+  },
+  ready: () => backend.settingsReady(),
+  onError(e) {
+    status.textContent = `設定を読み込めませんでした: ${String(e)}`;
+  },
+});

@@ -19,6 +19,11 @@ export interface Scene {
   /** 本文にフォーカスを残すか（false なら起動のあとで外す） */
   focus: boolean;
   notice: NoticeKind;
+  /**
+   * 起動のあとで設定画面で行う操作（sceneHooks.ts）。`font:<値>`（文字の色の選択欄）・
+   * `theme:<ID>`（メモの色）・`mode:<system|light|dark>`（表示モード）を順に行う。
+   */
+  steps: string[];
 }
 
 const APPEARANCES = ['system', 'light', 'dark'] as const;
@@ -26,7 +31,8 @@ const NOTICES: readonly NoticeKind[] = ['none', 'hotkey', 'load', 'save'];
 
 /**
  * 引数: theme（テーマの ID）・appearance（system / light / dark）・fontColor（theme か #rrggbb）・
- * fontSize・text（本文）・focus（1 / 0）・notice（none / hotkey / load / save）。
+ * fontSize・text（本文）・focus（1 / 0）・notice（none / hotkey / load / save）・
+ * steps（設定画面での操作。カンマ区切り）。
  */
 export function readScene(search: string): Scene {
   const p = new URLSearchParams(search);
@@ -44,6 +50,7 @@ export function readScene(search: string): Scene {
     text: p.get('text') ?? SAMPLE_TEXT,
     focus: p.get('focus') !== '0',
     notice: NOTICES.find((n) => n === p.get('notice')) ?? 'none',
+    steps: (p.get('steps') ?? '').split(',').filter((x) => x !== ''),
   };
 }
 

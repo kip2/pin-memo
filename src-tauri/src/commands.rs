@@ -78,6 +78,12 @@ pub async fn open_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> 
     window::open_settings(&app).map_err(|e| e.to_string())
 }
 
+/// 設定ウィンドウの画面が最初の描画を終えた。隠して作ったウィンドウを見せる（Q-029）。
+#[tauri::command]
+pub fn settings_ready<R: Runtime>(app: AppHandle<R>) {
+    window::show_settings(&app);
+}
+
 /// 検証で問題のあった項目は今の値に戻し、ほかの項目は受け付ける。
 /// 保存先と大きさはここでは変えない（`choose_save_dir`・ウィンドウの大きさで変える）。
 pub fn merge_settings(current: &Settings, requested: Settings) -> (Settings, Vec<SettingsError>) {

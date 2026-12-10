@@ -161,7 +161,7 @@ describe('pin-memo', () => {
     await expect($('#hotkey-label')).toHaveText(/Ctrl\+Alt\+M/);
   });
 
-  it('色見本で付箋の色を選ぶと選んだ見本に輪が付き、自動起動はスイッチで切り替わる（Q-024）', async () => {
+  it('色見本でメモの色を選ぶと選んだ見本に輪が付き、自動起動はスイッチで切り替わる（Q-024）', async () => {
     await $('#open-settings').click();
     await switchToTitle(SETTINGS_TITLE);
     await $('#theme-swatches').waitForExist();
@@ -182,6 +182,32 @@ describe('pin-memo', () => {
     await switchToTitle(MEMO_TITLE);
     await browser.waitUntil(async () => (await cssVar('--border-focus')) !== '');
     expect(await cssVar('--border-focus')).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('設定ウィンドウは描き終えてから見え、自由に選んだ文字の色はメモの色を変えてもそのまま（Q-029）', async () => {
+    await $('#open-settings').click();
+    await switchToTitle(SETTINGS_TITLE);
+    await browser.waitUntil(async () => invoke<boolean>('e2e_settings_visible'));
+    // 見えたときには最初の描画が終わっている（動きを止める印が外れている）
+    expect(await browser.execute(() => document.documentElement.hasAttribute('data-loading'))).toBe(
+      false,
+    );
+
+    await $('#font-color').selectByAttribute('value', 'theme');
+    await waitForDisk((d: DiskState) => d.settings.fontColor === 'theme', '文字の色が戻らない');
+    // 「自由に選ぶ」を選ぶと、今の文字の色をすぐ保存する
+    await $('#font-color').selectByAttribute('value', 'custom');
+    const fg = await $('#font-color-custom').getValue();
+    await waitForDisk((d: DiskState) => d.settings.fontColor === fg, '自由に選んだ色が書かれない');
+    // メモの色を変えても、文字の色・選択欄・色の選択欄はそのまま
+    await $('#theme').selectByAttribute('value', 'rose');
+    await waitForDisk((d: DiskState) => d.settings.theme === 'rose', 'メモの色が書かれない');
+    expect((await invoke<DiskState>('e2e_disk_state')).settings.fontColor).toBe(fg);
+    await expect($('#font-color')).toHaveValue('custom');
+    await expect($('#font-color-custom')).toHaveValue(fg);
+
+    await switchToTitle(MEMO_TITLE);
+    await browser.waitUntil(async () => (await cssVar('--fg')) === fg);
   });
 
   it('表示・非表示の処理（ホットキー・トレイと同じ）で、隠れて、また出る', async () => {

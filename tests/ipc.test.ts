@@ -41,6 +41,7 @@ describe('ipc（詳細設計 3.1）', () => {
     expect(await b.hotkeyStatus()).toEqual({ hotkey: 'Super+Shift+E', registered: true });
     await b.flushDone();
     expect(await b.perfMark('ready')).toBe(false);
+    await b.settingsReady();
     expect(calls.map((c) => c[0])).toEqual([
       'load_memo',
       'save_memo',
@@ -51,6 +52,7 @@ describe('ipc（詳細設計 3.1）', () => {
       'hotkey_status',
       'flush_done',
       'perf_mark',
+      'settings_ready',
     ]);
     expect(calls[8]?.[1]).toEqual({ name: 'ready' });
     expect(calls[1]?.[1]).toEqual({ text: 'あ' });

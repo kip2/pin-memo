@@ -10,6 +10,7 @@ export interface FakeBackend extends Backend {
   openSettingsCount: number;
   perfEnabled: boolean;
   perfMarks: string[];
+  settingsReadyCount: number;
   updates: Settings[];
   memo: string | Error;
   loadNotice: string | null;
@@ -29,6 +30,7 @@ export function fakeBackend(): FakeBackend {
     openSettingsCount: 0,
     perfEnabled: false,
     perfMarks: [],
+    settingsReadyCount: 0,
     updates: [],
     memo: '',
     loadNotice: null,
@@ -65,6 +67,9 @@ export function fakeBackend(): FakeBackend {
     async perfMark(name) {
       b.perfMarks.push(name);
       return b.perfEnabled;
+    },
+    async settingsReady() {
+      b.settingsReadyCount++;
     },
     async on(event, handler) {
       const set = handlers.get(event) ?? new Set<Handler>();

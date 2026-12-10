@@ -18,6 +18,9 @@ use crate::state::{lock, AppState};
 pub const MEMO: &str = "memo";
 pub const SETTINGS: &str = "settings";
 
+/// 設定ウィンドウの画面から「描き終えた」が届かないときに、それでも見せるまでの待ち（Q-029）。
+const SETTINGS_SHOW_FALLBACK: Duration = Duration::from_secs(2);
+
 /// 大きさを変えてから保存するまでの待ち（ドラッグ中に何度も書かない）。
 const RESIZE_SAVE_DELAY: Duration = Duration::from_millis(500);
 
@@ -169,14 +172,33 @@ pub fn build_from_config<R: Runtime>(
 
 /// 設定ウィンドウを開く（1 つだけ）。
 pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    if app.get_webview_window(SETTINGS).is_some() {
+        show_settings(app);
+        return Ok(());
+    }
+    // 隠したまま作り（tauri.conf.json の visible: false）、画面の最初の描画が終わったら
+    // settings_ready で見せる（ちらつき対策。Q-029）。画面が知らせてこないときに備え、
+    // SETTINGS_SHOW_FALLBACK のあとで隠れたままなら見せる。
+    build_from_config(app, SETTINGS)?;
+    let bg = app.clone();
+    thread::spawn(move || {
+        thread::sleep(SETTINGS_SHOW_FALLBACK);
+        if let Some(w) = bg.get_webview_window(SETTINGS) {
+            if !w.is_visible().unwrap_or(true) {
+                show_settings(&bg);
+            }
+        }
+    });
+    Ok(())
+}
+
+/// 設定ウィンドウを見せて前に出す（あれば）。
+pub fn show_settings<R: Runtime>(app: &AppHandle<R>) {
     if let Some(w) = app.get_webview_window(SETTINGS) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
-        return Ok(());
     }
-    build_from_config(app, SETTINGS)?;
-    Ok(())
 }
 
 /// ウィンドウの知らせ。メモは閉じずに隠し、大きさを変えたら覚える。
