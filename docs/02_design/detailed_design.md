@@ -114,7 +114,7 @@ pin-memo/
 |---|---|---|
 | `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
 | `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
-| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`themeVars(theme, scheme, opacity)`、`contrastRatio(a, b)` |
+| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`themeVars(theme, scheme, opacity)`、`borderColor(palette)`、`mixHex(a, b, t)`、`contrastRatio(a, b)` |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
 | `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま） |
@@ -126,6 +126,13 @@ pin-memo/
 - メモを読み込めなかったときは本文を読み取り専用にする（空のまま入力されて上書きするのを防ぐ）。終了を求められたら、送らずに `flush_done` だけ返す。
 - `flush-request(quit)` を受けたら、`flush(true)` → `freeze()` → 本文を読み取り専用 → `flush_done` の順。2 回目は何もしない。
 - 設定ウィンドウは値を変えるとすぐに `update_settings` を呼ぶ（保存ボタンは置かない）。キーの欄はキーを押すと `hotkeyFromEvent` で文字列にする。
+
+メモ画面の見た目（`styles/memo.css`、[Q-023](../04_qa_log.md)）:
+
+- ウィンドウの縁の枠: `.memo`（ウィンドウ全体の箱）に `border: 1px solid var(--border)` を付ける。`box-sizing: border-box` なので枠は内側に収まり、バー（ドラッグ）と本文の大きさは枠の分だけ縮むだけで、はみ出さない。端のリサイズは OS がウィンドウの外周で判定するので、枠の影響を受けない。
+- 枠の色 `--border` は `borderColor(palette)` = 背景 `bg` を文字色 `fg` の方へ 40%（`BORDER_MIX`）寄せた色。ライトでは背景より暗く、ダークでは背景より明るくなる。全配色で、背景とのコントラスト比 1.5 以上・バーとの 1.4 以上をテストで確かめる。透明度は当てない（背景が透けていても縁が見える）。
+- 角丸: Windows 11 は枠なしウィンドウ（`decorations: false`、`shadow: true`）の角を丸めて切り抜くので、`.memo` にも同じくらいの `border-radius: 8px` と `overflow: hidden` を付け、枠が角で欠けないようにする。Windows 10 では角が丸まらないため、角の外側の小さな三角は透明（`transparent: true`）になる。`tauri.conf.json` は変えない。
+- 本文（`.memo__text`）は、通常・`:focus`・`:focus-visible` のどれでも `outline: none` と `box-shadow: none` にする。入力中かどうかはキャレット（`accent` の色）でわかる。歯車ボタンの `:focus-visible` の枠は、キーボードで操作するときのために残す。設定ウィンドウのフォーカスの表示も変えない。
 
 ## 3. 処理フロー
 
@@ -334,7 +341,7 @@ sequenceDiagram
 
 - `group` は `simple`（シンプルな色）か `popular`（人気のテーマ）。
 - `variants` は `light` と `dark` の少なくとも片方。片方だけのテーマは、表示モードにかかわらずその配色を使い、設定画面に「このテーマはダークだけです」などと出す。
-- 色は `bg`（本文の背景）、`fg`（本文の文字）、`bar`（バーの背景）、`barFg`（バーの文字）、`accent`（本文のカーソルとフォーカスの枠）。`fg/bg` と `barFg/bar` のコントラスト比は 4.5:1 以上、`accent/bg` は 3:1 以上（テストで全組み合わせを確かめる）。
+- 色は `bg`（本文の背景）、`fg`（本文の文字）、`bar`（バーの背景）、`barFg`（バーの文字）、`accent`（本文のカーソルと選択の色、歯車以外のフォーカスの表示）。ウィンドウの縁の枠の色は `bg` と `fg` から計算する（2.3 の「メモ画面の見た目」）。`fg/bg` と `barFg/bar` のコントラスト比は 4.5:1 以上、`accent/bg` は 3:1 以上（テストで全組み合わせを確かめる）。
 - 透明度はウィンドウ全体ではなく背景色の不透明度として当てる（文字は薄くしない）。
 - 出典とライセンスは [docs/06_themes.md](../06_themes.md) に記す。
 

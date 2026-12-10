@@ -330,3 +330,16 @@
     - Osaka Jade は 2026-10-25 に上流から外れた（Jade Horse に置き換え）ので、出典を外れる直前のコミット b987526c に固定した（THIRD_PARTY_NOTICES.md・[06_themes.md](06_themes.md)・`themes.json`。配色の値は変えていない）。
     - README の SHA256 の確かめ方を、Release の Assets にある `SHA256SUMS.txt`（Q-020）と比べる書き方にした。アンインストールでデータを消すと WebView2 のデータ（`%LOCALAPPDATA%\com.pinmemo.app`）も消えることを添えた。
 - **反映先**: [README.md](../README.md)、[development.md](development.md)、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`package.json`、`src-tauri/tauri.conf.json`、[CLAUDE.md](../CLAUDE.md) 1 章、[basic_design.md](02_design/basic_design.md) 8 章、[06_themes.md](06_themes.md)、`themes.json`
+
+## Q-023: 入力欄を選んだときの白い枠をやめ、付箋のウィンドウに枠を付ける（2026-12-10）
+
+- **相談**（ユーザーの要望。まとめ役からの依頼）: 「テキストウインドウを選択すると白枠が出るのをやめたい」「枠は作っていい。視認性が悪い」（付箋のウィンドウが背景に溶けて見えにくい）。
+- **前の状態**: 本文（`.memo__text`）の `:focus-visible` に `box-shadow: inset 0 0 0 1px var(--accent)` を付けていた。textarea はクリックでも `:focus-visible` になるので、本文を選ぶたびに accent の色の枠が出ていた（白黒のダークは accent が `#ffffff` なので白い枠）。ウィンドウの縁には枠がなかった。
+- **決定**（まとめ役の決定に沿う）:
+  - メモの本文の入力欄だけ、フォーカスの枠（outline・box-shadow・WebView2 の既定のフォーカスリング）を出さない。歯車ボタンの `:focus-visible` の枠と、設定ウィンドウのボタン・入力のフォーカスの表示は、キーボードで操作するときのために残す。
+  - ウィンドウの縁（`.memo`）に 1px の枠を付ける。色は `borderColor(palette)`: 背景 `bg` を文字色 `fg` の方へ 40% 寄せた色。ライトでは背景より暗く、ダークでは背景より明るい。全 36 配色で、背景とのコントラスト比 1.5 以上（最小は約 1.7）、バーとの 1.4 以上（最小は約 1.58）をテストで確かめる。
+  - 枠には透明度を当てない（背景が透けていても縁が見えるように）。文字と同じ扱い。
+  - 枠は `box-sizing: border-box` で内側に収め、バー（ドラッグ）・本文がはみ出さないようにする。端のリサイズは OS がウィンドウの外周で判定するので変わらない。
+  - Windows 11 は枠なしウィンドウ（`decorations: false`・`shadow: true`）の角を丸めて切り抜くので、`.memo` に `border-radius: 8px` と `overflow: hidden` を付け、枠が角で欠けないようにする。Windows 10 では角の外側が透明になるだけ。`tauri.conf.json` は変えない（影はこれまでどおり付ける）。
+  - 角丸で枠が欠けないか・背景と見分けられるかは、Windows の実機の確認リストに足す。
+- **反映先**: `src/styles/memo.css`、`src/lib/themes.ts`（`borderColor`・`mixHex`・`themeVars` の `--border`）、`tests/windowBorder.test.ts`、`e2e/specs/memo.e2e.ts`、[01_requirements.md](01_requirements.md) F-001、[basic_design.md](02_design/basic_design.md) 7.4・7.5、[detailed_design.md](02_design/detailed_design.md) 2.3・4.4、[03_usage.md](03_usage.md) 5.1・5.4

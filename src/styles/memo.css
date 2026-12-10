@@ -5,6 +5,10 @@
   --bar: rgba(242, 242, 242, 1);
   --bar-fg: #000000;
   --accent: #1a56db;
+  --border: #999999;
+  --border-width: 1px;
+  /* Windows 11 が枠なしウィンドウの角を丸める半径に合わせる（枠が角で欠けないように） */
+  --radius: 8px;
   --font-size: 14px;
   --font-family: system-ui, "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
   --bar-height: 24px;
@@ -27,6 +31,10 @@ body {
   display: flex;
   flex-direction: column;
   height: 100%;
+  /* 縁の枠（Q-023）。box-sizing: border-box なので、枠の分だけ中が縮み、はみ出さない */
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
   background: var(--bg);
   color: var(--fg);
 }
@@ -97,7 +105,9 @@ body {
   margin: 0;
   padding: 8px;
   border: 0;
+  /* フォーカスの枠は出さない（Q-023）。キャレットの色で入力中とわかる */
   outline: none;
+  box-shadow: none;
   resize: none;
   background: transparent;
   color: var(--fg);
@@ -107,8 +117,11 @@ body {
   line-height: 1.5;
 }
 
+/* WebView2 が textarea のフォーカスに出す既定の枠も消す。歯車ボタンの focus-visible は残す */
+.memo__text:focus,
 .memo__text:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--accent);
+  outline: none;
+  box-shadow: none;
 }
 
 .memo__text::selection {
