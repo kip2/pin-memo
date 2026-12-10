@@ -40,9 +40,12 @@ export const config: WebdriverIO.Config = {
     mkdirSync(artifacts, { recursive: true });
   },
 
-  // tauri-driver を立てる（PATH にあるもの。TAURI_DRIVER で場所を変えられる）
+  // tauri-driver を立てる（PATH にあるもの。TAURI_DRIVER で場所を変えられる）。
+  // TAURI_NATIVE_DRIVER があれば、その WebDriver（msedgedriver など）を使う（CI で詳しい記録を取るため）
   beforeSession() {
-    tauriDriver = spawn(process.env.TAURI_DRIVER ?? 'tauri-driver', [], {
+    const native = process.env.TAURI_NATIVE_DRIVER;
+    const args = native ? ['--native-driver', native] : [];
+    tauriDriver = spawn(process.env.TAURI_DRIVER ?? 'tauri-driver', args, {
       stdio: [null, process.stdout, process.stderr],
     });
   },

@@ -186,11 +186,14 @@
   - `git branch -m` で名前を変えたときの `branch.kip2/initial-impl.base` の設定が `.git/config` に残っている（サンドボックスから書けない）。
 - **反映先**: [detailed_design.md](02_design/detailed_design.md) 2.3・3.1・3.2・6 章、[03_usage.md](03_usage.md)
 
-## Q-014: PR 2 の最初の CI で落ちた 3 つの仕事（2026-12-10）
+## Q-015: PR 2 の最初の CI で落ちた 3 つの仕事（2026-12-10）
 
 - **相談**: PR 2 の CI（run 48437806037）で `test-rust (windows-2025)`・`e2e (ubuntu-24.04)`・`e2e (windows-2025)` が落ちた。
 - **原因と決定**:
   - `test-rust (windows)`: 接続層のテストが保存先に `/memo` を使っていた。Windows では絶対パスではないので、core の検証に通らなかった。テストの保存先を一時フォルダ（OS ごとの絶対パス）にした。
   - `e2e (ubuntu)`: 7 つの場面のうち「入力して起動し直すと残る」だけが落ちた。改行を含む文字をドライバーから打つと、本文に入る値が期待の文字列とずれうる。そこで 1 行の文字を打ち、本文に実際に入った値とディスクを比べるようにした。落ちたときは、最後のディスクの状態をメッセージに出す。
   - `e2e (windows)`: `DevToolsActivePort file doesn't exist` でセッションを作れなかった（アプリの WebView2 が立ち上がらなかった）。ログからは原因が分からないので、E2E の前にアプリを単独で 10 秒起動し、出力と終了コードを出す段を CI に足した（Windows だけ。出力は `e2e/.artifacts/` にも残る）。
+- **2 回目の CI（run 48439225467）**: test-rust (windows) と e2e (ubuntu) は通った。e2e (windows) は同じ `DevToolsActivePort` で落ちた。アプリは単独なら 10 秒動き続け（出力なし）、Edge と msedgedriver の版も合っていた（158.0.4370.45）。つまり、アプリが落ちているのではなく、msedgedriver と WebView2 のつなぎで止まっている。
+  - 切り分けのため、msedgedriver を `--verbose --log-path` 付きの包み（`--native-driver`）で動かし、記録を `e2e/.artifacts/msedgedriver.log` に残して、失敗したときはログに出す。WebView2 Runtime の版も出す（Edge とは別に更新されるため）。`e2e/wdio.conf.ts` は環境変数 `TAURI_NATIVE_DRIVER` があれば tauri-driver に渡す。
+  - 起動の確かめの段は、WebView2 の子プロセスも残さないよう、プロセスの木ごと止める。
 - **反映先**: `src-tauri/src/commands.rs`、`e2e/specs/`、`.github/workflows/ci.yml`

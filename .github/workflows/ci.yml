@@ -228,13 +228,40 @@ jobs:
             -RedirectStandardError e2e\.artifacts\smoke-stderr.txt
           Start-Sleep -Seconds 10
           $alive = -not $p.HasExited
-          if ($alive) { Stop-Process -Id $p.Id -Force }
+          # WebView2 の子プロセスも残さない（E2E の起動に影響させない）
+          if ($alive) { taskkill /PID $p.Id /T /F | Out-Null }
           Write-Host '--- stdout ---'; Get-Content e2e\.artifacts\smoke-stdout.txt
           Write-Host '--- stderr ---'; Get-Content e2e\.artifacts\smoke-stderr.txt
           if (-not $alive) { throw "アプリが 10 秒以内に終わった（終了コード $($p.ExitCode)）" }
+      # msedgedriver の詳しい記録を e2e/.artifacts/ に残す（tauri-driver の --native-driver で包む）。
+      # WebView2 の版は Edge と別に更新されるので、切り分けのために出しておく
+      - name: msedgedriver の記録の用意と WebView2 の版（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path e2e\.artifacts | Out-Null
+          $log = Join-Path (Resolve-Path e2e\.artifacts) 'msedgedriver.log'
+          $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
+          $wrapper = Join-Path (Resolve-Path e2e\.artifacts) 'msedgedriver-verbose.cmd'
+          Set-Content -Path $wrapper -Encoding ascii -Value "@`"$driver`" --verbose `"--log-path=$log`" %*"
+          Add-Content -Path $env:GITHUB_ENV -Value "TAURI_NATIVE_DRIVER=$wrapper"
+          $keys = @(
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+            'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          )
+          foreach ($k in $keys) {
+            if (Test-Path $k) { Write-Host "WebView2 Runtime: $((Get-ItemProperty $k).pv)（$k）" }
+          }
       - name: E2E（Windows）
         if: runner.os == 'Windows'
         run: pnpm test:e2e
+      - name: msedgedriver の記録を出す（Windows、失敗したとき）
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $log = 'e2e\.artifacts\msedgedriver.log'
+          if (Test-Path $log) { Get-Content $log -Tail 200 } else { Write-Host 'msedgedriver の記録がない' }
       - name: 失敗したときの記録を残す
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
