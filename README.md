@@ -64,7 +64,7 @@ pnpm tauri build --debug --no-bundle --features e2e   # E2E 用の組み立て�
 | 種類 | 対象・道具 | コマンド |
 |---|---|---|
 | Rust のユニット・結合・プロパティベース・モデルベース | core と接続層。proptest、proptest-state-machine | `cargo test --workspace` |
-| Rust の書式・静的検査 | rustfmt、clippy | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings` |
+| Rust の書式・静的検査 | rustfmt、clippy | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`（`-p pin-memo --features e2e` も） |
 | 画面のユニット・プロパティベース・モデルベース | Vitest、fast-check | `pnpm test` |
 | 画面のカバレッジ（行 80% 以上） | Vitest（v8） | `pnpm test:coverage` |
 | core のカバレッジ（行 80% 以上） | cargo-llvm-cov | `cargo llvm-cov -p pin-memo-core --fail-under-lines 80` |

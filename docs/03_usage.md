@@ -86,6 +86,7 @@ CI（`.github/workflows/ci.yml`）と同じものをローカルで流せる。
 | 書式・静的検査（Biome） | `pnpm lint` |
 | 画面のテスト（Vitest + fast-check） | `pnpm test` |
 | 画面のカバレッジ（下限 80%） | `pnpm test:coverage` |
+| core のカバレッジ（下限 80%） | `cargo llvm-cov -p pin-memo-core --fail-under-lines 80`（cargo-llvm-cov を入れたとき） |
 | TLA+ の検査 | `scripts/tlc.sh`（7 章） |
 | ベンチマーク（core の書き込みと自動保存） | `cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture`（ふだんのテストでは流れない） |
 | ミューテーション（画面側） | `pnpm mutation`（レポートは `reports/mutation/mutation.html`） |
