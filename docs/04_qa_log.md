@@ -198,4 +198,10 @@
   - 起動の確かめの段は、WebView2 の子プロセスも残さないよう、プロセスの木ごと止める。
 - **3 回目の CI（run 48440539500）**: e2e (windows) だけが同じ理由で落ちた。Edge・msedgedriver・WebView2 Runtime の版はすべて 158.0.4370.61 で一致。msedgedriver の記録では、アプリを起動したあと 60 秒デバッグ用の口（DevTools）に繋がらず、`Failed to connect to msedge` で止めていた。アプリの WebView2 が、msedgedriver が環境変数で渡すデバッグ用の引数を受け取っていないとみられる。wry の WebView2 の作り方は Tauri の既定どおりで、このアプリ固有の設定はない。
   - 切り分けのため、起動の確かめの段で `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` を付けて起動し、ポートに繋がるかと、WebView2 のブラウザーのプロセスの実際の引数を出す。
+- **4 回目の CI（run 48441793386）で分かった原因**: 環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` を付けて起動しても、WebView2 のブラウザーのプロセス（`msedgewebview2.exe` 158.0.4370.45）の引数に `--remote-debugging-port` がなく、ポートにも繋がらなかった。引数にあったのは wry が `AdditionalBrowserArguments` で渡す `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required` だけ。つまり、この版の WebView2 では、アプリが引数を明示すると環境変数が無視される。msedgedriver はこの環境変数でデバッグ用の口を開かせるので、DevToolsActivePort ができずに失敗する。アプリ固有の設定ではなく、Tauri（wry）の既定の作り方と WebView2 の組み合わせの問題。
+- **選べる道（ユーザーが決める。未決）**:
+  1. アプリ側で直す: feature `e2e` の組み立てだけ、Windows でメモウィンドウをコードで作り、`additional_browser_args` に wry の既定の引数と環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` の中身をつなげて渡す（設定ウィンドウも同じ）。利点: Windows の E2E が動く見込み。リリースの組み立ては変わらない。欠点: E2E のときだけウィンドウの作り方が設定ファイルとコードで分かれる。msedgedriver の `--user-data-dir` と WebView2 のデータフォルダの指定がぶつかる恐れがあり、もう 1〜2 回の試しが要る。
+  2. `e2e (windows)` を `continue-on-error` にして `ci-ok` の必須から外す（仕事は残して結果は見えるようにする）。利点: すぐに PR 2 をマージできる。Linux の E2E は必須のまま。欠点: Windows の E2E は落ちても止まらない（今は常に落ちる）。
+  3. Windows の E2E をやめ、`docs/03_usage.md` 5.4 の実機の確認リストで代える。利点: CI の時間が減る。欠点: Windows での自動の確かめがなくなる。
+  - どの道でも、Tauri（wry）への報告を検討する。
 - **反映先**: `src-tauri/src/commands.rs`、`e2e/specs/`、`.github/workflows/ci.yml`
