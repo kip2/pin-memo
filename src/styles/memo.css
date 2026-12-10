@@ -1,4 +1,5 @@
-/* メモウィンドウ。色は controller が CSS 変数で当てる（themes.ts の themeVars）。 */
+/* メモウィンドウ（案 B: すっきりしたモダン。Q-024）。色は controller が CSS 変数で当てる（themes.ts の themeVars）。
+   派生の色は color-mix() で作り、themes.json の値は変えない。外側の影は OS（shadow: true）に任せる。 */
 :root {
   --bg: rgba(255, 255, 255, 1);
   --fg: #000000;
@@ -6,12 +7,20 @@
   --bar-fg: #000000;
   --accent: #1a56db;
   --border: #999999;
+  --border-focus: #8eabed;
   --border-width: 1px;
   /* Windows 11 が枠なしウィンドウの角を丸める半径に合わせる（枠が角で欠けないように） */
   --radius: 8px;
   --font-size: 14px;
   --font-family: system-ui, "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
-  --bar-height: 24px;
+  --mono-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --bar-height: 30px;
+  --ease: 0.12s;
+}
+
+/* Windows 10 は OS が角を丸めないので、角丸を 0 にする（main.ts が data-corners を付ける。Q-024） */
+:root[data-corners="square"] {
+  --radius: 0px;
 }
 
 * {
@@ -37,16 +46,23 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--fg);
+  transition: border-color 0.2s;
+}
+
+/* 本文に入力している間は、枠を強調色に寄せた色にする（入力欄のフォーカスの枠の代わり。Q-024） */
+.memo:focus-within {
+  border-color: var(--border-focus);
 }
 
 .bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 var(--bar-height);
-  padding: 0 4px 0 8px;
+  padding: 0 4px 0 10px;
   background: var(--bar);
   color: var(--bar-fg);
+  border-bottom: 1px solid color-mix(in srgb, var(--bar-fg) 10%, transparent);
   font:
     12px / 1 system-ui,
     "Segoe UI",
@@ -56,8 +72,26 @@ body {
   cursor: grab;
 }
 
+/* つかめる場所の印。押してもバー（ドラッグの領域）に届くよう、印そのものは押せないようにする */
+.bar__grip {
+  flex: none;
+  width: 10px;
+  height: 14px;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+/* ショートカットは小さな札で見せる（等幅） */
 .bar__hotkey {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--bar-fg) 14%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bar-fg) 8%, transparent);
+  font: 11px / 1 var(--mono-family);
   white-space: nowrap;
 }
 
@@ -67,7 +101,21 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 11px;
   font-weight: 600;
+}
+
+/* 知らせの印は強調色の点。文字はバーの文字色のまま（強調色はバーとのコントラストが 3:1 に届かない配色があり、
+   保存の失敗などの大事な知らせを読みにくくしないため。Q-024） */
+.bar__notice::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
 }
 
 .bar__notice[hidden] {
@@ -77,24 +125,42 @@ body {
 
 .bar__gear {
   flex: 0 0 auto;
+  display: grid;
+  place-items: center;
   margin-left: auto;
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 5px;
   background: transparent;
   color: inherit;
-  font-size: 14px;
-  line-height: 20px;
+  opacity: 0.7;
   cursor: pointer;
+  transition:
+    opacity var(--ease),
+    background-color var(--ease);
+}
+
+.bar__gear svg {
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
 }
 
 .bar__gear:hover {
-  background: color-mix(in srgb, var(--bar-fg) 15%, transparent);
+  opacity: 1;
+  background: color-mix(in srgb, var(--bar-fg) 10%, transparent);
 }
 
+.bar__gear:active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--bar-fg) 18%, transparent);
+}
+
+/* キーボードで操作するときのフォーカスの表示は残す */
 .bar__gear:focus-visible {
+  opacity: 1;
   outline: 2px solid var(--bar-fg);
   outline-offset: -2px;
 }
@@ -103,9 +169,9 @@ body {
   flex: 1 1 auto;
   width: 100%;
   margin: 0;
-  padding: 8px;
+  padding: 10px 12px;
   border: 0;
-  /* フォーカスの枠は出さない（Q-023）。キャレットの色で入力中とわかる */
+  /* フォーカスの枠は出さない（Q-023）。ウィンドウの枠の色とキャレットで入力中とわかる */
   outline: none;
   box-shadow: none;
   resize: none;
@@ -114,7 +180,7 @@ body {
   caret-color: var(--accent);
   font-family: var(--font-family);
   font-size: var(--font-size);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 /* WebView2 が textarea のフォーカスに出す既定の枠も消す。歯車ボタンの focus-visible は残す */
@@ -127,4 +193,11 @@ body {
 .memo__text::selection {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
   color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .memo,
+  .bar__gear {
+    transition: none;
+  }
 }

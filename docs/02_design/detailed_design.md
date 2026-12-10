@@ -30,6 +30,8 @@ pin-memo/
 │   │   ├── hotkeyLabel.ts   # キーの文字列 → バーに出す表示（Win+Shift+E など）
 │   │   ├── hotkeyCapture.ts # キーボードの入力 → キーの文字列（設定画面のキー入力欄）
 │   │   ├── settingsForm.ts  # 設定フォームの値の検証と、設定オブジェクトへの変換
+│   │   ├── settingsWidgets.ts # 設定画面の部品（切り替えボタン・色見本・スイッチ。ここだけ DOM の部品を作る。jsdom でテスト）
+│   │   ├── windowCorners.ts # メモのウィンドウの角（Windows 10 では角丸を 0。Q-024）
 │   │   ├── settings.ts      # 設定の型と既定値（core と同じ形）
 │   │   └── ipc.ts           # Tauri のコマンドと知らせ（イベント）の名前と呼び方
 │   ├── memo/main.ts         # メモウィンドウの組み立て（DOM とモジュールをつなぐだけ）
@@ -115,8 +117,10 @@ pin-memo/
 |---|---|---|
 | `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
 | `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
-| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`isHexColor(s)`（`#rrggbb` かの判定。画面ではここだけで行う）、`bodyFg(palette, fontColor)`（本文の文字の色）、`themeVars(theme, scheme, opacity, fontColor?)`（`fontColor` が `#rrggbb` なら `--fg` だけをその色にする。`--border` はテーマの `fg` から作り、`fontColor` に従わない）、`borderColor(palette)`、`mixHex(a, b, t)`、`contrastRatio(a, b)` |
+| `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`isHexColor(s)`（`#rrggbb` かの判定。画面ではここだけで行う）、`bodyFg(palette, fontColor)`（本文の文字の色）、`themeVars(theme, scheme, opacity, fontColor?)`（`fontColor` が `#rrggbb` なら `--fg` だけをその色にする。`--border` はテーマの `fg` から作り、`fontColor` に従わない）、`borderColor(palette)`、`focusBorderColor(palette)`（フォーカス中の枠。`--border-focus`）、`mixHex(a, b, t)`、`contrastRatio(a, b)` |
 | `fontColor.ts` | 文字の色（F-016）の既定の色の一覧、値の検証、読みにくさの判定、設定画面の文字の色の欄の決めごと | `FONT_COLOR_PRESETS`、`FONT_COLOR_THEME`（`"theme"`）、`normalizeFontColor(raw) -> string \| null`、`displayedFg(theme, mode, osDark, fontColor)`（今メモに出ている文字の色）、`lowContrastBackgrounds(fontColor, theme, mode) -> { scheme, bg, ratio }[]`（4.5:1 未満の背景。「システムに合わせる」なら OS のライト・ダークの両方で出うる背景を調べるので OS の状態は要らない）、`lowContrastMessage(lows) -> string \| null`（注意の文）、`chooseFontColorOption(option, displayed)`・`fontColorSelection(saved, keepCustom)`・`formFontColor(selection, picker, pickerChosen, saved)`（下の決めごと） |
+| `windowCorners.ts` | メモのウィンドウの角（Q-024）。Windows 10 では角丸を 0 にする | `cornersFor(platform, platformVersion) -> 'round' \| 'square'`（Windows で `platformVersion` の先頭の数が 1〜12 なら `square`）、`readPlatformVersion(navigator)`（User-Agent Client Hints の `platformVersion`。取れなければ `null`）。`memo/main.ts` が起動の後で `<html data-corners>` に当てる（起動は待たせない） |
+| `settingsWidgets.ts` | 設定画面の部品（Q-024） | `segmented(id, labelledBy, choices)`（切り替えボタン。ラジオボタンの組で、各ボタンの id は `<id>-<値>`）、`swatches(id, labelledBy, items)`（丸い色見本。ラジオボタンの組。`.setColors(colors)` で塗り直す）、`switchInput(id)`（`role="switch"` のチェックボックス）。組は `.value`（選ばれた値。なければ `''`。知らない値を入れるとどれも選ばない）と `.onChange(fn)`（利用者が選び直したときだけ呼ぶ） |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
 | `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま） |
@@ -130,12 +134,23 @@ pin-memo/
 - 設定ウィンドウは値を変えるとすぐに `update_settings` を呼ぶ（保存ボタンは置かない）。
 - 文字の色の欄: 「テーマに合わせる」・既定の色はすぐ保存する。「自由に選ぶ」は、色の選択欄の出発点を今メモに出ている文字の色（`displayedFg`）にするだけで保存せず、色の選択欄で色を決めたとき（`change`）に保存する（選んだ瞬間に読めない色が保存されるのを防ぐ）。「自由に選ぶ」を選んだあとは、保存後の再描画で既定の色と同じ値になっても選択欄を「自由に選ぶ」のまま保つ。キーの欄はキーを押すと `hotkeyFromEvent` で文字列にする。
 
-メモ画面の見た目（`styles/memo.css`、[Q-023](../04_qa_log.md)）:
+メモ画面の見た目（`styles/memo.css`、[Q-023](../04_qa_log.md)・[Q-024](../04_qa_log.md) の案 B「すっきりしたモダン」）:
 
 - ウィンドウの縁の枠: `.memo`（ウィンドウ全体の箱）に `border: 1px solid var(--border)` を付ける。`box-sizing: border-box` なので枠は内側に収まり、バー（ドラッグ）と本文の大きさは枠の分だけ縮むだけで、はみ出さない。端のリサイズは OS がウィンドウの外周で判定するので、枠の影響を受けない。
 - 枠の色 `--border` は `borderColor(palette)` = 背景 `bg` を文字色 `fg` の方へ 40%（`BORDER_MIX`）寄せた色。ライトでは背景より暗く、ダークでは背景より明るくなる。全配色で、背景とのコントラスト比 1.5 以上・バーとの 1.4 以上をテストで確かめる。透明度は当てない（背景が透けていても縁が見える）。枠はテーマの `fg` から作り、文字の色（F-016）には従わない（自由に選べる文字の色から作ると、全配色で確かめた枠のコントラストが保てないため。枠は付箋の色に属する）。
-- 角丸: Windows 11 は枠なしウィンドウ（`decorations: false`、`shadow: true`）の角を丸めて切り抜くので、`.memo` にも同じくらいの `border-radius: 8px` と `overflow: hidden` を付け、枠が角で欠けないようにする。Windows 10 では OS が角を丸めないため、CSS の角丸の外側は透明（`transparent: true`）になるが、OS の影（と縁）は四角いまま残る見込み（Tauri の `shadow` は、枠なしウィンドウに Windows で 1px の縁と影を付け、角を丸めるのは Windows 11 だけ）。実機で確かめる。Windows 10 で角丸を 0 にするかは、デザイン案（[Q-024](../04_qa_log.md)）と一緒に決める宿題とする。`tauri.conf.json` は変えない。
-- 本文（`.memo__text`）は、通常・`:focus`・`:focus-visible` のどれでも `outline: none` と `box-shadow: none` にする。入力中かどうかはキャレット（`accent` の色）でわかる。歯車ボタンの `:focus-visible` の枠は、キーボードで操作するときのために残す。設定ウィンドウのフォーカスの表示も変えない。
+- フォーカス中の枠: メモのウィンドウにフォーカスがある間（`.memo:focus-within`。本文に入力しているとき）は、枠の色を `--border-focus` = `focusBorderColor(palette)`（背景 `bg` を強調色 `accent` の方へ 55%（`FOCUS_BORDER_MIX`）寄せた不透明の色）に 0.2 秒で変える。入力欄のフォーカスの枠（消したもの）の代わりに、今どこに打っているかを示す。強調色そのものにしないのは、白黒（ダーク）で白い枠（Q-023 で消したもの）に戻らないようにするため。全配色で背景と 1.5 以上・バーと 1.4 以上をテストで確かめる。
+- 角丸: Windows 11 は枠なしウィンドウ（`decorations: false`、`shadow: true`）の角を丸めて切り抜くので、`.memo` にも同じ `border-radius: 8px`（`--radius`）と `overflow: hidden` を付け、枠が角で欠けないようにする。**Windows 10 では角丸を 0 にする**（Q-024）: OS が角を丸めず、影と縁が四角いまま残るので、CSS だけ丸めると四角い影の内側に角の透明な隙間ができるため。`memo/main.ts` が `windowCorners.ts` で Windows 10 と見分けたら `<html data-corners="square">` にし、CSS が `--radius: 0px` にする。見分けられないときは 8px のまま。`tauri.conf.json` は変えない（影はこれまでどおり OS が付ける）。
+- 上部のバー（高さ 30px）: 左から、つかめる場所の印（6 点の SVG。`pointer-events: none` で、押すとバーのドラッグに届く）、ショートカットの札（等幅 11px、`barFg` の 8% の地と 14% の縁）、知らせ（11px、文字は `barFg`、先頭に `accent` の点。強調色の文字はバーとのコントラストが 3:1 に届かない配色があるため）、右端に線画の歯車（16px、線 1.3px の SVG）。歯車は普段 70% の濃さ、ホバーで 100% と `barFg` の 10% の地、押すと 18%、動きは 0.12 秒。本文との境目に `barFg` の 10% の 1px の線。派生の色は `color-mix()` で作る。`prefers-reduced-motion` では動きを止める。
+- 本文: 余白は上下 10px・左右 12px、行間 1.6。
+- 本文（`.memo__text`）は、通常・`:focus`・`:focus-visible` のどれでも `outline: none` と `box-shadow: none` にする。入力中かどうかはキャレット（`accent` の色）でわかる。歯車ボタンの `:focus-visible` の枠は、キーボードで操作するときのために残す。
+
+設定画面の見た目（`settings/main.ts`・`styles/settings.css`、Q-024）:
+
+- 項目を「見た目」（付箋の色・色見本・表示モード・文字の色・透明度）、「文字」（大きさ・フォント）、「操作・保存・起動」（表示・非表示のキー・保存先・Windows の起動時に起動する）のまとまりに分け、それぞれを角丸 8px の、区切り線の並ぶリストにする。注意やエラーは項目の下に出す。最後に「変更はすぐに保存されます」の一言と、保存の結果（`#status`）。
+- 付箋の色は `select`（`#theme`。人気のテーマもここから）を残し、その下にシンプルな 10 色の丸い色見本（`#theme-swatches`）を並べる。見本の色は、今の表示モード（「システム」なら OS）での各テーマの `bg`。OS のライト・ダークが変わったら塗り直す。見本を選ぶと `#theme` を同じ値にして保存する。人気のテーマを選んでいるときは、どの見本も選ばない。
+- 表示モードは 3 つの切り替えボタン（`#appearance`、各ボタンは `#appearance-system`・`-light`・`-dark`）。自動起動はスイッチ（`#autostart`）。どちらもブラウザ標準の入力なので、キーボード（矢印キー・Space）で操作できる。
+- 色は OS のライト・ダークに合わせる（`prefers-color-scheme`）。地・カード・線・文字は無彩色、強調色は `themes.json` のティールの `accent`（ライト `#0f766e`・ダーク `#5eead4`）。入力・ボタン・切り替えボタン・色見本の `:focus-visible` には 2px の枠を出す（消さない）。
+- 設定の値と保存の形（`settings.json`）は変えない。
 
 ## 3. 処理フロー
 
@@ -345,7 +360,7 @@ sequenceDiagram
 
 - `group` は `simple`（シンプルな色）か `popular`（人気のテーマ）。
 - `variants` は `light` と `dark` の少なくとも片方。片方だけのテーマは、表示モードにかかわらずその配色を使い、設定画面に「このテーマはダークだけです」などと出す。
-- 色は `bg`（本文の背景）、`fg`（本文の文字）、`bar`（バーの背景）、`barFg`（バーの文字）、`accent`（本文のカーソルと選択の色）。ウィンドウの縁の枠の色は `bg` と `fg` から計算する（2.3 の「メモ画面の見た目」）。`fg/bg` と `barFg/bar` のコントラスト比は 4.5:1 以上、`accent/bg` は 3:1 以上（テストで全組み合わせを確かめる）。
+- 色は `bg`（本文の背景）、`fg`（本文の文字）、`bar`（バーの背景）、`barFg`（バーの文字）、`accent`（本文のカーソルと選択の色）。ウィンドウの縁の枠の色は `bg` と `fg` から、フォーカス中の枠の色は `bg` と `accent` から計算する（2.3 の「メモ画面の見た目」）。`fg/bg` と `barFg/bar` のコントラスト比は 4.5:1 以上、`accent/bg` は 3:1 以上（テストで全組み合わせを確かめる）。
 - 透明度はウィンドウ全体ではなく背景色の不透明度として当てる（文字は薄くしない）。
 - 設定の文字の色（`fontColor`）が `#rrggbb` のときは、`fg` だけをその色に置き換える（`--fg`。本文の文字と、選んだ文字の色）。表示モード・OS のテーマでは変えない。`barFg`・`accent`・縁の枠（`--border`）はテーマのまま。設定画面は、出うる背景（`resolveScheme` を OS のライト・ダークの両方で求めたもの）と比べ、コントラスト比が 4.5:1 未満なら「背景（ダーク）とのコントラスト比が 2.1:1 で、読みにくいかもしれません」のような注意を出す。保存は止めない。
 - 出典とライセンスは [docs/06_themes.md](../06_themes.md) に記す。

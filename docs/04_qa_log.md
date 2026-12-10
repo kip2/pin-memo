@@ -375,8 +375,14 @@
   - どの案も、色は themes.json の値のまま（派生の色を `color-mix()` で作るだけ）、新しい依存なし、Q-022（文字の色）・Q-023（フォーカスの枠を消し、ウィンドウに枠を付ける）と両立する形にした。
   - Tauri v2 の設定の文書で確かめたこと: 枠なしで `shadow: true` のウィンドウは Windows 11 で角が丸くなる。`windowEffects` は透明なウィンドウが条件で、Mica は Windows 11 だけ、Acrylic は Windows 10 v1903 以降と Windows 11 build 22000 でドラッグ・大きさの変更が重い。CSS の `backdrop-filter` ではデスクトップをぼかせない。
   - まとめ役へのおすすめは案 B（視認性に確実に効く、コントラストのテストを保てる、手間が小さい、A・C の要素をあとから足せる）。
-- **決定**: 未決（ユーザーが案を選ぶ）。決まったら、要件・設計を更新して実装し、CHANGELOG に書く。
-- **反映先**: [design/2026-12-10_design_proposal.md](design/2026-12-10_design_proposal.md)、[design/mockups/](design/mockups/)（`a_paper.html`・`b_modern.html`・`c_glass.html`）
+- **決定**: **案 B を採用**（ユーザーの選択、2026-12-10、イシュー #15）。実装で決めたこと（まとめ役の依頼の範囲でワーカーが決めた）:
+  - **メモのウィンドウ**: 角丸 8px・1px の枠・影は OS（`shadow: true`）に任せる。本文の余白を上下 10px・左右 12px、行間を 1.6 にする。
+  - **枠の色の式は Q-023 のまま**（背景 `bg` を文字色 `fg` の方へ 40% 寄せた不透明の色）。提案書の「`fg` の 14%」は採らない。理由: モックアップの 14% は、見本のために CSS で描いた影と 0.5px の黒い縁と組で見えていた。実際のウィンドウでは CSS の影を描かないので、14% だと背景とのコントラスト比が 1.1 前後まで下がる配色があり、視認性（そもそもの困りごと）が戻ってしまう。40% なら全 36 配色で背景と 1.5 以上・バーと 1.4 以上を保てる（今のテストのまま）。
+  - **フォーカス中の枠**: メモのウィンドウにフォーカスがある間（`.memo:focus-within`。本文に入力しているとき）は、枠を `bg` を強調色 `accent` の方へ 55% 寄せた不透明の色（`--border-focus`、`focusBorderColor`）にする。提案書の「`accent` の 55%」と同じ見え方。全配色で背景と 1.5 以上・バーと 1.4 以上をテストで確かめる。強調色を 100% にしないのは、白黒（ダーク）の強調色が白で、Q-023 で消した「白い枠」と同じ見え方に戻るため。強調色が文字色に近い配色では普段の枠との差が小さいが、そのときも枠は見える（害はない）。
+  - **上部のバー**: 高さ 30px。左から、つかめる場所の印（6 点のグリップ）・ショートカットの札（等幅 11px）・知らせ（11px。文字はバーの文字色のままにし、先頭に `accent` の色の点を付ける。強調色の文字はバーとのコントラストが 3:1 に届かない配色（Everforest のライトで 2.94）があり、保存の失敗などの大事な知らせが読みにくくなるため）・右端に線画の歯車（16px、線 1.3px）。アイコンは普段 70% の濃さ、ホバーで 100% と薄い背景（`barFg` の 10%）、押すと 18%、動きは 0.12 秒。本文との境目に 1px の線（`barFg` の 10%）。歯車のキーボードのフォーカスの表示は残す。
+  - **設定画面**: 「見た目」「文字」「操作・保存・起動」のまとまりに分け、項目は区切り線の並ぶリストにする。表示モードは 3 つの切り替えボタン（ラジオボタンの組。矢印キーで選べる）、自動起動はスイッチ（`role="switch"` のチェックボックス）、付箋の色は `select` を残し、その下にシンプルな 10 色の丸い色見本（今の表示モードの背景の色。選択中は強調色の輪）を置く。「変更はすぐに保存されます」の一言を添える。設定画面の色は OS のライト・ダークに合わせ、強調色は `themes.json` のティールの `accent`（ライト `#0f766e`・ダーク `#5eead4`）を使う。`settings.json` の形は変えない。
+  - **Windows 10 の角: 角丸を 0 にする**。理由: Windows 10 は OS が角を丸めないので、CSS で 8px に丸めると、四角い OS の影と縁の内側に角の透明な隙間ができ、欠けて見える。Windows 11（OS の角が 8px）とそれ以外では 8px のまま。見分け方は WebView2 の `navigator.userAgentData.getHighEntropyValues(['platformVersion'])`（Windows の `platformVersion` の先頭の数が 13 以上なら Windows 11、1〜10 なら Windows 10）。取れないときは 8px のまま（今と同じ）。依存は増やさない。実機の確認リストに残す。
+- **反映先**: [01_requirements.md](01_requirements.md) F-001・F-003・F-012・F-013、[basic_design.md](02_design/basic_design.md) 7.4・7.5・10 章、[detailed_design.md](02_design/detailed_design.md) 2.3・4.4、[03_usage.md](03_usage.md) 5.1・5.4、[README.md](../README.md)、[design/2026-12-10_design_proposal.md](design/2026-12-10_design_proposal.md)、[design/mockups/](design/mockups/)（`a_paper.html`・`b_modern.html`・`c_glass.html`）、`index.html`、`src/styles/`、`src/settings/main.ts`、`src/lib/themes.ts`・`settingsWidgets.ts`・`windowCorners.ts`、`tests/`、`e2e/specs/memo.e2e.ts`
 
 ## Q-025: gh issue の作成・一覧・コメント・編集をサンドボックスの外で動かす（2026-12-10）
 

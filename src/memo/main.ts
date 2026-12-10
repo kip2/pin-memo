@@ -1,6 +1,7 @@
 // メモウィンドウの組み立て。DOM とモジュールをつなぐだけ（動きは controller.ts）。
 import { detectPlatform } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
+import { cornersFor, readPlatformVersion } from '../lib/windowCorners';
 import { createMemoController, type MemoView } from './controller';
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -37,11 +38,12 @@ const view: MemoView = {
   },
 };
 
+const platform = detectPlatform(navigator.userAgent);
 const dark = window.matchMedia('(prefers-color-scheme: dark)');
 const controller = createMemoController({
   view,
   backend: tauriBackend(),
-  platform: detectPlatform(navigator.userAgent),
+  platform,
   osDark: dark.matches,
 });
 
@@ -52,3 +54,10 @@ gear.addEventListener('click', () => void controller.openSettings());
 dark.addEventListener('change', (e) => controller.setOsDark(e.matches));
 
 void controller.start().then(() => text.focus());
+
+// Windows 10 では角丸を 0 にする（Q-024）。起動を待たせないよう、読み込みとは別に後から当てる
+if (platform === 'windows') {
+  void readPlatformVersion(navigator).then((v) => {
+    root.dataset.corners = cornersFor(platform, v);
+  });
+}
