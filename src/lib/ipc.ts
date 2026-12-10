@@ -12,6 +12,7 @@ export const COMMANDS = {
   openSettings: 'open_settings',
   hotkeyStatus: 'hotkey_status',
   flushDone: 'flush_done',
+  perfMark: 'perf_mark',
 } as const;
 
 export interface HotkeyStatus {
@@ -36,6 +37,8 @@ export interface BackendEvents {
   'flush-request': { reason: 'hide' | 'quit' };
   /** message が null なら、失敗のあと書けた（知らせを消す） */
   'save-error': { message: string | null };
+  /** 計測が有効なときだけ、ホットキーで出したあとに届く（詳細設計 8.2） */
+  'perf-ping': null;
 }
 
 export type Unlisten = () => void;
@@ -49,6 +52,8 @@ export interface Backend {
   openSettings(): Promise<void>;
   hotkeyStatus(): Promise<HotkeyStatus>;
   flushDone(): Promise<void>;
+  /** 計測の印。計測が有効なら true */
+  perfMark(name: 'ready' | 'shown'): Promise<boolean>;
   on<E extends keyof BackendEvents>(
     event: E,
     handler: (payload: BackendEvents[E]) => void | Promise<void>,
@@ -66,6 +71,7 @@ export function tauriBackend(): Backend {
     openSettings: () => invoke<void>(COMMANDS.openSettings),
     hotkeyStatus: () => invoke<HotkeyStatus>(COMMANDS.hotkeyStatus),
     flushDone: () => invoke<void>(COMMANDS.flushDone),
+    perfMark: (name) => invoke<boolean>(COMMANDS.perfMark, { name }),
     on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
   };
 }

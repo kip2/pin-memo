@@ -6,6 +6,11 @@ export default defineConfig({
   server: { port: 1420, strictPort: true },
   build: {
     target: 'es2022',
+    // リリースにソースマップは入れない。WebView2・WebKitGTK は modulepreload に対応しているので
+    // ポリフィルを入れない（詳細設計 8.3）
+    sourcemap: false,
+    minify: true,
+    modulePreload: { polyfill: false },
     rollupOptions: {
       input: {
         memo: 'index.html',

@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt;
 
+use crate::perf;
 use crate::shortcut::{self, HotkeyStatus};
 use crate::state::{lock, AppState};
 use crate::window;
@@ -30,7 +31,7 @@ pub struct UpdateResult {
 #[tauri::command]
 pub fn load_memo(state: State<'_, AppState>) -> LoadedMemo {
     LoadedMemo {
-        text: state.saver.latest(),
+        text: state.saver.latest().to_string(),
         notice: lock(&state.load_notice).clone(),
     }
 }
@@ -53,6 +54,24 @@ pub fn hotkey_status(state: State<'_, AppState>) -> HotkeyStatus {
 #[tauri::command]
 pub fn flush_done(state: State<'_, AppState>) {
     state.saver.flush_received();
+}
+
+/// 計測の印（詳細設計 8.2）。計測が無効なら何もせず `false`。
+#[tauri::command]
+pub fn perf_mark(name: String) -> bool {
+    if !perf::enabled() {
+        return false;
+    }
+    match name.as_str() {
+        "ready" => perf::record(perf::names::STARTUP_READY, perf::since_start()),
+        "shown" => {
+            if let Some(d) = perf::take_since_hotkey() {
+                perf::record(perf::names::HOTKEY_PAINTED, d);
+            }
+        }
+        _ => {}
+    }
+    true
 }
 
 #[tauri::command]
