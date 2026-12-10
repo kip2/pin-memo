@@ -42,6 +42,10 @@ spec/states/
 spec/*.tla.out
 e2e/.artifacts/
 
+# 画面のスクリーンショット（scripts/screenshots.mjs。Q-026）
+screenshots/build/
+screenshots/out/
+
 # tauri icon が作るモバイル・ストア用のアイコン（使わない）
 src-tauri/icons/android/
 src-tauri/icons/ios/

@@ -16,5 +16,5 @@
     "noEmit": true,
     "types": ["vitest/globals"]
   },
-  "include": ["src", "tests", "vite.config.ts", "themes.json"]
+  "include": ["src", "tests", "vite.config.ts", "themes.json", "screenshots/preview"]
 }

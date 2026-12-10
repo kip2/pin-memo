@@ -64,6 +64,24 @@ pnpm tauri build --debug --no-bundle --features e2e   # E2E 用の組み立て�
 - `mutation.yml`（週 1 回と手動）: cargo-mutants（core）と StrykerJS。結果を成果物に残す。
 - `release.yml`（タグ `v*` の push）: タグと版の検査（`verify`）、Windows のインストーラーと `SHA256SUMS.txt` の組み立て（`build-windows`）、GitHub Release への公開（`release`）。手順は [03_usage.md](03_usage.md) 8 章。
 
+### 3.2 画面のスクリーンショットを撮る
+
+PR を出す前に、画面の見た目を画像で確かめるための仕組み（開発用。配るアプリには入れない。Q-026）。
+
+```bash
+pnpm screenshots                                      # screenshots/out/ に撮る（node scripts/screenshots.mjs）
+node scripts/screenshots.mjs --out screenshots/before # 出力先を変える（「前と後」を比べるとき）
+node scripts/screenshots.mjs --only memo-teal         # 名前に memo-teal を含む場面だけ撮り直す
+node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして撮る
+```
+
+- 仕組み: プレビュー（`screenshots/preview/`）を、本番とは別の Vite の設定（`screenshots/preview/vite.config.ts`）で `screenshots/build/` に静的にビルドする。この設定は `@tauri-apps/api/core` と `@tauri-apps/api/event` を偽物（`fakeCore.ts`・`fakeEvent.ts`）に差し替え、見本の設定とメモを返す。スクリプトは小さな HTTP サーバーを立て、headless の chromium で場面ごとにページを開いて PNG を撮る。本番のビルド（`pnpm build`・`dist/`）には偽物は入らない。
+- 撮る場面は `scripts/screenshots.mjs` の `SCENES` にある（メモの色 4 つ×ライト・ダーク、人気のテーマ 3 つ、入力中、知らせ、文字の色、設定のライト・ダーク）。PNG は 2 倍の解像度で、ウィンドウの外（角丸の外）は透明。大きさは `src-tauri/tauri.conf.json` の初期の大きさ（メモ 320×240、設定 560×600）。
+- 出力先には `<場面名>.png` と、場面の一覧（名前・説明・ファイル名、撮ったブランチ・コミット）の `index.json` ができる。`screenshots/build/` と `screenshots/out/` は git に入れない。
+- 場面の引数（プレビューの URL の引数）: `theme`（テーマの ID）、`appearance`（`system`・`light`・`dark`）、`fontColor`（`theme` か `#rrggbb`）、`fontSize`、`text`（本文）、`focus`（`1`・`0`）、`notice`（`none`・`hotkey`・`load`・`save`）。設定画面のダークは chromium の `--force-dark-mode` で OS のダークの代わりにする。
+- chromium は環境変数 `PIN_MEMO_CHROMIUM` で指定できる。無ければ Playwright の `chrome-headless-shell`、Playwright の chromium、`/usr/bin/chromium` の順に探す。Claude Code のサンドボックスの中では、chromium 本体は起動の仕組み（プロセスのソケット）が止められて落ちるので、`chrome-headless-shell` を使う。
+- **限界**: 本物の WebKitGTK（Linux）・WebView2（Windows）ではなく chromium で描くので、フォント・文字の太さ・角の描き方など細かいところは実機と違うことがある。OS の影やウィンドウの角（Windows 11 の丸め）も写らない。実機での確認は [03_usage.md](03_usage.md) 5.4 の確認リストで行う。
+
 ## 4. ドキュメント一覧
 
 | ドキュメント | 内容 |

@@ -10,6 +10,8 @@
       "src/**",
       "tests/**",
       "e2e/**",
+      "screenshots/preview/**",
+      "scripts/screenshots.mjs",
       "package.json",
       "tsconfig.json",
       "biome.json",
