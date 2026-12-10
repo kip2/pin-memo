@@ -77,3 +77,31 @@ export async function waitForDisk(pred: (d: DiskState) => boolean, msg: string):
     throw new Error(`${msg}／最後のディスクの状態: ${JSON.stringify(last)}`);
   }
 }
+
+/**
+ * 要素の DOM の文字（textContent）が期待どおりになるまで待つ。
+ * WebDriver の getText（toHaveText）は「見えている文字」を返すため、Linux（WebKitGTK）の CI では
+ * 日本語の札（省略のため overflow: hidden）が "" と読まれた（日本語のフォントがなく字の幅が 0 になるためとみられる）。
+ * 文字が正しいかはこちらで確かめ、見た目はスクリーンショット（scripts/screenshots.mjs）で確かめる。
+ */
+export async function waitForTextContent(
+  selector: string,
+  expected: string | RegExp,
+): Promise<void> {
+  let last: string | null = null;
+  try {
+    await browser.waitUntil(async () => {
+      last = await browser.execute(
+        (s: string) => document.querySelector(s)?.textContent ?? null,
+        selector,
+      );
+      return (
+        last !== null && (typeof expected === 'string' ? last === expected : expected.test(last))
+      );
+    });
+  } catch {
+    throw new Error(
+      `${selector} の文字が ${String(expected)} にならない／最後の文字: ${JSON.stringify(last)}`,
+    );
+  }
+}

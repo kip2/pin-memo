@@ -9,6 +9,7 @@ import {
   switchToTitle,
   type WindowState,
   waitForDisk,
+  waitForTextContent,
 } from './helpers';
 
 describe('pin-memo', () => {
@@ -189,7 +190,8 @@ describe('pin-memo', () => {
     expect(await $('footer.status #open-settings').isExisting()).toBe(true);
     expect(await $('header.bar #open-settings').isExisting()).toBe(false);
     await expect($('#app-version')).toHaveText(/^v\d+\.\d+\.\d+/);
-    await expect($('.bar__caption')).toHaveText('表示/非表示キー');
+    // 日本語の文字は getText ではなく DOM の文字で確かめる（waitForTextContent の説明を参照）
+    await waitForTextContent('.bar__caption', '表示/非表示キー');
 
     // 100 行の本文を入れる（打ったときと同じ input の知らせを出す）
     const text = Array.from({ length: 100 }, (_, i) => `${i + 1} 行目`).join('\n');
@@ -199,8 +201,9 @@ describe('pin-memo', () => {
       el.dispatchEvent(new Event('input'));
     }, text);
     await waitForDisk((d) => d.memo === text, '長い本文がディスクに書かれない');
-    await expect($('#save-state')).toHaveText('保存済み');
-    await expect($('#char-count')).toHaveText(`${text.length.toLocaleString('ja-JP')} 文字`);
+    await waitForTextContent('#save-state', '保存済み');
+    expect(await $('#save-state').getAttribute('hidden')).toBeNull();
+    await waitForTextContent('#char-count', `${text.length.toLocaleString('ja-JP')} 文字`);
 
     // 最後までスクロールしても、本文は上のバーとステータスバーの間に収まる
     const layout = await browser.execute(() => {
