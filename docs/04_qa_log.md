@@ -339,7 +339,9 @@
   - メモの本文の入力欄だけ、フォーカスの枠（outline・box-shadow・WebView2 の既定のフォーカスリング）を出さない。歯車ボタンの `:focus-visible` の枠と、設定ウィンドウのボタン・入力のフォーカスの表示は、キーボードで操作するときのために残す。
   - ウィンドウの縁（`.memo`）に 1px の枠を付ける。色は `borderColor(palette)`: 背景 `bg` を文字色 `fg` の方へ 40% 寄せた色。ライトでは背景より暗く、ダークでは背景より明るい。全 36 配色で、背景とのコントラスト比 1.5 以上（最小は約 1.7）、バーとの 1.4 以上（最小は約 1.58）をテストで確かめる。
   - 枠には透明度を当てない（背景が透けていても縁が見えるように）。文字と同じ扱い。
+  - 枠はテーマの `fg` から作り、文字の色（F-016）には従わない（PR #11 のレビューの指摘。自由に選べる文字の色から作ると、枠のコントラストが全配色で保てないため）。
   - 枠は `box-sizing: border-box` で内側に収め、バー（ドラッグ）・本文がはみ出さないようにする。端のリサイズは OS がウィンドウの外周で判定するので変わらない。
-  - Windows 11 は枠なしウィンドウ（`decorations: false`・`shadow: true`）の角を丸めて切り抜くので、`.memo` に `border-radius: 8px` と `overflow: hidden` を付け、枠が角で欠けないようにする。Windows 10 では角の外側が透明になるだけ。`tauri.conf.json` は変えない（影はこれまでどおり付ける）。
+  - Windows 11 は枠なしウィンドウ（`decorations: false`・`shadow: true`）の角を丸めて切り抜くので、`.memo` に `border-radius: 8px` と `overflow: hidden` を付け、枠が角で欠けないようにする。Windows 10 では、角の外側は透明になるが、OS の影（と縁）は四角いまま残る見込み（実機で確かめる）。Windows 10 で角丸を 0 にするかは、デザイン案（Q-024）と一緒に決める宿題とする。`tauri.conf.json` は変えない（影はこれまでどおり付ける）。
   - 角丸で枠が欠けないか・背景と見分けられるかは、Windows の実機の確認リストに足す。
+- **PR #11 のレビューの指摘への対応**（まとめ役の決定）: Windows 10 での見え方の書き方を「影は四角いまま残る見込み」に弱め、Windows 10 の角丸は Q-024 と一緒に決める宿題にした。詳細設計の `accent` の説明を実装に合わせた（メモ画面ではカーソルと選択の色だけ）。実機の確認リストに、Windows 10 の角・拡大率（125%・150%）での角の枠・長い本文のスクロールバーの端を足した。枠が文字の色に引きずられないことのテストは、PR #10（F-016）と合わせるときに足す。
 - **反映先**: `src/styles/memo.css`、`src/lib/themes.ts`（`borderColor`・`mixHex`・`themeVars` の `--border`）、`tests/windowBorder.test.ts`、`e2e/specs/memo.e2e.ts`、[01_requirements.md](01_requirements.md) F-001、[basic_design.md](02_design/basic_design.md) 7.4・7.5、[detailed_design.md](02_design/detailed_design.md) 2.3・4.4、[03_usage.md](03_usage.md) 5.1・5.4
