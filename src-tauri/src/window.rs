@@ -1,4 +1,5 @@
-//! メモウィンドウの表示・非表示・配置・大きさ・最前面・全画面（F-002・F-007・F-008・F-009・F-017）と設定ウィンドウ。
+//! メモウィンドウの表示・非表示・配置・大きさ・最前面・全画面（F-002・F-007・F-008・F-009・F-017）と、
+//! 設定ウィンドウ・ショートカットキーのウィンドウ（F-013・F-019）。
 
 use std::sync::atomic::Ordering;
 use std::thread;
@@ -18,6 +19,10 @@ use crate::{perf, tray};
 
 pub const MEMO: &str = "memo";
 pub const SETTINGS: &str = "settings";
+pub const SHORTCUTS: &str = "shortcuts";
+
+/// 隠したまま作ったウィンドウの画面から「描き終えた」が届かないときに、それでも見せるまでの待ち（Q-030）。
+const SHOW_FALLBACK: Duration = Duration::from_secs(2);
 
 /// 大きさを変えてから保存するまでの待ち（ドラッグ中に何度も書かない）。
 const RESIZE_SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -92,12 +97,14 @@ fn do_hide<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>) {
     // 待たずに保存してもらう（保存は裏で続く）
     let _ = app.emit_to(MEMO, "flush-request", FlushRequest { reason: "hide" });
     let _ = w.hide();
-    // 設定のウィンドウも消す。メモを出し直しても戻さない（Q-028）。
-    // 隠すのではなく閉じる（破棄する）: 隠している間の常駐メモリに設定の WebView を残さないため（8.1）。
-    // 設定は変えたその場で保存しているので、閉じても失うものはない
-    if let Some(s) = app.get_webview_window(SETTINGS) {
-        if let Err(e) = s.close() {
-            eprintln!("pin-memo: 設定のウィンドウを閉じられませんでした: {e}");
+    // 設定とショートカットキーのウィンドウも消す。メモを出し直しても戻さない（Q-028・Q-030）。
+    // 隠すのではなく閉じる（破棄する）: 隠している間の常駐メモリに WebView を残さないため（8.1）。
+    // どちらも変えたその場で保存しているので、閉じても失うものはない
+    for label in [SETTINGS, SHORTCUTS] {
+        if let Some(s) = app.get_webview_window(label) {
+            if let Err(e) = s.close() {
+                eprintln!("pin-memo: {label} のウィンドウを閉じられませんでした: {e}");
+            }
         }
     }
 }
@@ -134,6 +141,12 @@ pub fn on_hotkey<R: Runtime>(app: &AppHandle<R>) {
         }
         None => {}
     }
+}
+
+/// 出ていたら隠す（メモの中の Esc。Q-030）。隠したら `true`。
+pub fn hide<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let shown = lock(&app.state::<AppState>().visibility).is_shown();
+    shown && toggle(app) == Some(VisibilityAction::Hide)
 }
 
 /// 隠れていたら出す（2 つ目の起動、設定を開くとき）。
@@ -225,6 +238,38 @@ pub fn build_from_config<R: Runtime>(
         None => builder,
     };
     builder.build()
+}
+
+/// ショートカットキーのウィンドウを開く（1 つだけ。Q-030）。
+///
+/// 隠したまま作り（tauri.conf.json の `visible: false`）、画面の最初の描画が終わったら
+/// `shortcuts_ready` で見せる（ちらつき対策。設定ウィンドウの Q-029 と同じ作り）。
+/// 画面が知らせてこないときに備え、`SHOW_FALLBACK` のあとで隠れたままなら見せる。
+pub fn open_shortcuts<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    if app.get_webview_window(SHORTCUTS).is_some() {
+        show_window(app, SHORTCUTS);
+        return Ok(());
+    }
+    build_from_config(app, SHORTCUTS)?;
+    let bg = app.clone();
+    thread::spawn(move || {
+        thread::sleep(SHOW_FALLBACK);
+        if let Some(w) = bg.get_webview_window(SHORTCUTS) {
+            if !w.is_visible().unwrap_or(true) {
+                show_window(&bg, SHORTCUTS);
+            }
+        }
+    });
+    Ok(())
+}
+
+/// ウィンドウを見せて前に出す（あれば）。
+pub fn show_window<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
 }
 
 /// 設定ウィンドウを開く（1 つだけ）。

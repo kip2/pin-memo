@@ -1,11 +1,14 @@
 // 基本設計 7.4 の場面。
 import {
+  chord,
   cssVar,
   type DiskState,
   invoke,
   KEY,
   MEMO_TITLE,
+  OS_REPORTS_ALWAYS_ON_TOP,
   SETTINGS_TITLE,
+  SHORTCUTS_TITLE,
   switchToTitle,
   type WindowState,
   waitForDisk,
@@ -140,25 +143,106 @@ describe('pin-memo', () => {
     expect(await cssVar('--bg')).toBe('rgba(46, 52, 64, 0.6)'); // 背景はテーマのまま
   });
 
-  it('キーを変えるとバーの表示が変わり、不正なキーは弾かれて知らせが出る', async () => {
+  it('設定の「変更…」でショートカットキーのウィンドウが開き、表示・非表示のキーを変えるとバーの表示が変わり、使えないキーは弾かれる（Q-030）', async () => {
     await $('#open-settings').click();
     await switchToTitle(SETTINGS_TITLE);
-    await $('#hotkey').click();
-    await browser.keys([KEY.ctrl, KEY.alt, 'm']);
+    await $('#open-shortcuts').click();
+    await switchToTitle(SHORTCUTS_TITLE);
+    await browser.waitUntil(
+      async () => (await invoke<WindowState>('e2e_window_state')).shortcutsVisible,
+      { timeoutMsg: 'ショートカットキーのウィンドウが見えない' },
+    );
+    await expect($('#keys-fontLarger')).toHaveText('Ctrl+=');
+
+    // 入力モード: 案内が出て、押したキーで決まる
+    await $('#change-toggleVisibility').click();
+    await expect($('#keys-toggleVisibility')).toHaveText(/キーを押してください/);
+    await expect($('#hint-toggleVisibility')).toHaveText(/Esc でやめる/);
+    await chord([KEY.ctrl, KEY.alt], 'm');
     await waitForDisk((d) => d.settings.hotkey === 'Ctrl+Alt+M', 'キーが設定に書かれない');
+    await expect($('#keys-toggleVisibility')).toHaveText('Ctrl+Alt+M');
 
     await switchToTitle(MEMO_TITLE);
     await expect($('#hotkey-label')).toHaveText(/Ctrl\+Alt\+M/);
-
-    // 修飾キーのないキーは core が弾く。設定は変わらず、知らせが出る
+    // 設定画面の 1 行も変わる
     await switchToTitle(SETTINGS_TITLE);
-    await $('#hotkey').click();
+    await expect($('#hotkey')).toHaveText('Ctrl+Alt+M');
+
+    // 修飾キーのないキーは core が弾く。設定は変わらず、注意が出る
+    await switchToTitle(SHORTCUTS_TITLE);
+    await $('#change-toggleVisibility').click();
     await browser.keys('q');
-    await expect($('#status')).toHaveText(/hotkey/);
+    await expect($('#error-toggleVisibility')).toBeDisplayed();
     const d = await invoke<DiskState>('e2e_disk_state');
     expect(d.settings.hotkey).toBe('Ctrl+Alt+M');
     await switchToTitle(MEMO_TITLE);
     await expect($('#hotkey-label')).toHaveText(/Ctrl\+Alt\+M/);
+  });
+
+  it('ショートカットキーのウィンドウ: ぶつかるキーは注意が出て変わらず、Esc でやめられ、変えたキーがメモで効き、すべて既定に戻せる（Q-030）', async () => {
+    await switchToTitle(SHORTCUTS_TITLE);
+    // ほかの操作（常に最前面）のキー
+    await $('#change-fontLarger').click();
+    await chord([KEY.ctrl, KEY.alt], 't');
+    await expect($('#error-fontLarger')).toHaveText(/常に最前面の切り替え/);
+    await expect($('#keys-fontLarger')).toHaveText('Ctrl+=');
+    // 文字入力の基本の操作は選べない
+    await $('#change-fontLarger').click();
+    await chord([KEY.ctrl], 'c');
+    await expect($('#error-fontLarger')).toHaveText(/文字の入力/);
+    // Esc でやめると元のまま
+    await $('#change-fontLarger').click();
+    await browser.keys(KEY.escape);
+    await expect($('#keys-fontLarger')).toHaveText('Ctrl+=');
+    // 変える
+    await $('#change-fontLarger').click();
+    await chord([KEY.ctrl, KEY.alt], 'p');
+    await waitForDisk(
+      (d) => d.settings.shortcuts.fontLarger === 'Ctrl+Alt+P',
+      '変えたキーが設定に書かれない',
+    );
+    const before = (await invoke<DiskState>('e2e_disk_state')).settings.fontSize;
+
+    await switchToTitle(MEMO_TITLE);
+    await $('#memo-text').click();
+    await chord([KEY.ctrl, KEY.alt], 'p');
+    await waitForDisk(
+      (d) => d.settings.fontSize === before + 1,
+      '変えたキーで文字が大きくならない',
+    );
+
+    await switchToTitle(SHORTCUTS_TITLE);
+    await $('#reset-all').click();
+    await waitForDisk(
+      (d) => d.settings.hotkey === 'Super+Shift+E' && d.settings.shortcuts.fontLarger === 'Ctrl+=',
+      'すべて既定に戻らない',
+    );
+    await expect($('#keys-fontLarger')).toHaveText('Ctrl+=');
+  });
+
+  it('メモのキーで文字の大きさ・透明度を変えると保存され、Ctrl+; で今日の日付が入る（Q-030）', async () => {
+    const start = (await invoke<DiskState>('e2e_disk_state')).settings;
+    await $('#memo-text').click();
+    await chord([KEY.ctrl], '=');
+    await waitForDisk((d) => d.settings.fontSize === start.fontSize + 1, 'Ctrl+= で大きくならない');
+    await browser.waitUntil(
+      async () => (await cssVar('--font-size')) === `${start.fontSize + 1}px`,
+    );
+    await chord([KEY.ctrl], '0');
+    await waitForDisk((d) => d.settings.fontSize === 14, 'Ctrl+0 で元の大きさに戻らない');
+    await chord([KEY.ctrl, KEY.alt], KEY.arrowDown);
+    await waitForDisk(
+      (d) => d.settings.opacity === Math.max(30, start.opacity - 10),
+      'Ctrl+Alt+↓ で透明度が下がらない',
+    );
+
+    const today = await browser.execute(() => {
+      const d = new Date();
+      const p = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    });
+    await chord([KEY.ctrl], ';');
+    await waitForDisk((d) => d.memo.includes(today), 'Ctrl+; で日付が入らない');
   });
 
   it('色見本で付箋の色を選ぶと選んだ見本に輪が付き、自動起動はスイッチで切り替わる（Q-024）', async () => {
@@ -194,18 +278,25 @@ describe('pin-memo', () => {
 
   it('メモで Ctrl+Alt+T を押すと最前面が外れて保存され、トレイと同じ処理でもう一度押すと戻る（Q-028）', async () => {
     await $('#memo-text').click();
-    await browser.keys([KEY.ctrl, KEY.alt, 't']);
-    await browser.keys([KEY.ctrl, KEY.alt]); // 修飾キーを離す
-    await browser.waitUntil(
-      async () => !(await invoke<WindowState>('e2e_window_state')).alwaysOnTop,
-      { timeoutMsg: 'Ctrl+Alt+T で最前面が外れない' },
-    );
+    await chord([KEY.ctrl, KEY.alt], 't');
+    // アプリの状態で確かめる。OS のウィンドウの状態は Windows だけ（Linux の理由は helpers.ts）
+    await browser.waitUntil(async () => !(await invoke<boolean>('get_always_on_top')), {
+      timeoutMsg: 'Ctrl+Alt+T で最前面が外れない',
+    });
     await waitForDisk((d) => d.settings.alwaysOnTop === false, '最前面を外したことが書かれない');
-    expect(await invoke<boolean>('get_always_on_top')).toBe(false);
+    if (OS_REPORTS_ALWAYS_ON_TOP) {
+      await browser.waitUntil(
+        async () => !(await invoke<WindowState>('e2e_window_state')).alwaysOnTop,
+        { timeoutMsg: 'Ctrl+Alt+T で OS のウィンドウの最前面が外れない' },
+      );
+    }
     // 隠して出し直しても、外したまま
     await invoke('e2e_toggle_visibility');
     await invoke('e2e_toggle_visibility');
-    expect((await invoke<WindowState>('e2e_window_state')).alwaysOnTop).toBe(false);
+    expect(await invoke<boolean>('get_always_on_top')).toBe(false);
+    if (OS_REPORTS_ALWAYS_ON_TOP) {
+      expect((await invoke<WindowState>('e2e_window_state')).alwaysOnTop).toBe(false);
+    }
 
     expect(await invoke<boolean>('toggle_always_on_top')).toBe(true);
     await waitForDisk((d) => d.settings.alwaysOnTop === true, '最前面に戻したことが書かれない');
@@ -239,5 +330,28 @@ describe('pin-memo', () => {
         timeoutMsg: '閉じた設定のウィンドウを開き直せない',
       },
     );
+  });
+
+  it('メモで Esc を押すとメモが隠れ、ショートカットキーのウィンドウと設定のウィンドウも閉じる（Q-030）', async () => {
+    await $('#open-settings').click();
+    await switchToTitle(SETTINGS_TITLE);
+    await $('#open-shortcuts').click();
+    await browser.waitUntil(
+      async () => (await invoke<WindowState>('e2e_window_state')).shortcutsVisible,
+      { timeoutMsg: 'ショートカットキーのウィンドウが開かない' },
+    );
+    await switchToTitle(MEMO_TITLE);
+    await $('#memo-text').click();
+    await browser.keys(KEY.escape);
+    await browser.waitUntil(
+      async () => {
+        const w = await invoke<WindowState>('e2e_window_state');
+        return !w.visible && !w.settingsVisible && !w.shortcutsVisible;
+      },
+      { timeoutMsg: 'Esc でメモが隠れない、またはほかのウィンドウが残る' },
+    );
+    await invoke('e2e_toggle_visibility');
+    await browser.waitUntil(async () => (await invoke<WindowState>('e2e_window_state')).visible);
+    expect((await invoke<WindowState>('e2e_window_state')).shortcutsVisible).toBe(false);
   });
 });

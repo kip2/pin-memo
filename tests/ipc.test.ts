@@ -29,6 +29,13 @@ describe('ipc（詳細設計 3.1）', () => {
           return true;
         case COMMANDS.toggleFullscreen:
           return false;
+        case COMMANDS.hideMemo:
+          return true;
+        case COMMANDS.stepSetting:
+          return DEFAULT_SETTINGS;
+        case COMMANDS.setShortcut:
+        case COMMANDS.resetShortcuts:
+          return { keys: 'Ctrl+Alt+P', error: null, conflictWith: null, hotkeyRegistered: true };
         default:
           return null;
       }
@@ -49,6 +56,12 @@ describe('ipc（詳細設計 3.1）', () => {
     expect(await b.getAlwaysOnTop()).toBe(true);
     expect(await b.toggleAlwaysOnTop()).toBe(true);
     expect(await b.toggleFullscreen()).toBe(false);
+    await b.openShortcuts();
+    await b.shortcutsReady();
+    expect(await b.hideMemo()).toBe(true);
+    expect(await b.stepSetting('fontLarger', true)).toEqual(DEFAULT_SETTINGS);
+    expect((await b.setShortcut('fontLarger', 'Ctrl+Alt+P')).keys).toBe('Ctrl+Alt+P');
+    expect((await b.resetShortcuts(null)).error).toBeNull();
     expect(calls.map((c) => c[0])).toEqual([
       'load_memo',
       'save_memo',
@@ -62,7 +75,16 @@ describe('ipc（詳細設計 3.1）', () => {
       'get_always_on_top',
       'toggle_always_on_top',
       'toggle_fullscreen',
+      'open_shortcuts',
+      'shortcuts_ready',
+      'hide_memo',
+      'step_setting',
+      'set_shortcut',
+      'reset_shortcuts',
     ]);
+    expect(calls[15]?.[1]).toEqual({ action: 'fontLarger', osDark: true });
+    expect(calls[16]?.[1]).toEqual({ target: 'fontLarger', keys: 'Ctrl+Alt+P' });
+    expect(calls[17]?.[1]).toEqual({ target: null });
     expect(calls[8]?.[1]).toEqual({ name: 'ready' });
     expect(calls[1]?.[1]).toEqual({ text: 'あ' });
     expect(calls[3]?.[1]).toEqual({ settings: DEFAULT_SETTINGS });

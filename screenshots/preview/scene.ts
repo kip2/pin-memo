@@ -19,6 +19,10 @@ export interface Scene {
   /** 本文にフォーカスを残すか（false なら起動のあとで外す） */
   focus: boolean;
   notice: NoticeKind;
+  /** ショートカットキーのウィンドウ: 入力モードにする行の ID（Q-030） */
+  capture: string | null;
+  /** 入力モードで押すキー（`Ctrl+Alt+T` の形。修飾キーだけなら `Ctrl+` のように + で終える） */
+  press: string | null;
 }
 
 const APPEARANCES = ['system', 'light', 'dark'] as const;
@@ -26,7 +30,8 @@ const NOTICES: readonly NoticeKind[] = ['none', 'hotkey', 'load', 'save'];
 
 /**
  * 引数: theme（テーマの ID）・appearance（system / light / dark）・fontColor（theme か #rrggbb）・
- * fontSize・text（本文）・focus（1 / 0）・notice（none / hotkey / load / save）。
+ * fontSize・text（本文）・focus（1 / 0）・notice（none / hotkey / load / save）・
+ * capture（ショートカットキーのウィンドウで入力モードにする行の ID）・press（そのとき押すキー）。
  */
 export function readScene(search: string): Scene {
   const p = new URLSearchParams(search);
@@ -44,6 +49,8 @@ export function readScene(search: string): Scene {
     text: p.get('text') ?? SAMPLE_TEXT,
     focus: p.get('focus') !== '0',
     notice: NOTICES.find((n) => n === p.get('notice')) ?? 'none',
+    capture: p.get('capture'),
+    press: p.get('press'),
   };
 }
 

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "description": "設定ウィンドウ: アプリのコマンド・知らせだけ（保存先の選択は Rust 側で dialog を呼ぶ）",
-  "windows": ["settings"],
+  "description": "設定ウィンドウとショートカットキーのウィンドウ: アプリのコマンド・知らせだけ（保存先の選択は Rust 側で dialog を呼ぶ）",
+  "windows": ["settings", "shortcuts"],
   "permissions": ["core:event:default"]
 }

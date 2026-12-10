@@ -6,6 +6,7 @@ export interface WindowState {
   decorated: boolean;
   fullscreen: boolean;
   settingsVisible: boolean;
+  shortcutsVisible: boolean;
   width: number;
   height: number;
   offsetFromCenter: [number, number];
@@ -17,6 +18,9 @@ export interface DiskState {
     theme: string;
     fontSize: number;
     fontColor: string;
+    opacity: number;
+    appearance: string;
+    shortcuts: Record<string, string>;
     autostart: boolean;
     alwaysOnTop: boolean;
     hotkey: string;
@@ -54,10 +58,31 @@ export async function switchToTitle(title: string): Promise<void> {
 }
 
 /** WebDriver の特殊キー（W3C WebDriver の表）。 */
-export const KEY = { tab: '\uE004', ctrl: '\uE009', alt: '\uE00A' } as const;
+export const KEY = {
+  tab: '\uE004',
+  shift: '\uE008',
+  ctrl: '\uE009',
+  alt: '\uE00A',
+  escape: '\uE00C',
+  arrowDown: '\uE015',
+} as const;
 
 export const MEMO_TITLE = 'pin-memo';
 export const SETTINGS_TITLE = 'pin-memo の設定';
+export const SHORTCUTS_TITLE = 'pin-memo のショートカットキー';
+
+/**
+ * OS のウィンドウの「常に最前面」を確かめられるか。Linux（tao）の is_always_on_top() は
+ * ウィンドウマネージャーの知らせでしか変わらず、CI の Xvfb にはウィンドウマネージャーがないので、
+ * 切り替えても作ったときの値のまま返る（Q-030）。Linux ではアプリの状態と settings.json で確かめる。
+ */
+export const OS_REPORTS_ALWAYS_ON_TOP = process.platform === 'win32';
+
+/** 修飾キーを押したまま keys を押し、最後に修飾キーを離す。 */
+export async function chord(mods: string[], key: string): Promise<void> {
+  await browser.keys([...mods, key]);
+  await browser.keys(mods); // 押したままの修飾キーを離す
+}
 
 /** メモ画面の CSS 変数の値。 */
 export async function cssVar(name: string): Promise<string> {

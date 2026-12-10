@@ -12,10 +12,8 @@ import {
   lowContrastBackgrounds,
   lowContrastMessage,
 } from '../lib/fontColor';
-import { hotkeyFromEvent } from '../lib/hotkeyCapture';
 import { detectPlatform, hotkeyLabel } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
-import { MEMO_SHORTCUTS } from '../lib/memoShortcuts';
 import type { Settings } from '../lib/settings';
 import { type FormField, type FormValues, parseForm, toFormValues } from '../lib/settingsForm';
 import { segmented, swatches, switchInput } from '../lib/settingsWidgets';
@@ -129,13 +127,20 @@ const fontColorPicker = el('input', { id: 'font-color-custom', type: 'color', ti
 fontColorPicker.setAttribute('aria-label', '文字の色を自由に選ぶ');
 const fontColorNote = el('p', { className: 'field__note', id: 'font-color-note', hidden: true });
 
-const hotkey = el('input', {
-  id: 'hotkey',
-  type: 'text',
-  readOnly: true,
-  placeholder: 'ここを選んでキーを押す',
-});
+// ショートカットキー（Q-030）: 今の表示・非表示のキーを見せるだけ。変えるのは別のウィンドウ
+const hotkey = el('kbd', { className: 'keys', id: 'hotkey' });
+hotkey.title = 'メモの表示・非表示のキー（どこからでも効く）';
+const openShortcuts = el(
+  'button',
+  { type: 'button', id: 'open-shortcuts', className: 'btn' },
+  '変更…',
+);
 const hotkeyNote = el('p', { className: 'field__note', id: 'hotkey-note', hidden: true });
+const shortcutsNote = el(
+  'p',
+  { className: 'field__note', id: 'shortcuts-note' },
+  'メモの表示・非表示のキーと、メモの中で効くキー（文字の大きさ・透明度・日付の入力など）を変えられます',
+);
 let hotkeyValue = '';
 
 const saveDir = el('output', { id: 'save-dir', className: 'path' });
@@ -160,7 +165,13 @@ const fields: Record<FormField, ReturnType<typeof field>> = {
   theme: field('theme', '付箋の色', theme, [themeNote]),
   appearance: field('appearance', '表示モード', appearance.root, [], false),
   fontColor: field('font-color', '文字の色', fontColor, [fontColorPicker, fontColorNote]),
-  hotkey: field('hotkey', '表示・非表示のキー', hotkey, [hotkeyNote]),
+  hotkey: field(
+    'hotkey',
+    'ショートカットキー',
+    hotkey,
+    [openShortcuts, shortcutsNote, hotkeyNote],
+    false,
+  ),
   fontSize: field('font-size', '大きさ', fontSize, [el('span', { className: 'unit' }, 'px')]),
   fontFamily: field('font-family', 'フォント', fontFamily),
   opacity: field('opacity', '透明度', opacity, [opacityOut]),
@@ -175,29 +186,6 @@ const swatchRow = el(
   themeSwatches.root,
 );
 
-// ショートカットキー（Q-028）: メモの中だけで効くキー。固定なので一覧を見せるだけ
-const shortcutRows = MEMO_SHORTCUTS.map((d) =>
-  el(
-    'div',
-    { className: 'field' },
-    el('span', { className: 'field__label' }, d.label),
-    el(
-      'div',
-      { className: 'field__control' },
-      el('kbd', { className: 'keys', id: `shortcut-${d.action}` }, hotkeyLabel(d.keys, platform)),
-    ),
-  ),
-);
-const shortcutNote = el(
-  'div',
-  { className: 'field' },
-  el(
-    'p',
-    { className: 'field__note' },
-    'メモを選んでいるときに効きます（キーは変えられません）。表示・非表示のキーは「操作・保存・起動」で変えられます',
-  ),
-);
-
 root.append(
   el('h1', {}, '設定'),
   group(
@@ -209,8 +197,8 @@ root.append(
     fields.opacity.row,
   ),
   group('文字', fields.fontSize.row, fields.fontFamily.row),
-  group('操作・保存・起動', fields.hotkey.row, dirField.row, fields.autostart.row),
-  group('ショートカットキー', ...shortcutRows, shortcutNote),
+  group('ショートカットキー', fields.hotkey.row),
+  group('保存・起動', dirField.row, fields.autostart.row),
   el('p', { className: 'hint' }, '変更はすぐに保存されます'),
   status,
 );
@@ -286,7 +274,7 @@ function render(s: Settings) {
   pickerChosen = false;
   fontColorPicker.value = currentDisplayedFg(v.fontColor);
   hotkeyValue = v.hotkey;
-  hotkey.value = hotkeyLabel(v.hotkey, platform);
+  hotkey.textContent = hotkeyLabel(v.hotkey, platform);
   fontSize.value = v.fontSize;
   fontFamily.value = v.fontFamily === 'system' ? '' : v.fontFamily;
   opacity.value = v.opacity;
@@ -370,14 +358,12 @@ opacity.addEventListener('input', () => {
 });
 opacity.addEventListener('change', () => void submit());
 
-hotkey.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Tab') return;
-  ev.preventDefault();
-  const k = hotkeyFromEvent(ev);
-  if (k === null) return;
-  hotkeyValue = k;
-  hotkey.value = hotkeyLabel(k, platform);
-  void submit();
+openShortcuts.addEventListener('click', async () => {
+  try {
+    await backend.openShortcuts();
+  } catch (e) {
+    status.textContent = `ショートカットキーのウィンドウを開けませんでした: ${String(e)}`;
+  }
 });
 
 chooseDir.addEventListener('click', async () => {

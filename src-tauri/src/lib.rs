@@ -164,6 +164,12 @@ macro_rules! handlers {
             commands::get_always_on_top,
             commands::toggle_always_on_top,
             commands::toggle_fullscreen,
+            commands::open_shortcuts,
+            commands::shortcuts_ready,
+            commands::hide_memo,
+            commands::step_setting,
+            commands::set_shortcut,
+            commands::reset_shortcuts,
             $($extra),*
         ]
     };

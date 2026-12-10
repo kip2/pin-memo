@@ -77,7 +77,28 @@ describe('settingsForm（F-013）', () => {
       autostart: false,
       alwaysOnTop: true,
       windowSize: { width: 320, height: 240 },
+      // core の shortcuts::Action::default_keys と同じ（Q-030）
+      shortcuts: {
+        alwaysOnTop: 'Ctrl+Alt+T',
+        fullscreen: 'F11',
+        fontLarger: 'Ctrl+=',
+        fontSmaller: 'Ctrl+-',
+        fontReset: 'Ctrl+0',
+        opacityUp: 'Ctrl+Alt+Up',
+        opacityDown: 'Ctrl+Alt+Down',
+        toggleScheme: 'Ctrl+Shift+L',
+        insertDate: 'Ctrl+;',
+        insertTime: 'Ctrl+Shift+;',
+        openSettings: 'Ctrl+,',
+        hideMemo: 'Esc',
+      },
     });
+  });
+
+  it('キー（表示・非表示とメモの中）はフォームで変えず、今の設定のまま（Q-030）', () => {
+    const shortcuts = { ...base.shortcuts, fontLarger: 'Ctrl+Alt+P' };
+    const r = parseForm(ok, { ...base, shortcuts });
+    expect('ok' in r && r.ok.shortcuts).toEqual(shortcuts);
   });
 
   it('常に最前面はフォームで変えず、今の設定のまま（Q-028）', () => {

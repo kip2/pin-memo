@@ -1,5 +1,6 @@
 // 設定の型と既定値。core（crates/core/src/settings.rs）と同じ形（詳細設計 4.2）。
 import type { AppearanceMode } from './appearance';
+import { DEFAULT_SHORTCUTS, type ShortcutMap } from './memoShortcuts';
 
 export interface WindowSize {
   width: number;
@@ -21,6 +22,8 @@ export interface Settings {
   /** メモのウィンドウを常に最前面に置くか（F-002。Q-028。切り替えはメモのキー・トレイ） */
   alwaysOnTop: boolean;
   windowSize: WindowSize;
+  /** メモの中で効くキー（F-018・F-019。Q-030。変えるのはショートカットキーのウィンドウだけ） */
+  shortcuts: ShortcutMap;
 }
 
 export const FONT_SIZE_MIN = 10;
@@ -42,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autostart: false,
   alwaysOnTop: true,
   windowSize: { width: 320, height: 240 },
+  shortcuts: DEFAULT_SHORTCUTS,
 };
 
 /** CSS の font-family に入れる値。"system" は OS の標準フォント。 */

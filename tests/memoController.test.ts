@@ -24,6 +24,8 @@ interface RecordedView extends MemoView {
   fontSize: number;
   fontFamily: string;
   readOnly: boolean;
+  /** insertText で入れた文字 */
+  inserted: string[];
 }
 
 function recordedView(): RecordedView {
@@ -35,6 +37,10 @@ function recordedView(): RecordedView {
     fontSize: 0,
     fontFamily: '',
     readOnly: false,
+    inserted: [],
+    insertText: (t) => {
+      v.inserted.push(t);
+    },
     setText: (t) => {
       v.text = t;
     },
@@ -151,6 +157,75 @@ describe('メモ画面の動き（例）', () => {
     backend.toggleFullscreen = () => Promise.reject(new Error('no'));
     await expect(c.shortcut('fullscreen')).resolves.toBeUndefined();
     expect(view.notice).toBeNull();
+  });
+
+  it('メモの中のキーで、設定の一歩・設定を開く・隠すを呼ぶ（Q-030）', async () => {
+    const { c, backend, view } = await started('x', true);
+    for (const a of [
+      'fontLarger',
+      'fontSmaller',
+      'fontReset',
+      'opacityUp',
+      'opacityDown',
+      'toggleScheme',
+    ] as const) {
+      await c.shortcut(a);
+    }
+    expect(backend.steps.map((s) => s[0])).toEqual([
+      'fontLarger',
+      'fontSmaller',
+      'fontReset',
+      'opacityUp',
+      'opacityDown',
+      'toggleScheme',
+    ]);
+    // OS がダークかを渡す（「システム」のときのライト・ダークの切り替えに使う）
+    expect(backend.steps.every((s) => s[1])).toBe(true);
+    c.setOsDark(false);
+    await c.shortcut('toggleScheme');
+    expect(backend.steps.at(-1)).toEqual(['toggleScheme', false]);
+    await c.shortcut('openSettings');
+    expect(backend.openSettingsCount).toBe(1);
+    await c.shortcut('hideMemo');
+    expect(backend.toggles).toEqual(['hideMemo']);
+    // 失敗しても落ちず、知らせも出さない
+    backend.stepSetting = () => Promise.reject(new Error('no'));
+    await expect(c.shortcut('fontLarger')).resolves.toBeUndefined();
+    expect(view.notice).toBeNull();
+  });
+
+  it('日付・時刻のキーで、決まった形の文字を入れる（Q-030）', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    const c = createMemoController({
+      view,
+      backend,
+      platform: 'windows',
+      osDark: false,
+      timers: fakeTimers(),
+      now: () => new Date(2026, 11, 1, 9, 5),
+    });
+    // 読み込みの前は入れない
+    await c.shortcut('insertDate');
+    expect(view.inserted).toEqual([]);
+    await c.start();
+    await c.shortcut('insertDate');
+    await c.shortcut('insertTime');
+    expect(view.inserted).toEqual(['2026-12-01', '09:05']);
+  });
+
+  it('読み込めなかったメモには日付を入れない', async () => {
+    const { c, view } = await started(new Error('壊れている'));
+    await c.shortcut('insertDate');
+    expect(view.inserted).toEqual([]);
+  });
+
+  it('キーの表は設定のものを使い、変われば追いかける', async () => {
+    const { c, backend } = await started();
+    expect(c.shortcuts()).toEqual(DEFAULT_SETTINGS.shortcuts);
+    const next = { ...DEFAULT_SETTINGS.shortcuts, fontLarger: 'Ctrl+Alt+=' };
+    await backend.emit('settings-changed', { ...DEFAULT_SETTINGS, shortcuts: next });
+    expect(c.shortcuts().fontLarger).toBe('Ctrl+Alt+=');
   });
 
   it('保存の要求が失敗したら知らせる', async () => {

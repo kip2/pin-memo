@@ -1,7 +1,8 @@
 // メモウィンドウの組み立て。DOM とモジュールをつなぐだけ（動きは controller.ts）。
 import { detectPlatform } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
-import { memoShortcutFromEvent } from '../lib/memoShortcuts';
+import { isRepeatable, memoShortcutFromEvent } from '../lib/memoShortcuts';
+import { insertAtCursor } from '../lib/textInsert';
 import { cornersFor, readPlatformVersion } from '../lib/windowCorners';
 import { createMemoController, type MemoView } from './controller';
 
@@ -37,6 +38,10 @@ const view: MemoView = {
   setReadOnly(r) {
     text.readOnly = r;
   },
+  insertText(s) {
+    text.focus();
+    insertAtCursor(text, s, document);
+  },
 };
 
 const platform = detectPlatform(navigator.userAgent);
@@ -53,12 +58,14 @@ const readText = () => text.value;
 text.addEventListener('input', () => controller.input(readText));
 gear.addEventListener('click', () => void controller.openSettings());
 dark.addEventListener('change', (e) => controller.setOsDark(e.matches));
-// メモの中だけで効くキー（Ctrl+Alt+T: 常に最前面、F11: 全画面。Q-028）
+// メモの中だけで効くキー（Q-028・Q-030）。キーは設定の shortcuts（ショートカットキーのウィンドウで変える）。
+// IME で変換している間（Esc で変換をやめるときなど）は見ない
 document.addEventListener('keydown', (ev) => {
-  if (ev.isComposing || ev.repeat) return;
-  const action = memoShortcutFromEvent(ev);
+  if (ev.isComposing || ev.keyCode === 229) return;
+  const action = memoShortcutFromEvent(ev, controller.shortcuts());
   if (action === null) return;
   ev.preventDefault();
+  if (ev.repeat && !isRepeatable(action)) return;
   void controller.shortcut(action);
 });
 

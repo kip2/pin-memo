@@ -4,7 +4,7 @@ import { resolveScheme } from '../lib/appearance';
 import { type Autosaver, createAutosaver, type TextSource, type Timers } from '../lib/autosave';
 import { hotkeyLabel, type Platform } from '../lib/hotkeyLabel';
 import type { Backend, HotkeyStatus, Unlisten } from '../lib/ipc';
-import type { MemoShortcut } from '../lib/memoShortcuts';
+import { dateStamp, type MemoShortcut, type ShortcutMap, timeStamp } from '../lib/memoShortcuts';
 import { DEFAULT_SETTINGS, fontStack, type Settings } from '../lib/settings';
 import { findTheme, themeVars } from '../lib/themes';
 
@@ -17,6 +17,8 @@ export interface MemoView {
   /** CSS 変数（--bg など）と文字の大きさ・フォントを当てる */
   applyStyle(vars: Record<string, string>, fontSizePx: number, fontFamily: string): void;
   setReadOnly(readOnly: boolean): void;
+  /** カーソルの位置に文字を入れる（選んでいれば置き換え。元に戻せる形で。Q-030） */
+  insertText(text: string): void;
 }
 
 export interface MemoControllerDeps {
@@ -29,6 +31,8 @@ export interface MemoControllerDeps {
   delayMs?: number;
   /** 次の描画で呼ぶ（計測用。既定は requestAnimationFrame） */
   requestFrame?: (fn: () => void) => void;
+  /** 今の時刻（日付・時刻を入れるキー。テストで差し替える） */
+  now?: () => Date;
 }
 
 export const HOTKEY_FAILED_NOTICE = 'キーを登録できませんでした。設定で別のキーを選んでください';
@@ -42,8 +46,10 @@ export interface MemoController {
   input(text: TextSource): void;
   /** 歯車が押された */
   openSettings(): Promise<void>;
-  /** メモの中だけで効くキーが押された（Q-028）。切り替えに失敗しても知らせは出さない */
+  /** メモの中だけで効くキーが押された（Q-028・Q-030）。失敗しても知らせは出さない */
   shortcut(action: MemoShortcut): Promise<void>;
+  /** 今のメモの中のキーの表（keydown の判定に使う） */
+  shortcuts(): ShortcutMap;
   /** OS のライト・ダークが変わった（F-014） */
   setOsDark(dark: boolean): void;
   /** 終了の Flush を終え、入力を止めたか */
@@ -53,6 +59,7 @@ export interface MemoController {
 
 export function createMemoController(deps: MemoControllerDeps): MemoController {
   const { view, backend, platform } = deps;
+  const now = deps.now ?? (() => new Date());
   let osDark = deps.osDark;
   let settings: Settings = DEFAULT_SETTINGS;
   let hotkeyFailed = false;
@@ -181,11 +188,33 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     },
     openSettings: () => backend.openSettings(),
     async shortcut(action) {
-      const run =
-        action === 'alwaysOnTop' ? backend.toggleAlwaysOnTop() : backend.toggleFullscreen();
-      // 状態はトレイ・設定の知らせ（always-on-top-changed）で伝わるので、ここでは待つだけ
-      await run.catch(() => undefined);
+      // 状態は知らせ（always-on-top-changed・settings-changed）で伝わるので、ここでは待つだけ
+      const quiet = (p: Promise<unknown>) => p.then(() => undefined).catch(() => undefined);
+      switch (action) {
+        case 'alwaysOnTop':
+          return quiet(backend.toggleAlwaysOnTop());
+        case 'fullscreen':
+          return quiet(backend.toggleFullscreen());
+        case 'fontLarger':
+        case 'fontSmaller':
+        case 'fontReset':
+        case 'opacityUp':
+        case 'opacityDown':
+        case 'toggleScheme':
+          return quiet(backend.stepSetting(action, osDark));
+        case 'insertDate':
+        case 'insertTime':
+          // 編集できないとき（読み込み前・読み込めなかった・終了の保存のあと）は入れない
+          if (autosaver === null || frozen || loadFailed) return;
+          view.insertText(action === 'insertDate' ? dateStamp(now()) : timeStamp(now()));
+          return;
+        case 'openSettings':
+          return quiet(backend.openSettings());
+        case 'hideMemo':
+          return quiet(backend.hideMemo());
+      }
     },
+    shortcuts: () => settings.shortcuts ?? DEFAULT_SETTINGS.shortcuts,
     setOsDark(dark) {
       osDark = dark;
       applySettings(settings);

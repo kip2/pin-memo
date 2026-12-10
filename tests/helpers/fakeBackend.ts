@@ -1,5 +1,12 @@
 // テスト用の偽の Backend。呼ばれた内容を記録し、知らせ（イベント）を手で出せる。
-import type { Backend, BackendEvents, HotkeyStatus, UpdateResult } from '../../src/lib/ipc';
+import type {
+  Backend,
+  BackendEvents,
+  HotkeyStatus,
+  ShortcutResult,
+  StepAction,
+  UpdateResult,
+} from '../../src/lib/ipc';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/lib/settings';
 
 type Handler = (payload: never) => void | Promise<void>;
@@ -19,8 +26,13 @@ export interface FakeBackend extends Backend {
   chooseResult: string | null;
   alwaysOnTop: boolean;
   fullscreen: boolean;
-  /** 呼ばれたショートカットの動き（toggleAlwaysOnTop・toggleFullscreen） */
+  /** 呼ばれたショートカットの動き（toggleAlwaysOnTop・toggleFullscreen・hideMemo・openShortcuts） */
   toggles: string[];
+  /** stepSetting の呼び出し（[操作, OS がダークか]） */
+  steps: [StepAction, boolean][];
+  /** setShortcut・resetShortcuts の呼び出し */
+  shortcutCalls: [string, string | null][];
+  shortcutResult: ShortcutResult;
   emit<E extends keyof BackendEvents>(event: E, payload: BackendEvents[E]): Promise<void>;
   listenerCount(): number;
 }
@@ -43,6 +55,9 @@ export function fakeBackend(): FakeBackend {
     alwaysOnTop: true,
     fullscreen: false,
     toggles: [],
+    steps: [],
+    shortcutCalls: [],
+    shortcutResult: { keys: 'Ctrl+Alt+P', error: null, conflictWith: null, hotkeyRegistered: true },
     async loadMemo() {
       if (b.memo instanceof Error) throw b.memo;
       return { text: b.memo, notice: b.loadNotice };
@@ -85,6 +100,28 @@ export function fakeBackend(): FakeBackend {
       b.toggles.push('fullscreen');
       b.fullscreen = !b.fullscreen;
       return b.fullscreen;
+    },
+    async openShortcuts() {
+      b.toggles.push('openShortcuts');
+    },
+    async shortcutsReady() {
+      b.toggles.push('shortcutsReady');
+    },
+    async hideMemo() {
+      b.toggles.push('hideMemo');
+      return true;
+    },
+    async stepSetting(action, osDark) {
+      b.steps.push([action, osDark]);
+      return b.settings;
+    },
+    async setShortcut(target, keys) {
+      b.shortcutCalls.push([target, keys]);
+      return b.shortcutResult;
+    },
+    async resetShortcuts(target) {
+      b.shortcutCalls.push(['reset', target]);
+      return b.shortcutResult;
     },
     async on(event, handler) {
       const set = handlers.get(event) ?? new Set<Handler>();
