@@ -38,7 +38,7 @@ pnpm tauri build --debug --no-bundle --features e2e   # E2E 用の組み立て�
 - インストーラーには `LICENSE` が入り、ライセンスの画面が出る（`src-tauri/tauri.conf.json` の `bundle.licenseFile`）。`THIRD_PARTY_NOTICES.md` もインストール先に入る（`bundle.resources`）。画面は日本語と英語（`bundle.windows.nsis.languages`）。
 - サンドボックスの中で cargo や pnpm が書き込みに失敗するときの対処は [03_usage.md](03_usage.md) 4 章。
 - アプリは秘密情報を使わないので、`.env` は要らない。
-- リリース（GitHub Release へのインストーラーの公開）の出し方は [03_usage.md](03_usage.md) を参照。
+- リリース（タグ `v*` の push で GitHub Release にインストーラーと `SHA256SUMS.txt` を載せる。`.github/workflows/release.yml`）の出し方は [03_usage.md](03_usage.md) 8 章を参照。
 
 ## 3. テスト
 
@@ -62,6 +62,7 @@ pnpm tauri build --debug --no-bundle --features e2e   # E2E 用の組み立て�
 
 - `ci.yml`（develop・main への PR と push）: `lint`、`test-rust`（Linux・Windows）、`test-frontend`、`coverage`、`e2e`（Linux・Windows）、`audit`（cargo-deny、`pnpm audit --prod`）、`secrets`（gitleaks で全履歴）、`tla`、`build-windows`（インストーラーを作って成果物に残す）。すべての結果を `ci-ok` にまとめる。
 - `mutation.yml`（週 1 回と手動）: cargo-mutants（core）と StrykerJS。結果を成果物に残す。
+- `release.yml`（タグ `v*` の push）: タグと版の検査（`verify`）、Windows のインストーラーと `SHA256SUMS.txt` の組み立て（`build-windows`）、GitHub Release への公開（`release`）。手順は [03_usage.md](03_usage.md) 8 章。
 
 ## 4. ドキュメント一覧
 

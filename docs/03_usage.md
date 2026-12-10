@@ -217,3 +217,59 @@ scripts/tlc.sh            # spec/AutoSave.tla を spec/AutoSave.cfg で調べる
 - 初回は tla2tools.jar（v1.7.4、版は固定）を GitHub Releases から `.tools/` に取得し、SHA-256 を確かめる。合わなければ止まる。`.tools/` は git に入れない。
 - 不変条件・性質の違反やデッドロックがあれば、反例の並びを表示して 0 以外で終わる。CI の `tla` の仕事も同じスクリプトを使う。
 - jar の版を上げるときは、`scripts/tlc.sh` の `TLA_VERSION` と `TLA_SHA256` を一緒に直す。
+
+## 8. リリースの出し方（Windows のインストーラー）
+
+タグ `v*` を push すると、GitHub Actions の `Release`（`.github/workflows/release.yml`）が Windows のインストーラーを作り、GitHub Release に載せる（[基本設計 8.6](02_design/basic_design.md)）。タグを作って push するのは自分（Claude はしない）。
+
+### 8.1 タグの決まり
+
+| タグ | 例 | 出るもの | 付けてよいコミット |
+|---|---|---|---|
+| `vMAJOR.MINOR.PATCH` | `v0.1.0` | 正式リリース | `main` に取り込んだコミットだけ |
+| `vMAJOR.MINOR.PATCH-rc.N` など `-` 付き | `v0.1.0-rc.1` | プレリリース | どのブランチでもよい（develop で試すとき） |
+
+### 8.2 手順
+
+1. **版を上げる**（同じ版にそろえる。違うと `verify` の仕事で止まる）。作業ブランチで次の 3 つを直し、PR で取り込む。
+   - `package.json` の `"version"`
+   - `src-tauri/tauri.conf.json` の `"version"`
+   - ルートの `Cargo.toml` の `[workspace.package]` の `version`（直したあと `cargo build` で `Cargo.lock` も更新して一緒にコミットする）
+   - 正式リリースのときは、`CHANGELOG.md` の `[Unreleased]` を `## [0.1.0] - YYYY-MM-DD` の節に移すと、その節が Release の本文になる（なければ `[Unreleased]` の中身を使う）。
+2. **タグを付けるコミットに切り替える**。
+   ```bash
+   git switch develop          # 試すとき。正式リリースは main
+   git pull --ff-only          # origin/main も取ってくる（正式リリースの検査に要る）
+   ```
+3. **手元で検査する**（任意）。
+   ```bash
+   scripts/check-release-version.sh v0.1.0-rc.1   # 「合格」なら OK
+   ```
+4. **タグを付けて push する**（自分で流す）。
+   ```bash
+   git tag -a v0.1.0-rc.1 -m "pin-memo v0.1.0-rc.1"
+   git push origin v0.1.0-rc.1
+   ```
+5. **Actions を確かめる**: GitHub の「Actions」→「Release」で、`verify` → `build-windows` → `release` の順に緑になるのを待つ（組み立てに 15〜30 分ほど）。`gh run list --workflow release.yml` でも見られる。
+   - `verify` で落ちたら、ログの「NG:」の行を読む（タグの形・版の食い違い・main に含まれない）。直したらタグを付け直す（次の 8.3）。
+6. **ダウンロードする**: GitHub の「Releases」に `v0.1.0-rc.1`（プレリリースの印つき）ができる。`pin-memo_0.1.0_x64-setup.exe` と `SHA256SUMS.txt` を Windows の実機に落とす。
+   - rc でも、ファイル名とアプリの中の版（「アプリと機能」の表示も）は `0.1.0` のまま。どの rc かは、Release のページ（タグ名）と `SHA256SUMS.txt` のハッシュで見分ける。
+7. **ハッシュを確かめる**: PowerShell で `Get-FileHash .\pin-memo_0.1.0_x64-setup.exe -Algorithm SHA256` を流し、`SHA256SUMS.txt` の同じファイル名の行と同じか比べる（大文字・小文字は問わない）。
+8. **インストールする**: 署名していないので、初回は SmartScreen が「Windows によって PC が保護されました」と出る。「詳細情報」→「実行」で進める。入れたら 5.4 の確認リストを流す。
+
+### 8.3 失敗したときのやり直し
+
+- `verify` や `build-windows` で落ちて Release ができなかったとき: 手元とリモートのタグを消してから、直したコミットに付け直す（自分で流す）。
+  ```bash
+  git tag -d v0.1.0-rc.1
+  git push origin :refs/tags/v0.1.0-rc.1
+  ```
+- `release` の仕事で落ちたり、Re-run したりして、同じタグの Release がもうあるときは「already exists」で失敗する。Release ができてから作り直すときは、Release だけを消し（タグは残す）、Actions で `release` の仕事を再実行する（自分で流す）。
+  ```bash
+  gh release delete v0.1.0-rc.1   # タグは残る（--cleanup-tag は付けない）
+  ```
+- 一度出した版は、付け直さずに次の番号（`-rc.2` など）で出し直すのがよい（ダウンロード済みのものと中身が食い違わないため）。
+
+### 8.4 任意の設定（GitHub で自分が行う）
+
+- **タグの ruleset**: 「Settings」→「Rules」→「Rulesets」→「New tag ruleset」で、対象を `v*` にし、「Restrict deletions」と「Block force pushes」（と、必要なら「Restrict updates」）を入れる。出したリリースのタグを消したり別のコミットに付け替えたりできなくなる。入れると、8.3 のタグの付け直しもできなくなるので、そのときは次の番号で出す。Claude は設定しない。
