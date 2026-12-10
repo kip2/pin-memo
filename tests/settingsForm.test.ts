@@ -1,7 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, fontStack, type Settings } from '../src/lib/settings';
-import { type FormValues, parseForm, toFormValues } from '../src/lib/settingsForm';
+import {
+  type FormValues,
+  parseForm,
+  renderedInputValue,
+  toFormValues,
+} from '../src/lib/settingsForm';
 import { THEMES } from '../src/lib/themes';
 
 const base: Settings = {
@@ -152,5 +157,20 @@ describe('fontStack', () => {
   it('system は OS の標準フォント、ほかは先頭に置いて引用符を取り除く', () => {
     expect(fontStack('system')).toMatch(/^system-ui/);
     expect(fontStack("Bad'Name")).toMatch(/^'BadName', system-ui/);
+  });
+});
+
+describe('renderedInputValue（編集中の欄を描き直さない）', () => {
+  it('編集中なら今の値のまま、そうでなければ新しい値にする', () => {
+    fc.assert(
+      fc.property(fc.string(), fc.string(), fc.boolean(), (next, current, editing) => {
+        expect(renderedInputValue(next, current, editing)).toBe(editing ? current : next);
+      }),
+    );
+  });
+
+  it('入力中のフォント名は、前の保存の知らせで消えない', () => {
+    expect(renderedInputValue('', 'Noto Sans JP', true)).toBe('Noto Sans JP');
+    expect(renderedInputValue('Noto Sans JP', '', false)).toBe('Noto Sans JP');
   });
 });

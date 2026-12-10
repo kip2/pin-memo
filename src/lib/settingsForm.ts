@@ -49,6 +49,15 @@ export function toFormValues(s: Settings): FormValues {
   };
 }
 
+/**
+ * 設定が変わった知らせ（settings-changed）で文字の入力欄を描き直すときに入れる値。
+ * 利用者がその欄を編集中（フォーカスがある）なら、入力を消さないよう今の値のままにする。
+ * 編集中の値は、欄を離れたとき（change）に保存され、その知らせで描き直される。
+ */
+export function renderedInputValue(next: string, current: string, editing: boolean): string {
+  return editing ? current : next;
+}
+
 function intInRange(raw: string, min: number, max: number): number | null {
   const t = raw.trim();
   if (!/^-?\d+$/.test(t)) return null;

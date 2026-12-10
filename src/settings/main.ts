@@ -16,7 +16,13 @@ import { hotkeyFromEvent } from '../lib/hotkeyCapture';
 import { detectPlatform, hotkeyLabel } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
 import type { Settings } from '../lib/settings';
-import { type FormField, type FormValues, parseForm, toFormValues } from '../lib/settingsForm';
+import {
+  type FormField,
+  type FormValues,
+  parseForm,
+  renderedInputValue,
+  toFormValues,
+} from '../lib/settingsForm';
 import { startSettingsWindow } from '../lib/settingsStartup';
 import { segmented, swatches, switchInput } from '../lib/settingsWidgets';
 import {
@@ -260,8 +266,17 @@ function render(s: Settings) {
   fontColorPicker.value = currentDisplayedFg(v.fontColor);
   hotkeyValue = v.hotkey;
   hotkey.value = hotkeyLabel(v.hotkey, platform);
-  fontSize.value = v.fontSize;
-  fontFamily.value = v.fontFamily === 'system' ? '' : v.fontFamily;
+  // 編集中の文字の欄は描き直さない（前の保存の知らせが入力のあとに届くと、入力が消えるため）
+  fontSize.value = renderedInputValue(
+    v.fontSize,
+    fontSize.value,
+    document.activeElement === fontSize,
+  );
+  fontFamily.value = renderedInputValue(
+    v.fontFamily === 'system' ? '' : v.fontFamily,
+    fontFamily.value,
+    document.activeElement === fontFamily,
+  );
   opacity.value = v.opacity;
   opacityOut.value = `${v.opacity}%`;
   autostart.checked = v.autostart;
