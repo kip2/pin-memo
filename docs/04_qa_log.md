@@ -351,3 +351,15 @@
   - 詳細設計の `lowContrastBackgrounds` の形を実装に合わせ、`lowContrastMessage` を載せた。
   - `themes.ts` は Q-023 の PR とぶつかるので、この PR を先にマージし、Q-023 の PR があとで develop を取り込む。
 - **反映先**: [01_requirements.md](01_requirements.md) F-013・F-016、[basic_design.md](02_design/basic_design.md) 5・7.2・7.4・10 章、[detailed_design.md](02_design/detailed_design.md) 2.3・4.2・4.4・7 章、[03_usage.md](03_usage.md)、[README.md](../README.md)、`crates/core/src/settings.rs`、`src/lib/`、`src/settings/main.ts`、`src/memo/controller.ts`
+
+## Q-025: gh issue の作成・一覧・コメント・編集をサンドボックスの外で動かす（2026-12-10）
+
+- **相談**: まとめ役（本体のセッション）が pin-memo の GitHub のイシューを作ろうとしたが、サンドボックスの中では `gh` に GitHub の認証が渡らず、作れなかった。サンドボックスの外で動かすコマンド（`sandbox.excludedCommands`）には、今は `gh issue view *` だけがある。
+- **回答**（ユーザー）: gh issue を許可する（安全設定を緩める変更への明示の OK）。
+- **決定**:
+  - `.claude/settings.json` の `sandbox.excludedCommands` に `gh issue create *`・`gh issue list *`・`gh issue comment *`・`gh issue edit *` の 4 つを足す（`gh pr ready *` のすぐあと）。`gh issue view *` は今の場所のまま。
+  - `close`・`delete`・`transfer`・`lock` など、取り消しにくい・影響の大きい操作は足さない。`gh issue *` のような広い指定もしない。
+  - この 4 つはサンドボックスの守り（書き込み先・通信先の制限）がかからずに動く。イシューの本文は、ファイルから渡すときもプロジェクトの中か自分のスクラッチパッドのファイルを使う。
+  - `.claude/strict-settings.json` には `excludedCommands` が無いので変えない。
+  - テンプレート（claude-project-template）と dotfiles の雛形にも、同じ 4 つを足す PR を別のワーカーが出す。
+- **反映先**: `.claude/settings.json`、[05_safety.md](05_safety.md)（`sync-safety-doc.sh` で作り直し）、[CHANGELOG.md](../CHANGELOG.md)

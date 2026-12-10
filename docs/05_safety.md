@@ -141,11 +141,8 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 確認:
 
 - `Bash(rm *)`
-- `Bash(git rm *)`
-- `Bash(git branch -d *)`
 - `Bash(git checkout -- *)`
 - `Bash(git restore *)`
-- `Bash(git rebase *)`
 - `Bash(git stash drop *)`
 - `Bash(git stash clear *)`
 - `Bash(git config *)`
@@ -268,6 +265,10 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - `gh pr comment *`
 - `gh pr edit *`
 - `gh pr ready *`
+- `gh issue create *`
+- `gh issue list *`
+- `gh issue comment *`
+- `gh issue edit *`
 - `gh run view *`
 - `gh issue view *`
 - `orca worktree *`
