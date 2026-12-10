@@ -25,3 +25,26 @@ __pycache__/
 .venv/
 dist/
 build/
+
+# Rust・ツール（サンドボックスで ~ に書けないため、プロジェクトの中に置く）
+target/
+.cargo-home/
+.pnpm-store/
+.tools/
+src-tauri/gen/
+
+# テスト・カバレッジ・ミューテーションの成果物
+coverage/
+reports/
+.stryker-tmp/
+mutants.out*/
+spec/states/
+spec/*.tla.out
+e2e/.artifacts/
+
+# tauri icon が作るモバイル・ストア用のアイコン（使わない）
+src-tauri/icons/android/
+src-tauri/icons/ios/
+src-tauri/icons/Square*.png
+src-tauri/icons/StoreLogo.png
+src-tauri/icons/64x64.png

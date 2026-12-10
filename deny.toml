@@ -1,0 +1,59 @@
+# cargo-deny の設定（基本設計 8.2 の audit）
+# 調べるもの: 既知の脆弱性（advisories）、ライセンス（licenses）、重複・禁止（bans）、取得元（sources）
+# ローカル: cargo deny check   CI: EmbarkStudios/cargo-deny-action
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# 脆弱性（vulnerability）は常に拒否する（version 2 の既定）。
+# 保守されていないクレート（unmaintained）は落とさない方針。ただし cargo-deny の version 2 には
+# 「警告」の段階がなく、範囲（all / workspace / transitive / none）しか選べない。
+# そこで "workspace"（自分たちのクレートが直接使うものだけ拒否）にし、Tauri の奥の依存
+# （2026-12-10 時点で zbus_names・zvariant・zvariant_derive）では落とさない。
+# 直接の依存は自分たちで選び直せるので、新しく入れるときに気づけるよう拒否のままにする。
+unmaintained = "workspace"
+yanked = "warn"
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+# Tauri とその依存（Windows・Linux・macOS の全ターゲット）で実際に使われているもの。
+# 使われなくなったものは cargo deny が license-not-encountered の警告で知らせる。足すときは理由を書く。
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CC0-1.0",
+]
+
+[licenses.private]
+# publish = false の自分たちのクレートはライセンスの確認から外す
+ignore = true
+
+[bans]
+# 依存の重複は Tauri ではよくある（windows-sys の版違いなど）。落とさずに警告に留める
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+# crates.io 以外（git・ほかのレジストリ）からの取得は拒否する
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -1,0 +1,46 @@
+// 設定の型と既定値。core（crates/core/src/settings.rs）と同じ形（詳細設計 4.2）。
+import type { AppearanceMode } from './appearance';
+
+export interface WindowSize {
+  width: number;
+  height: number;
+}
+
+export interface Settings {
+  version: number;
+  theme: string;
+  appearance: AppearanceMode;
+  hotkey: string;
+  saveDir: string | null;
+  fontSize: number;
+  fontFamily: string;
+  opacity: number;
+  autostart: boolean;
+  windowSize: WindowSize;
+}
+
+export const FONT_SIZE_MIN = 10;
+export const FONT_SIZE_MAX = 32;
+export const FONT_FAMILY_MAX = 64;
+export const SYSTEM_FONT = 'system';
+export const DEFAULT_HOTKEY = 'Super+Shift+E';
+
+export const DEFAULT_SETTINGS: Settings = {
+  version: 1,
+  theme: 'mono',
+  appearance: 'system',
+  hotkey: DEFAULT_HOTKEY,
+  saveDir: null,
+  fontSize: 14,
+  fontFamily: SYSTEM_FONT,
+  opacity: 100,
+  autostart: false,
+  windowSize: { width: 320, height: 240 },
+};
+
+/** CSS の font-family に入れる値。"system" は OS の標準フォント。 */
+export function fontStack(fontFamily: string): string {
+  const system = "system-ui, 'Segoe UI', 'Yu Gothic UI', 'Meiryo', sans-serif";
+  if (fontFamily === SYSTEM_FONT) return system;
+  return `'${fontFamily.replace(/['\\]/g, '')}', ${system}`;
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "packageManager": "pnpm",
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "vitest": { "configFile": "vite.config.ts" },
+  "mutate": ["src/lib/**/*.ts", "src/memo/controller.ts"],
+  "coverageAnalysis": "perTest",
+  "reporters": ["clear-text", "progress", "html", "json"],
+  "htmlReporter": { "fileName": "reports/mutation/mutation.html" },
+  "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
+  "thresholds": { "high": 80, "low": 60, "break": null },
+  "tsconfigFile": "",
+  "ignorePatterns": [
+    "/*",
+    "!/src",
+    "!/tests",
+    "!/themes.json",
+    "!/package.json",
+    "!/tsconfig.json",
+    "!/vite.config.ts",
+    "!/index.html",
+    "!/settings.html"
+  ],
+  "tempDirName": ".stryker-tmp",
+  "cleanTempDir": "always"
+}

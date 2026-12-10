@@ -125,3 +125,85 @@
   - `orca computer`（GUI の操作）や `orca browser` などは足さない。
   - 安全モード（`strict-settings.json`）には `excludedCommands` がないので、足さない（安全モードでは Orca を使わない）。
 - **反映先**: `.claude/settings.json`、[05_safety.md](05_safety.md)、[CHANGELOG.md](../CHANGELOG.md)
+
+## Q-010: 最初の実装の進め方と、実装中に決めたこと（2026-12-10）
+
+- **相談**: 本体のセッション経由で「実装を進めておいて」と依頼があった（ユーザーは不在のため、迷うところは無難な方を選び、ここに残す）。
+- **回答/検討・決定**:
+  - 詳細設計を先に書いた（ディレクトリ構成、core のモジュール、IPC、設定ファイルの形、テーマのデータの形、TLA+ と実装の対応表）。
+  - テーマの配色は `themes.json` 1 つにまとめ、画面と core（`include_str!`）が同じものを読む。二重に持つとずれるため。
+  - 終了時の保存は、接続層が画面に `flush-request` を出し、画面が保存を送ってから `flush_done` を返す形にした。画面が応答しないときは 2 秒で打ち切り、受け取っている最新の中身を書いて終わる。
+  - キーの文字列の形は `Super+Shift+E`（修飾キーは Super・Ctrl・Alt・Shift の順。Windows の書き方に合わせた）。バーでは Windows のとき `Win+Shift+E` と出す。
+  - 文字の大きさは 10〜32、ウィンドウの大きさは幅 200〜4000・高さ 120〜4000（論理ピクセル）、既定は 320×240。
+  - 透明度は背景色の不透明度として当てる（文字は薄くしない。読みやすさを保つため）。
+  - ブランチ名を `kip2/initial-impl` から `feature/initial-impl` に変えた（CLAUDE.md の決まりに合わせる）。
+- **反映先**: [detailed_design.md](02_design/detailed_design.md)
+
+## Q-011: テーマの配色のレビューの指摘（2026-12-10）
+
+- **相談**: テーマの子ブランチ（レビュー役）が、親の `themes.json` を上流の値・ライセンスと突き合わせた。直すべき点 4 件と小さな点 2 件の指摘があった。
+- **決定**:
+  - Nord のライト版（Snow Storm）は上流の配色にないので消し、ダークだけにした（Q-008 の「上流にない方は作らない」）。
+  - Nord ダークの文字を nord6 から nord4（`#d8dee9`）にした。上流が本文の文字に使う色のため。
+  - Flexoki の帰属表示とリンク（https://stephango.com/flexoki）を `docs/06_themes.md` に足した。
+  - Osaka Jade の出典を `omacom/omarchy` に直した（`basecamp/omarchy` から移った）。
+  - Kanagawa Lotus のバーの文字は lotusInk1 に戻した（lotusInk1 でも 5.32:1 あり、変えた理由が事実と合わなかった）。
+  - accent は本文のカーソルとフォーカスの枠に使うので、本文の背景との比を 3:1 以上（WCAG 1.4.11）とし、テストを足した。Everforest Light の accent は green（2.69）から上流の blue（`#3a94c5`、3.13）にした。
+  - 配色の数は 37 から 36 になった。
+- **反映先**: `themes.json`、[06_themes.md](06_themes.md)、[detailed_design.md](02_design/detailed_design.md) 4.4、`tests/themes.test.ts`
+
+## Q-012: E2E とミューテーションの道具を入れるときに決めたこと（2026-12-10）
+
+- **相談**: 段階 7（E2E）で WebdriverIO、段階 8（CI）が呼ぶミューテーションで StrykerJS を入れた。入れるときにいくつか決めることがあった。
+- **決定**:
+  - WebdriverIO 10.2.0（`@wdio/cli`・`local-runner`・`mocha-framework`・`spec-reporter`・`globals`）と StrykerJS 10.1.1（`core`・`vitest-runner`）を devDependencies に入れた（基本設計にあるもの）。どれも公開から 2 週間以上たった版。
+  - `@types/node`（24 系。CI の Node 24 に合わせた）を devDependencies に足した。基本設計の一覧にはないが、`e2e/wdio.conf.ts` が Node の API（子プロセス・一時フォルダ）を使い、型検査（`pnpm typecheck` が `e2e/` も調べる）に要るため。型定義だけで、アプリには入らない。
+  - pnpm 12 は依存のインストール時スクリプトを既定で止める。`edgedriver`・`geckodriver`（取得したドライバーを置くスクリプト）と `esbuild`（中身の確かめだけ）は、`pnpm-workspace.yaml` の `allowBuilds` で「走らせない」と明示した。E2E は tauri-driver を使い、Windows の msedgedriver はランナーにあるものを使うので要らない。明示しないと CI の `pnpm install --frozen-lockfile` が失敗する。
+  - `stryker.config.json` は親（このブランチ）が作る（CI のワーカーは作らなかった）。mutate は `src/lib/**/*.ts` と `src/memo/controller.ts`（テストは入れない）、レポートは `reports/mutation/`、`thresholds.break` は設けない。
+  - TypeScript 7（ネイティブ版）は JavaScript の API を持たず、StrykerJS の tsconfig の書き換えが動かない。このリポジトリの tsconfig はプロジェクトの外を参照しないので書き換えは要らず、`"tsconfigFile": ""` で飛ばした。
+  - StrykerJS のサンドボックスへのコピーは、テストに要るものだけにした（`ignorePatterns` の許可リスト）。Claude Code のサンドボックスの目印（`.bash_profile` などの読めない置き物）を写そうとして失敗するのを避けるためと、コピーを小さくするため。
+  - E2E の場面のうち「起動し直す」は `browser.reloadSession()`（tauri-driver がアプリを起動し直す）で、設定とメモは `PIN_MEMO_CONFIG_DIR` の一時フォルダに置く。大きさの変更は端のドラッグの代わりに `e2e_set_size` を使う。
+  - この PC には WebKitWebDriver・tauri-driver がなく、サンドボックスから画面（GTK）も使えないので、E2E はローカルでは流していない（CI で流す）。
+- **反映先**: `package.json`、`pnpm-workspace.yaml`、`stryker.config.json`、`e2e/`、[detailed_design.md](02_design/detailed_design.md) 7 章
+
+## Q-013: 画面と接続層の実装で決めたこと・残ったこと（2026-12-10）
+
+- **相談**: 段階 5（画面）・6（接続層）の実装中に決めたこと。ユーザーは不在のため、無難な方を選んでここに残す。
+- **決定**:
+  - core の `AutoSave::submit` は、仕様（`spec/AutoSave.tla`）と違い、`Flush` のあとに遅れて届いた要求も（終わる前なら）受け付ける。接続層が 2 秒待ちきれずに先へ進んだあとに届くのは、より新しい中身なので、受け付けても困らない。仕様の側は「Flush のあと画面は送らない」前提のままにし、画面は `freeze()` で入力を止めて前提を守る。
+  - 終了のとき、書き込みが失敗し続けると終われないので、書き終えるのを待つのは 10 秒までにした（画面の Flush を待つのは 2 秒）。上限を過ぎたら、ログに残して終わる（詳細設計 3.2）。
+  - `save-error` の中身を `{ message: string | null }` にし、失敗のあと書けたら `null` でバーの知らせを消す。
+  - `load_memo` は `{ text, notice }` を返す。読めないメモを退避したときは `notice` でバーに知らせる。退避もできなければ起動を止める（空で始めると上書きしてしまうため）。
+  - バーの知らせは 1 つだけ出す。優先は保存の失敗 → キーの登録の失敗 → 読み込みの失敗・退避。
+  - `update_settings` は、検証に通らない項目だけ今の値のままにし、ほかの項目は保存する。誤りは設定画面の下に出す。
+  - Alt+F4 などでメモウィンドウを閉じようとされたら、閉じずに隠す（終了はトレイから。F-011）。
+  - 設定ウィンドウは値を変えるとすぐに保存する（保存ボタンは置かない）。
+  - 書き込み役（`saver.rs`）は Tauri に依存しない形にし、知らせは関数で外へ出す。接続層の中で唯一、Rust のテストで確かめられる部分を増やすため。
+- **残ったこと（未決）**:
+  - 既定のキー Win+Shift+E が Windows で重ならないか（要件の未決事項 1。実機の確認リストに入れた）。
+  - アプリを実際に起動しての確認と E2E は、この PC のサンドボックスでは画面（GTK）が使えず、WebKitWebDriver・tauri-driver もないため流していない。CI の e2e の仕事で初めて流れる。
+  - actionlint は流せていない（取得に要る proxy.golang.org が許可されていない）。cargo-deny の版がローカル（0.19.0）と CI の Action（0.22.0）で違う。`deny.toml` の unmaintained を `"workspace"`（直接の依存だけ拒否）にした点も、ユーザーの確認が要る。
+  - `git branch -m` で名前を変えたときの `branch.kip2/initial-impl.base` の設定が `.git/config` に残っている（サンドボックスから書けない）。
+- **反映先**: [detailed_design.md](02_design/detailed_design.md) 2.3・3.1・3.2・6 章、[03_usage.md](03_usage.md)
+
+## Q-015: PR 2 の最初の CI で落ちた 3 つの仕事（2026-12-10）
+
+- **相談**: PR 2 の CI（run 48437806037）で `test-rust (windows-2025)`・`e2e (ubuntu-24.04)`・`e2e (windows-2025)` が落ちた。
+- **原因と決定**:
+  - `test-rust (windows)`: 接続層のテストが保存先に `/memo` を使っていた。Windows では絶対パスではないので、core の検証に通らなかった。テストの保存先を一時フォルダ（OS ごとの絶対パス）にした。
+  - `e2e (ubuntu)`: 7 つの場面のうち「入力して起動し直すと残る」だけが落ちた。改行を含む文字をドライバーから打つと、本文に入る値が期待の文字列とずれうる。そこで 1 行の文字を打ち、本文に実際に入った値とディスクを比べるようにした。落ちたときは、最後のディスクの状態をメッセージに出す。
+  - `e2e (windows)`: `DevToolsActivePort file doesn't exist` でセッションを作れなかった（アプリの WebView2 が立ち上がらなかった）。ログからは原因が分からないので、E2E の前にアプリを単独で 10 秒起動し、出力と終了コードを出す段を CI に足した（Windows だけ。出力は `e2e/.artifacts/` にも残る）。
+- **2 回目の CI（run 48439225467）**: test-rust (windows) と e2e (ubuntu) は通った。e2e (windows) は同じ `DevToolsActivePort` で落ちた。アプリは単独なら 10 秒動き続け（出力なし）、Edge と msedgedriver の版も合っていた（158.0.4370.45）。つまり、アプリが落ちているのではなく、msedgedriver と WebView2 のつなぎで止まっている。
+  - 切り分けのため、msedgedriver を `--verbose --log-path` 付きの包み（`--native-driver`）で動かし、記録を `e2e/.artifacts/msedgedriver.log` に残して、失敗したときはログに出す。WebView2 Runtime の版も出す（Edge とは別に更新されるため）。`e2e/wdio.conf.ts` は環境変数 `TAURI_NATIVE_DRIVER` があれば tauri-driver に渡す。
+  - 起動の確かめの段は、WebView2 の子プロセスも残さないよう、プロセスの木ごと止める。
+- **3 回目の CI（run 48440539500）**: e2e (windows) だけが同じ理由で落ちた。Edge・msedgedriver・WebView2 Runtime の版はすべて 158.0.4370.61 で一致。msedgedriver の記録では、アプリを起動したあと 60 秒デバッグ用の口（DevTools）に繋がらず、`Failed to connect to msedge` で止めていた。アプリの WebView2 が、msedgedriver が環境変数で渡すデバッグ用の引数を受け取っていないとみられる。wry の WebView2 の作り方は Tauri の既定どおりで、このアプリ固有の設定はない。
+  - 切り分けのため、起動の確かめの段で `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` を付けて起動し、ポートに繋がるかと、WebView2 のブラウザーのプロセスの実際の引数を出す。
+- **4 回目の CI（run 48441793386）で分かった原因**: 環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` を付けて起動しても、WebView2 のブラウザーのプロセス（`msedgewebview2.exe` 158.0.4370.45）の引数に `--remote-debugging-port` がなく、ポートにも繋がらなかった。引数にあったのは wry が `AdditionalBrowserArguments` で渡す `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required` だけ。つまり、この版の WebView2 では、アプリが引数を明示すると環境変数が無視される。msedgedriver はこの環境変数でデバッグ用の口を開かせるので、DevToolsActivePort ができずに失敗する。アプリ固有の設定ではなく、Tauri（wry）の既定の作り方と WebView2 の組み合わせの問題。
+- **決定: 道 1（アプリ側で直す）**（ユーザーの答え「直せるなら直してほしい」）。ほかの道（`e2e (windows)` を `ci-ok` の必須から外す、実機の確認リストで代える）は採らなかった。
+  - メモと設定のウィンドウの属性を `tauri.conf.json` の `app.windows`（`create: false`）にまとめ、リリースと E2E の両方の組み立てで `WebviewWindowBuilder::from_config` から作る（属性を 1 か所にまとめ、設定ファイルとコードの食い違いを防ぐ）。
+  - feature `e2e` の組み立てだけ、環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` の中身を wry の既定の引数につなげて `additional_browser_args` に渡す。`--user-data-dir` は引数から外して `data_directory` に渡し、msedgedriver が `DevToolsActivePort` を探す場所と合わせる（`src-tauri/src/browser_args.rs`）。環境変数がないとき（リリース、Linux）は何もしない。
+  - これで Windows の E2E が WebDriver に繋がり、7 場面のうち 6 つが通った。残る「画面の中央に出る」は 8 ピクセルずれていた。Windows の枠なし・影ありのウィンドウには大きさを変えるための見えない枠があり、`set_position` が外枠を置くので、見える部分が枠の幅だけずれていた（アプリの不具合）。配置のあとに `inner_position` と `outer_position` の差を引いて置き直すようにし、E2E も見える部分で測るようにした。
+  - 5 回目の CI（run 48444384867）で、`e2e (windows-2025)` を含むすべての仕事と `ci-ok` が通った。
+  - 切り分けのために足した CI の段（Windows でアプリを単独で起動して確かめる段、msedgedriver の詳しい記録、WebView2 の版）は、次に落ちたときの手がかりとして残す。
+  - Tauri（wry）への報告は検討の余地がある（WebView2 158 で、アプリが引数を明示すると環境変数が無視される件）。
+- **反映先**: `src-tauri/src/commands.rs`・`window.rs`・`browser_args.rs`・`e2e.rs`、`src-tauri/tauri.conf.json`、`e2e/`、`.github/workflows/ci.yml`、[detailed_design.md](02_design/detailed_design.md) 2.2・3.4

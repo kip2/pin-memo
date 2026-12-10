@@ -1,0 +1,117 @@
+/* メモウィンドウ。色は controller が CSS 変数で当てる（themes.ts の themeVars）。 */
+:root {
+  --bg: rgba(255, 255, 255, 1);
+  --fg: #000000;
+  --bar: rgba(242, 242, 242, 1);
+  --bar-fg: #000000;
+  --accent: #1a56db;
+  --font-size: 14px;
+  --font-family: system-ui, "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+  --bar-height: 24px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  /* 透明度は背景色だけに当てるので、ウィンドウ自体は透明にしておく */
+  background: transparent;
+}
+
+.memo {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 var(--bar-height);
+  padding: 0 4px 0 8px;
+  background: var(--bar);
+  color: var(--bar-fg);
+  font:
+    12px / 1 system-ui,
+    "Segoe UI",
+    "Yu Gothic UI",
+    sans-serif;
+  user-select: none;
+  cursor: grab;
+}
+
+.bar__hotkey {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.bar__notice {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.bar__notice[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
+.bar__gear {
+  flex: 0 0 auto;
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.bar__gear:hover {
+  background: color-mix(in srgb, var(--bar-fg) 15%, transparent);
+}
+
+.bar__gear:focus-visible {
+  outline: 2px solid var(--bar-fg);
+  outline-offset: -2px;
+}
+
+.memo__text {
+  flex: 1 1 auto;
+  width: 100%;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--fg);
+  caret-color: var(--accent);
+  font-family: var(--font-family);
+  font-size: var(--font-size);
+  line-height: 1.5;
+}
+
+.memo__text:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.memo__text::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--fg);
+}

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 25b986036cfba164394e5fed7971c8c8fa219e46f2f0a30dd3f910f975703141 # shrinks to (initial_state, transitions, seen_counter) = (Model { editor: "", visible: true, font_size: 14, dir: 0 }, [Type("\n"), QuitRestart, ChangeDir(1)], None)

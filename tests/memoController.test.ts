@@ -1,0 +1,380 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { resolveScheme } from '../src/lib/appearance';
+import { AUTOSAVE_DELAY_MS } from '../src/lib/autosave';
+import { hotkeyLabel } from '../src/lib/hotkeyLabel';
+import { DEFAULT_SETTINGS, type Settings } from '../src/lib/settings';
+import { findTheme, THEMES, themeVars } from '../src/lib/themes';
+import {
+  createMemoController,
+  HOTKEY_FAILED_NOTICE,
+  LOAD_FAILED_NOTICE,
+  type MemoController,
+  type MemoView,
+  SAVE_FAILED_PREFIX,
+} from '../src/memo/controller';
+import { type FakeBackend, fakeBackend } from './helpers/fakeBackend';
+import { type FakeTimers, fakeTimers } from './helpers/fakeTimers';
+
+interface RecordedView extends MemoView {
+  text: string | null;
+  label: string;
+  notice: string | null;
+  vars: Record<string, string>;
+  fontSize: number;
+  fontFamily: string;
+  readOnly: boolean;
+}
+
+function recordedView(): RecordedView {
+  const v: RecordedView = {
+    text: null,
+    label: '',
+    notice: null,
+    vars: {},
+    fontSize: 0,
+    fontFamily: '',
+    readOnly: false,
+    setText: (t) => {
+      v.text = t;
+    },
+    setHotkeyLabel: (l) => {
+      v.label = l;
+    },
+    setNotice: (n) => {
+      v.notice = n;
+    },
+    applyStyle: (vars, size, family) => {
+      v.vars = vars;
+      v.fontSize = size;
+      v.fontFamily = family;
+    },
+    setReadOnly: (r) => {
+      v.readOnly = r;
+    },
+  };
+  return v;
+}
+
+interface Real {
+  c: MemoController;
+  view: RecordedView;
+  backend: FakeBackend;
+  timers: FakeTimers;
+}
+
+async function started(memo: string | Error = '前のメモ', osDark = false): Promise<Real> {
+  const view = recordedView();
+  const backend = fakeBackend();
+  backend.memo = memo;
+  const timers = fakeTimers();
+  const c = createMemoController({ view, backend, platform: 'windows', osDark, timers });
+  await c.start();
+  return { c, view, backend, timers };
+}
+
+const flushMicrotasks = () => new Promise((r) => setTimeout(r, 0));
+
+describe('メモ画面の動き（例）', () => {
+  it('起動: 本文・キーの表示・配色を出し、入力を受け付ける', async () => {
+    const { view } = await started('こんにちは');
+    expect(view.text).toBe('こんにちは');
+    expect(view.label).toBe('Win+Shift+E');
+    expect(view.notice).toBeNull();
+    expect(view.readOnly).toBe(false);
+    expect(view.vars['--bg']).toBe('rgba(255, 255, 255, 1)');
+    expect(view.fontSize).toBe(14);
+  });
+
+  it('読み込めなかったら、上書きしないよう入力を止めて知らせる', async () => {
+    const { view, c, backend, timers } = await started(new Error('読めない'));
+    expect(view.readOnly).toBe(true);
+    expect(view.notice).toBe(LOAD_FAILED_NOTICE);
+    c.input('x');
+    timers.advance(AUTOSAVE_DELAY_MS);
+    expect(backend.saved).toEqual([]);
+    // 終了を求められても待たせない
+    await backend.emit('flush-request', { reason: 'quit' });
+    expect(backend.flushDoneCount).toBe(1);
+  });
+
+  it('読めなかったメモを退避したときは、知らせを出して空で始める', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    backend.loadNotice = '退避しました';
+    const c = createMemoController({
+      view,
+      backend,
+      platform: 'windows',
+      osDark: false,
+      timers: fakeTimers(),
+    });
+    await c.start();
+    expect(view.notice).toBe('退避しました');
+    expect(view.text).toBe('');
+    expect(view.readOnly).toBe(false);
+  });
+
+  it('OS がダークになったら、両方を持つテーマはダークに切り替わる（F-014）', async () => {
+    const { view, c } = await started();
+    c.setOsDark(true);
+    expect(view.vars['--bg']).toBe('rgba(0, 0, 0, 1)');
+  });
+
+  it('歯車で設定を開く', async () => {
+    const { c, backend } = await started();
+    await c.openSettings();
+    expect(backend.openSettingsCount).toBe(1);
+  });
+
+  it('保存の要求が失敗したら知らせる', async () => {
+    const { c, backend, view, timers } = await started();
+    backend.saveMemo = () => Promise.reject(new Error('busy'));
+    c.input('x');
+    timers.advance(AUTOSAVE_DELAY_MS);
+    await flushMicrotasks();
+    expect(view.notice).toBe(`${SAVE_FAILED_PREFIX}: Error: busy`);
+  });
+
+  it('読み込みの前に隠す・終了を求められても落ちない', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    let release: () => void = () => {};
+    backend.loadMemo = () =>
+      new Promise((r) => {
+        release = () => r({ text: 'あと', notice: null });
+      });
+    const c = createMemoController({
+      view,
+      backend,
+      platform: 'windows',
+      osDark: false,
+      timers: fakeTimers(),
+    });
+    const starting = c.start();
+    await flushMicrotasks();
+    await backend.emit('flush-request', { reason: 'hide' });
+    expect(backend.saved).toEqual([]);
+    expect(backend.flushDoneCount).toBe(0);
+    await backend.emit('flush-request', { reason: 'quit' });
+    expect(backend.flushDoneCount).toBe(1);
+    release();
+    await starting;
+  });
+
+  it('起動直後は知らせがなく、キーの状態が取れなければ設定のキーを出す', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    backend.hotkeyStatus = () => Promise.reject(new Error('x'));
+    backend.settings = { ...DEFAULT_SETTINGS, hotkey: 'Ctrl+Alt+M' };
+    const c = createMemoController({
+      view,
+      backend,
+      platform: 'windows',
+      osDark: false,
+      timers: fakeTimers(),
+    });
+    await c.start();
+    expect(view.label).toBe('Ctrl+Alt+M');
+    expect(view.notice).toBeNull();
+  });
+
+  it('dispose で知らせの待ち受けをやめる', async () => {
+    const { c, backend } = await started();
+    expect(backend.listenerCount()).toBe(4);
+    c.dispose();
+    expect(backend.listenerCount()).toBe(0);
+  });
+});
+
+// ---- モデルベーステスト（fast-check の commands） ----
+
+interface Model {
+  lastTyped: string;
+  dirty: boolean;
+  savedCount: number;
+  hotkey: string;
+  registered: boolean;
+  saveError: string | null;
+  settings: Settings;
+  osDark: boolean;
+  frozen: boolean;
+  flushDone: number;
+}
+
+function expectedNotice(m: Model): string | null {
+  if (m.saveError !== null) return `${SAVE_FAILED_PREFIX}: ${m.saveError}`;
+  if (!m.registered) return HOTKEY_FAILED_NOTICE;
+  return null;
+}
+
+function checkCommon(m: Model, r: Real) {
+  expect(r.view.notice).toBe(expectedNotice(m));
+  expect(r.view.label).toBe(hotkeyLabel(m.hotkey, 'windows'));
+  expect(r.view.readOnly).toBe(m.frozen);
+  expect(r.backend.saved.length).toBe(m.savedCount);
+  if (m.savedCount > 0 && !m.dirty) expect(r.backend.saved.at(-1)).toBe(m.lastTyped);
+  expect(r.backend.flushDoneCount).toBe(m.flushDone);
+  expect(r.c.isFrozen()).toBe(m.frozen);
+  const theme = findTheme(m.settings.theme);
+  const { scheme } = resolveScheme(m.settings.appearance, m.osDark, theme);
+  expect(r.view.vars).toEqual(themeVars(theme, scheme, m.settings.opacity));
+  expect(r.view.fontSize).toBe(m.settings.fontSize);
+}
+
+type Cmd = fc.AsyncCommand<Model, Real>;
+
+class TypeCmd implements Cmd {
+  constructor(readonly text: string) {}
+  check = () => true;
+  async run(m: Model, r: Real) {
+    r.c.input(this.text);
+    if (!m.frozen) {
+      m.lastTyped = this.text;
+      m.dirty = true;
+    }
+    checkCommon(m, r);
+  }
+  toString = () => `Type(${JSON.stringify(this.text)})`;
+}
+
+class TickCmd implements Cmd {
+  constructor(readonly ms: number) {}
+  check = () => true;
+  async run(m: Model, r: Real) {
+    r.timers.advance(this.ms);
+    await flushMicrotasks();
+    if (m.dirty && this.ms >= AUTOSAVE_DELAY_MS) {
+      m.dirty = false;
+      m.savedCount++;
+    }
+    checkCommon(m, r);
+  }
+  toString = () => `Tick(${this.ms})`;
+}
+
+class HideCmd implements Cmd {
+  check = () => true;
+  async run(m: Model, r: Real) {
+    await r.backend.emit('flush-request', { reason: 'hide' });
+    if (m.dirty) {
+      m.dirty = false;
+      m.savedCount++;
+    }
+    checkCommon(m, r);
+  }
+  toString = () => 'Hide';
+}
+
+class QuitCmd implements Cmd {
+  check = () => true;
+  async run(m: Model, r: Real) {
+    await r.backend.emit('flush-request', { reason: 'quit' });
+    if (!m.frozen) {
+      m.savedCount++;
+      m.dirty = false;
+      m.frozen = true;
+      m.flushDone++;
+      // 終了の Flush のあと、ディスクへ送った最後の中身は最後に入力した中身（QuitSavesLatest）
+      expect(r.backend.saved.at(-1)).toBe(m.lastTyped);
+    }
+    checkCommon(m, r);
+  }
+  toString = () => 'Quit';
+}
+
+class HotkeyCmd implements Cmd {
+  constructor(
+    readonly hotkey: string,
+    readonly registered: boolean,
+  ) {}
+  check = () => true;
+  async run(m: Model, r: Real) {
+    await r.backend.emit('hotkey-status', { hotkey: this.hotkey, registered: this.registered });
+    m.hotkey = this.hotkey;
+    m.registered = this.registered;
+    checkCommon(m, r);
+  }
+  toString = () => `Hotkey(${this.hotkey}, ${this.registered})`;
+}
+
+class SaveErrorCmd implements Cmd {
+  constructor(readonly message: string | null) {}
+  check = () => true;
+  async run(m: Model, r: Real) {
+    await r.backend.emit('save-error', { message: this.message });
+    m.saveError = this.message;
+    checkCommon(m, r);
+  }
+  toString = () => `SaveError(${this.message})`;
+}
+
+class SettingsCmd implements Cmd {
+  constructor(readonly settings: Settings) {}
+  check = () => true;
+  async run(m: Model, r: Real) {
+    await r.backend.emit('settings-changed', this.settings);
+    m.settings = this.settings;
+    checkCommon(m, r);
+  }
+  toString = () =>
+    `Settings(${this.settings.theme}, ${this.settings.appearance}, ${this.settings.opacity})`;
+}
+
+class OsDarkCmd implements Cmd {
+  constructor(readonly dark: boolean) {}
+  check = () => true;
+  async run(m: Model, r: Real) {
+    r.c.setOsDark(this.dark);
+    m.osDark = this.dark;
+    checkCommon(m, r);
+  }
+  toString = () => `OsDark(${this.dark})`;
+}
+
+const settingsArb = fc
+  .record({
+    theme: fc.constantFrom(...THEMES.map((t) => t.id)),
+    appearance: fc.constantFrom('system' as const, 'light' as const, 'dark' as const),
+    opacity: fc.integer({ min: 30, max: 100 }),
+    fontSize: fc.integer({ min: 10, max: 32 }),
+  })
+  .map((p) => ({ ...DEFAULT_SETTINGS, ...p }));
+
+const commands = [
+  fc.string({ maxLength: 4 }).map((t) => new TypeCmd(t)),
+  fc.constantFrom(100, AUTOSAVE_DELAY_MS, 2000).map((ms) => new TickCmd(ms)),
+  fc.constant(new HideCmd()),
+  fc.constant(new QuitCmd()),
+  fc
+    .tuple(fc.constantFrom('Super+Shift+E', 'Ctrl+Alt+M', 'Super+Shift+W'), fc.boolean())
+    .map(([h, ok]) => new HotkeyCmd(h, ok)),
+  fc.option(fc.constantFrom('disk full', 'denied'), { nil: null }).map((m) => new SaveErrorCmd(m)),
+  settingsArb.map((s) => new SettingsCmd(s)),
+  fc.boolean().map((d) => new OsDarkCmd(d)),
+];
+
+describe('メモ画面の動き（モデルベース）', () => {
+  it('どんな操作の並びでも、表示・知らせ・保存がモデルと一致する', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.commands(commands, { maxCommands: 30 }), async (cmds) => {
+        const real = await started('起動時');
+        const model: Model = {
+          lastTyped: '起動時',
+          dirty: false,
+          savedCount: 0,
+          hotkey: DEFAULT_SETTINGS.hotkey,
+          registered: true,
+          saveError: null,
+          settings: DEFAULT_SETTINGS,
+          osDark: false,
+          frozen: false,
+          flushDone: 0,
+        };
+        await fc.asyncModelRun(() => ({ model, real }), cmds);
+        real.c.dispose();
+      }),
+      { numRuns: 200 },
+    );
+  });
+});

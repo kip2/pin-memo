@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 最終更新 | 2026-12-09 |
+| 最終更新 | 2026-12-10 |
 
 ## 1. 開発環境で Claude Code を使う
 
@@ -38,18 +38,77 @@ gh pr create --base develop --fill
 | socat | サンドボックスのネットワーク中継 | `socat -V` |
 | jq | 安全フックの JSON 解析 | `jq --version` |
 | gh | GitHub の操作 | `gh --version` |
-| （アプリ用は未定） | | |
+| Rust（rustup） | core と接続層 | `cargo --version` |
+| Node.js 24 以上・pnpm 12 | 画面・テスト・E2E | `node --version`、`pnpm --version` |
+| webkit2gtk-4.1 など | Linux で Tauri を組み立てる | `pkg-config --modversion webkit2gtk-4.1` |
+| Java 11 以上 | TLA+ の検査（TLC） | `java -version` |
+| WebKitWebDriver（Linux）・tauri-driver | E2E（ローカルで流すときだけ） | `which WebKitWebDriver tauri-driver` |
 
 ## 4. セットアップ
 
-（アプリの内容が決まったら記入）
-
-1. `env.example` を `.env` にコピーし、値を設定する（`.env` はコミットしない）。
-2. （未定）
+1. 依存を入れる: `pnpm install`（Rust の依存は初回の `cargo build` で取得する）。
+2. サンドボックスの中で `~/.cargo` に書けないときは、`export CARGO_HOME=$PWD/.cargo-home` にしてから cargo を使う（`.cargo-home/` は git に入れない）。
+3. pnpm がストアのロックで失敗するときは、`export XDG_RUNTIME_DIR=$TMPDIR/xdgrt; mkdir -p $XDG_RUNTIME_DIR` にしてから使う。
+4. アプリは秘密情報を使わないので、`.env` は要らない。
 
 ## 5. 起動・停止
 
-（未定）
+### 5.1 アプリの使い方
+
+- 起動すると、マウスのある画面の中央にメモが出る（常に最前面、枠なし）。大きさは前回のまま。
+- 上のバーをつかむと動かせる。端をドラッグすると大きさを変えられる。
+- 本文は入力が止まって 0.5 秒で自動で保存される。隠す・終了のときはすぐ保存する。
+- 表示・非表示: 既定は **Win+Shift+E**（バーにいつも出ている）。タスクトレイのアイコンの左クリックでも切り替わる。
+- 設定: バーの歯車、またはトレイの右クリック →「設定を開く」。値を変えるとすぐに保存・反映される（保存ボタンはない）。
+  - 付箋の色（シンプルな色 10 色と人気のテーマ 9 つ）、表示モード（システムに合わせる・ライト・ダーク）、表示・非表示のキー（欄を選んでキーを押す）、保存先、文字の大きさ（10〜32）、フォント、透明度（30〜100%）、Windows の起動時に起動するか。
+  - Nord と Osaka Jade はダークだけのテーマで、表示モードにかかわらずダークで出る。
+- 終了: トレイの右クリック →「終了」。メモウィンドウに閉じるボタンはない。
+- 保存先: 既定はアプリのデータフォルダ（Windows は `%APPDATA%\com.pinmemo.app\memo.txt`）。設定は `%APPDATA%\com.pinmemo.app\settings.json`。
+
+### 5.2 開発のしかた
+
+```bash
+pnpm tauri dev                                        # 画面の開発サーバー＋アプリ（変更をすぐ反映）
+pnpm tauri build                                      # リリース版（Windows では NSIS のインストーラー）
+pnpm tauri build --debug --no-bundle --features e2e   # E2E 用（テスト用のコマンド入り。配らない）
+```
+
+### 5.3 テストと検査の流し方
+
+CI（`.github/workflows/ci.yml`）と同じものをローカルで流せる。
+
+| 検査 | コマンド |
+|---|---|
+| Rust の書式 | `cargo fmt --all --check` |
+| Rust の静的検査 | `cargo clippy --workspace --all-targets -- -D warnings`（`-p pin-memo --features e2e` も） |
+| Rust のテスト（ユニット・結合・プロパティ・モデル） | `cargo test --workspace` |
+| TypeScript の型検査（`e2e/` も） | `pnpm typecheck` |
+| 書式・静的検査（Biome） | `pnpm lint` |
+| 画面のテスト（Vitest + fast-check） | `pnpm test` |
+| 画面のカバレッジ（下限 80%） | `pnpm test:coverage` |
+| TLA+ の検査 | `scripts/tlc.sh`（7 章） |
+| ミューテーション（画面側） | `pnpm mutation`（レポートは `reports/mutation/mutation.html`） |
+| ミューテーション（core） | `cargo mutants -p pin-memo-core`（cargo-mutants を入れたとき） |
+| E2E | 上の E2E 用の組み立てのあと `pnpm test:e2e`（Linux は WebKitWebDriver と tauri-driver が要る。画面のない環境では `xvfb-run pnpm test:e2e`） |
+
+- E2E の設定とメモは、毎回新しい一時フォルダ（環境変数 `PIN_MEMO_CONFIG_DIR`）に置く。普段使いのメモには触れない。
+- E2E が失敗したときの画面は `e2e/.artifacts/` に残る。
+
+### 5.4 Windows の実機の確認リスト（基本設計 7.5）
+
+自動テストで確かめきれないもの。リリースの前に Windows の実機で確かめる。
+
+- [ ] グローバルホットキー（Win+Shift+E）を押すと、ほかのアプリを使っている最中でも表示・非表示になる
+- [ ] 既定のキーが Windows のほかのショートカットと重ならず、左手だけで押せる（重なれば W・Q・F の順に試し、要件の未決事項 1 を閉じる）
+- [ ] Windows のテーマ（ライト／ダーク）を切り替えると、「システムに合わせる」のメモが起動したまま追いかけて変わる
+- [ ] バーをドラッグして動かせる。本文の上ではドラッグにならず、文字を選べる
+- [ ] ほかのアプリの上に重なっても、メモが常に手前にある（隠して出し直したあとも）
+- [ ] タスクトレイのアイコンの左クリックで表示・非表示、右クリックのメニュー（表示／隠す・設定を開く・終了）が動く
+- [ ] 「Windows の起動時に起動する」を入れると、サインイン時に起動する（外すと起動しない）
+- [ ] 複数の画面で、マウスのある画面の中央に出る。拡大率（125%・150%）の違う画面でも大きさが合う
+- [ ] 透明度を下げても文字は薄くならない
+- [ ] 保存先を OneDrive のフォルダに変えても保存できる
+- [ ] 2 つ目を起動しても増えず、今のメモが前に出る
 
 ## 6. よくあるトラブル
 
@@ -60,3 +119,20 @@ gh pr create --base develop --fill
 | 起動時にサンドボックスのエラーで終了する | `bwrap` / `socat` がない | `sudo pacman -S bubblewrap socat`（自分で実行） |
 | 新しいドメインへの通信で確認が出る（安全モードでは失敗する） | 許可リストにないドメイン | 必要なら safety-rules スキルで許可ドメインに追加する |
 | `pre-push: develop への直接の push は禁止です` | ブランチ運用の保護 | 作業ブランチから PR を出す |
+| バーに「キーを登録できませんでした」と出る | ほかのアプリが同じキーを使っている | 設定でほかのキーを選ぶ |
+| バーに「保存できませんでした」と出る | 保存先に書けない（読み取り専用・ネットワークの切断など） | 中身は失われていない。書けるようになると 5 秒以内に書き直して消える。続くなら保存先を変える |
+| 起動時に「メモを読めなかったので … に退避しました」と出る | `memo.txt` が UTF-8 でない・読めない | 退避したファイル（`memo.txt.unreadable-<時刻>`）を開いて中身を戻す |
+| `pnpm install` が `ERR_PNPM_IGNORED_BUILDS` で止まる | インストール時スクリプトを許すかが決まっていない依存がある | `pnpm-workspace.yaml` の `allowBuilds` に、走らせるか（true/false）を足す |
+| `pnpm mutation` が `.bash_profile` のコピーで止まる | Claude Code のサンドボックスの目印のファイル | `stryker.config.json` の `ignorePatterns` で写すものを絞っている。足したファイルがテストに要るなら許可リストに足す |
+
+## 7. TLA+ の検査の流し方
+
+自動保存の仕様（`spec/AutoSave.tla`）を TLC で調べる。Java 11 以上と curl が要る。
+
+```bash
+scripts/tlc.sh            # spec/AutoSave.tla を spec/AutoSave.cfg で調べる
+```
+
+- 初回は tla2tools.jar（v1.7.4、版は固定）を GitHub Releases から `.tools/` に取得し、SHA-256 を確かめる。合わなければ止まる。`.tools/` は git に入れない。
+- 不変条件・性質の違反やデッドロックがあれば、反例の並びを表示して 0 以外で終わる。CI の `tla` の仕事も同じスクリプトを使う。
+- jar の版を上げるときは、`scripts/tlc.sh` の `TLA_VERSION` と `TLA_SHA256` を一緒に直す。

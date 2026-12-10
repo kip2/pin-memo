@@ -1,0 +1,100 @@
+// テーマの配色（F-015）。値は themes.json にあり、core（Rust）も同じファイルの ID を使う。
+import data from '../../themes.json';
+
+export type Scheme = 'light' | 'dark';
+
+export interface Palette {
+  label: string;
+  bg: string;
+  fg: string;
+  bar: string;
+  barFg: string;
+  accent: string;
+}
+
+export interface Theme {
+  id: string;
+  name: string;
+  group: 'simple' | 'popular';
+  source: string;
+  license: string;
+  variants: Partial<Record<Scheme, Palette>>;
+}
+
+export const DEFAULT_THEME_ID = 'mono';
+
+export const THEMES: readonly Theme[] = data.themes as Theme[];
+
+/** ID からテーマを探す。知らない ID は白黒（mono）を返す。 */
+export function findTheme(id: string): Theme {
+  const found = THEMES.find((t) => t.id === id) ?? THEMES.find((t) => t.id === DEFAULT_THEME_ID);
+  if (!found) throw new Error('themes.json に mono がありません');
+  return found;
+}
+
+/** ライトとダークの両方を持つか。 */
+export function hasBothSchemes(theme: Theme): boolean {
+  return theme.variants.light !== undefined && theme.variants.dark !== undefined;
+}
+
+/** 配色を選ぶ。持っていない配色を求められたら、持っている方を返す。 */
+export function paletteFor(theme: Theme, scheme: Scheme): Palette {
+  const p = theme.variants[scheme] ?? theme.variants.light ?? theme.variants.dark;
+  if (!p) throw new Error(`テーマ ${theme.id} に配色がありません`);
+  return p;
+}
+
+const HEX = /^#([0-9a-f]{6})$/i;
+
+/** #rrggbb を [r, g, b]（0〜255）にする。 */
+export function parseHex(hex: string): [number, number, number] {
+  const m = HEX.exec(hex);
+  if (!m?.[1]) throw new Error(`色の形が違います: ${hex}`);
+  const n = Number.parseInt(m[1], 16);
+  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+}
+
+function channel(c: number): number {
+  const s = c / 255;
+  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+
+/** WCAG 2.x の相対輝度。 */
+export function relativeLuminance(hex: string): number {
+  const [r, g, b] = parseHex(hex);
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/** コントラスト比（1〜21）。 */
+export function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  const [hi, lo] = la >= lb ? [la, lb] : [lb, la];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+export const OPACITY_MIN = 30;
+export const OPACITY_MAX = 100;
+
+function rgba(hex: string, alpha: number): string {
+  const [r, g, b] = parseHex(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/**
+ * CSS 変数の組。透明度（%）は背景とバーにだけ当て、文字は不透明のままにする（読みやすさを保つ）。
+ */
+export function themeVars(theme: Theme, scheme: Scheme, opacity: number): Record<string, string> {
+  const p = paletteFor(theme, scheme);
+  const pct = Number.isFinite(opacity)
+    ? Math.min(OPACITY_MAX, Math.max(OPACITY_MIN, Math.round(opacity)))
+    : OPACITY_MAX;
+  const alpha = pct / 100;
+  return {
+    '--bg': rgba(p.bg, alpha),
+    '--fg': p.fg,
+    '--bar': rgba(p.bar, alpha),
+    '--bar-fg': p.barFg,
+    '--accent': p.accent,
+  };
+}
