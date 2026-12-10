@@ -15,6 +15,7 @@ import {
 import { hotkeyFromEvent } from '../lib/hotkeyCapture';
 import { detectPlatform, hotkeyLabel } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
+import { MEMO_SHORTCUTS } from '../lib/memoShortcuts';
 import type { Settings } from '../lib/settings';
 import { type FormField, type FormValues, parseForm, toFormValues } from '../lib/settingsForm';
 import { segmented, swatches, switchInput } from '../lib/settingsWidgets';
@@ -174,6 +175,29 @@ const swatchRow = el(
   themeSwatches.root,
 );
 
+// ショートカットキー（Q-028）: メモの中だけで効くキー。固定なので一覧を見せるだけ
+const shortcutRows = MEMO_SHORTCUTS.map((d) =>
+  el(
+    'div',
+    { className: 'field' },
+    el('span', { className: 'field__label' }, d.label),
+    el(
+      'div',
+      { className: 'field__control' },
+      el('kbd', { className: 'keys', id: `shortcut-${d.action}` }, hotkeyLabel(d.keys, platform)),
+    ),
+  ),
+);
+const shortcutNote = el(
+  'div',
+  { className: 'field' },
+  el(
+    'p',
+    { className: 'field__note' },
+    'メモを選んでいるときに効きます（キーは変えられません）。表示・非表示のキーは「操作・保存・起動」で変えられます',
+  ),
+);
+
 root.append(
   el('h1', {}, '設定'),
   group(
@@ -186,6 +210,7 @@ root.append(
   ),
   group('文字', fields.fontSize.row, fields.fontFamily.row),
   group('操作・保存・起動', fields.hotkey.row, dirField.row, fields.autostart.row),
+  group('ショートカットキー', ...shortcutRows, shortcutNote),
   el('p', { className: 'hint' }, '変更はすぐに保存されます'),
   status,
 );

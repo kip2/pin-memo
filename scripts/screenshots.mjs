@@ -113,7 +113,7 @@ const SCENES = [
     name: 'settings-light-full',
     description: '設定: ライト・下まで（ウィンドウを縦に伸ばして全体を撮る）',
     ...SETTINGS,
-    height: 640,
+    height: 860,
     params: { theme: 'teal', appearance: 'light' },
   },
 ];

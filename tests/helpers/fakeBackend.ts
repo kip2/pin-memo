@@ -17,6 +17,10 @@ export interface FakeBackend extends Backend {
   hotkey: HotkeyStatus;
   updateResult: UpdateResult;
   chooseResult: string | null;
+  alwaysOnTop: boolean;
+  fullscreen: boolean;
+  /** 呼ばれたショートカットの動き（toggleAlwaysOnTop・toggleFullscreen） */
+  toggles: string[];
   emit<E extends keyof BackendEvents>(event: E, payload: BackendEvents[E]): Promise<void>;
   listenerCount(): number;
 }
@@ -36,6 +40,9 @@ export function fakeBackend(): FakeBackend {
     hotkey: { hotkey: DEFAULT_SETTINGS.hotkey, registered: true },
     updateResult: { hotkeyRegistered: true, errors: [] },
     chooseResult: null,
+    alwaysOnTop: true,
+    fullscreen: false,
+    toggles: [],
     async loadMemo() {
       if (b.memo instanceof Error) throw b.memo;
       return { text: b.memo, notice: b.loadNotice };
@@ -65,6 +72,19 @@ export function fakeBackend(): FakeBackend {
     async perfMark(name) {
       b.perfMarks.push(name);
       return b.perfEnabled;
+    },
+    async getAlwaysOnTop() {
+      return b.alwaysOnTop;
+    },
+    async toggleAlwaysOnTop() {
+      b.toggles.push('alwaysOnTop');
+      b.alwaysOnTop = !b.alwaysOnTop;
+      return b.alwaysOnTop;
+    },
+    async toggleFullscreen() {
+      b.toggles.push('fullscreen');
+      b.fullscreen = !b.fullscreen;
+      return b.fullscreen;
     },
     async on(event, handler) {
       const set = handlers.get(event) ?? new Set<Handler>();

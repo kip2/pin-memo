@@ -73,17 +73,37 @@ pub fn perf_mark(name: String) -> bool {
     true
 }
 
+/// 「常に最前面」かどうか（Q-028。画面が状態を出すときに使う）。
+#[tauri::command]
+pub fn get_always_on_top(state: State<'_, AppState>) -> bool {
+    lock(&state.settings).always_on_top
+}
+
+/// 「常に最前面」を切り替える（メモの Ctrl+Alt+T）。切り替えたあとの状態を返す。
+#[tauri::command]
+pub fn toggle_always_on_top<R: Runtime>(app: AppHandle<R>) -> bool {
+    window::toggle_always_on_top(&app)
+}
+
+/// 全画面にする・戻す（メモの F11）。切り替えたあとの状態を返す。
+#[tauri::command]
+pub fn toggle_fullscreen<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
+    window::toggle_fullscreen(&app).ok_or_else(|| "全画面を切り替えられませんでした".to_string())
+}
+
 #[tauri::command]
 pub async fn open_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     window::open_settings(&app).map_err(|e| e.to_string())
 }
 
 /// 検証で問題のあった項目は今の値に戻し、ほかの項目は受け付ける。
-/// 保存先と大きさはここでは変えない（`choose_save_dir`・ウィンドウの大きさで変える）。
+/// 保存先・大きさ・最前面はここでは変えない（`choose_save_dir`・ウィンドウの大きさ・
+/// `toggle_always_on_top` で変える。設定画面が古い値を送っても、切り替えた最前面を戻さないため）。
 pub fn merge_settings(current: &Settings, requested: Settings) -> (Settings, Vec<SettingsError>) {
     let mut next = Settings {
         save_dir: current.save_dir.clone(),
         window_size: current.window_size,
+        always_on_top: current.always_on_top,
         ..requested
     };
     let errors = next.validate().err().unwrap_or_default();
@@ -213,6 +233,23 @@ mod tests {
         assert!(fields.contains(&"fontSize"));
         assert!(fields.contains(&"hotkey"));
         assert!(next.validate().is_ok());
+    }
+
+    #[test]
+    fn always_on_top_is_not_changed_by_the_settings_form() {
+        let current = Settings {
+            always_on_top: false,
+            ..Settings::default()
+        };
+        let requested = Settings {
+            always_on_top: true,
+            opacity: 60,
+            ..Settings::default()
+        };
+        let (next, errors) = merge_settings(&current, requested);
+        assert!(errors.is_empty());
+        assert!(!next.always_on_top);
+        assert_eq!(next.opacity, 60);
     }
 
     #[test]

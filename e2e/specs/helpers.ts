@@ -4,6 +4,8 @@ export interface WindowState {
   visible: boolean;
   alwaysOnTop: boolean;
   decorated: boolean;
+  fullscreen: boolean;
+  settingsVisible: boolean;
   width: number;
   height: number;
   offsetFromCenter: [number, number];
@@ -16,6 +18,7 @@ export interface DiskState {
     fontSize: number;
     fontColor: string;
     autostart: boolean;
+    alwaysOnTop: boolean;
     hotkey: string;
     windowSize: { width: number; height: number };
   };

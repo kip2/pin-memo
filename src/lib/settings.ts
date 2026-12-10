@@ -18,6 +18,8 @@ export interface Settings {
   fontColor: string;
   opacity: number;
   autostart: boolean;
+  /** メモのウィンドウを常に最前面に置くか（F-002。Q-028。切り替えはメモのキー・トレイ） */
+  alwaysOnTop: boolean;
   windowSize: WindowSize;
 }
 
@@ -38,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fontColor: 'theme',
   opacity: 100,
   autostart: false,
+  alwaysOnTop: true,
   windowSize: { width: 320, height: 240 },
 };
 

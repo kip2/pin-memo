@@ -75,8 +75,14 @@ describe('settingsForm（F-013）', () => {
       fontColor: 'theme',
       opacity: 100,
       autostart: false,
+      alwaysOnTop: true,
       windowSize: { width: 320, height: 240 },
     });
+  });
+
+  it('常に最前面はフォームで変えず、今の設定のまま（Q-028）', () => {
+    const r = parseForm(ok, { ...base, alwaysOnTop: false });
+    expect('ok' in r && r.ok.alwaysOnTop).toBe(false);
   });
 
   it('文字の色は theme か #rrggbb（小文字にする）。ほかは弾く（F-016）', () => {

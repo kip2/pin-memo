@@ -1,7 +1,7 @@
 //! アプリの状態（`AppState`）と、設定・メモの置き場所。
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use pin_memo_core::settings::Settings;
@@ -26,6 +26,8 @@ pub struct AppState {
     pub load_notice: Mutex<Option<String>>,
     /// 大きさの保存の間引き（最後の変更だけを保存する）
     pub resize_gen: AtomicU64,
+    /// メモが全画面か（全画面の間は大きさを覚えない。Q-028）
+    pub fullscreen: AtomicBool,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

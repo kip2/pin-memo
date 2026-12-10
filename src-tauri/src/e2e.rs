@@ -15,6 +15,9 @@ pub struct WindowState {
     pub visible: bool,
     pub always_on_top: bool,
     pub decorated: bool,
+    pub fullscreen: bool,
+    /// 設定のウィンドウが開いていて見えているか（閉じていれば false。Q-028）
+    pub settings_visible: bool,
     /// 論理ピクセル
     pub width: f64,
     pub height: f64,
@@ -58,6 +61,10 @@ pub fn e2e_window_state<R: Runtime>(app: AppHandle<R>) -> Result<WindowState, St
         visible: w.is_visible().map_err(e)?,
         always_on_top: w.is_always_on_top().map_err(e)?,
         decorated: w.is_decorated().map_err(e)?,
+        fullscreen: w.is_fullscreen().map_err(e)?,
+        settings_visible: tauri::Manager::get_webview_window(&app, window::SETTINGS)
+            .and_then(|s| s.is_visible().ok())
+            .unwrap_or(false),
         width: inner.width,
         height: inner.height,
         offset_from_center: (wx - cx, wy - cy),

@@ -4,6 +4,7 @@ import { resolveScheme } from '../lib/appearance';
 import { type Autosaver, createAutosaver, type TextSource, type Timers } from '../lib/autosave';
 import { hotkeyLabel, type Platform } from '../lib/hotkeyLabel';
 import type { Backend, HotkeyStatus, Unlisten } from '../lib/ipc';
+import type { MemoShortcut } from '../lib/memoShortcuts';
 import { DEFAULT_SETTINGS, fontStack, type Settings } from '../lib/settings';
 import { findTheme, themeVars } from '../lib/themes';
 
@@ -41,6 +42,8 @@ export interface MemoController {
   input(text: TextSource): void;
   /** 歯車が押された */
   openSettings(): Promise<void>;
+  /** メモの中だけで効くキーが押された（Q-028）。切り替えに失敗しても知らせは出さない */
+  shortcut(action: MemoShortcut): Promise<void>;
   /** OS のライト・ダークが変わった（F-014） */
   setOsDark(dark: boolean): void;
   /** 終了の Flush を終え、入力を止めたか */
@@ -177,6 +180,12 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
       autosaver?.input(text);
     },
     openSettings: () => backend.openSettings(),
+    async shortcut(action) {
+      const run =
+        action === 'alwaysOnTop' ? backend.toggleAlwaysOnTop() : backend.toggleFullscreen();
+      // 状態はトレイ・設定の知らせ（always-on-top-changed）で伝わるので、ここでは待つだけ
+      await run.catch(() => undefined);
+    },
     setOsDark(dark) {
       osDark = dark;
       applySettings(settings);

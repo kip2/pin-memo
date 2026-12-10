@@ -1,5 +1,6 @@
-//! メモウィンドウの表示・非表示・配置・大きさ（F-002・F-007・F-008・F-009）と設定ウィンドウ。
+//! メモウィンドウの表示・非表示・配置・大きさ・最前面・全画面（F-002・F-007・F-008・F-009・F-017）と設定ウィンドウ。
 
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,8 +13,8 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
-use crate::perf;
 use crate::state::{lock, AppState};
+use crate::{perf, tray};
 
 pub const MEMO: &str = "memo";
 pub const SETTINGS: &str = "settings";
@@ -78,11 +79,12 @@ pub fn place_at_startup<R: Runtime>(app: &AppHandle<R>, size: WindowSize) {
     }
 }
 
-fn do_show<R: Runtime>(w: &WebviewWindow<R>) {
+fn do_show<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>) {
     let _ = w.show();
     let _ = w.unminimize();
-    // 隠している間に外れることがあるので、出すたびに最前面を付け直す
-    let _ = w.set_always_on_top(true);
+    // 隠している間に外れることがあるので、出すたびに最前面を付け直す（設定で外していれば外す）
+    let on_top = lock(&app.state::<AppState>().settings).always_on_top;
+    let _ = w.set_always_on_top(on_top);
     let _ = w.set_focus();
 }
 
@@ -90,6 +92,14 @@ fn do_hide<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>) {
     // 待たずに保存してもらう（保存は裏で続く）
     let _ = app.emit_to(MEMO, "flush-request", FlushRequest { reason: "hide" });
     let _ = w.hide();
+    // 設定のウィンドウも消す。メモを出し直しても戻さない（Q-028）。
+    // 隠すのではなく閉じる（破棄する）: 隠している間の常駐メモリに設定の WebView を残さないため（8.1）。
+    // 設定は変えたその場で保存しているので、閉じても失うものはない
+    if let Some(s) = app.get_webview_window(SETTINGS) {
+        if let Err(e) = s.close() {
+            eprintln!("pin-memo: 設定のウィンドウを閉じられませんでした: {e}");
+        }
+    }
 }
 
 /// 表示・非表示を切り替える（ホットキー・トレイ・E2E のコマンドが同じものを呼ぶ）。
@@ -100,7 +110,7 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Option<VisibilityAction> {
     let state = app.state::<AppState>();
     let action = lock(&state.visibility).toggle();
     match action {
-        VisibilityAction::Show => do_show(&w),
+        VisibilityAction::Show => do_show(app, &w),
         VisibilityAction::Hide => do_hide(app, &w),
     }
     Some(action)
@@ -131,10 +141,60 @@ pub fn show<R: Runtime>(app: &AppHandle<R>) {
     let Some(w) = memo(app) else { return };
     let state = app.state::<AppState>();
     if lock(&state.visibility).show().is_some() {
-        do_show(&w);
+        do_show(app, &w);
     } else {
         let _ = w.set_focus();
     }
+}
+
+/// 「常に最前面」を入れる・外す（F-002。Q-028）。設定に保存し、トレイのチェックと画面に知らせる。
+pub fn set_always_on_top<R: Runtime>(app: &AppHandle<R>, on: bool) -> bool {
+    let state = app.state::<AppState>();
+    let next = {
+        let mut s = lock(&state.settings);
+        s.always_on_top = on;
+        s.clone()
+    };
+    if let Some(w) = memo(app) {
+        if let Err(e) = w.set_always_on_top(on) {
+            eprintln!("pin-memo: 最前面を切り替えられませんでした: {e}");
+        }
+    }
+    state.persist_settings(&next);
+    tray::show_always_on_top(app, on);
+    let _ = app.emit("always-on-top-changed", on);
+    let _ = app.emit("settings-changed", &next);
+    on
+}
+
+/// 「常に最前面」を切り替える（メモのキー・トレイのメニューが呼ぶ）。切り替えたあとの状態を返す。
+pub fn toggle_always_on_top<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let now = lock(&app.state::<AppState>().settings).always_on_top;
+    set_always_on_top(app, !now)
+}
+
+/// 全画面にする・戻す（F-017。Q-028）。全画面かどうかは覚えない（起動し直すと戻る）。
+/// 切り替えたあとの状態を返す。
+pub fn toggle_fullscreen<R: Runtime>(app: &AppHandle<R>) -> Option<bool> {
+    let w = memo(app)?;
+    let state = app.state::<AppState>();
+    let next = !w.is_fullscreen().unwrap_or(false);
+    // 全画面の間の大きさは覚えない（Resized より先に印を立てる）
+    if next {
+        state.fullscreen.store(true, Ordering::SeqCst);
+    }
+    if let Err(e) = w.set_fullscreen(next) {
+        eprintln!("pin-memo: 全画面を切り替えられませんでした: {e}");
+        state
+            .fullscreen
+            .store(w.is_fullscreen().unwrap_or(false), Ordering::SeqCst);
+        return None;
+    }
+    if !next {
+        state.fullscreen.store(false, Ordering::SeqCst);
+    }
+    let _ = w.set_focus();
+    Some(next)
 }
 
 /// ウィンドウを作る。属性は tauri.conf.json の `app.windows`（`create: false`）だけに書き、
@@ -196,6 +256,12 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         }
         WindowEvent::Resized(size) => {
             if size.width == 0 || size.height == 0 || window.is_minimized().unwrap_or(false) {
+                return;
+            }
+            // 全画面の大きさは覚えない（戻したときの大きさを覚えておく。Q-028）
+            if app.state::<AppState>().fullscreen.load(Ordering::SeqCst)
+                || window.is_fullscreen().unwrap_or(false)
+            {
                 return;
             }
             let scale = window.scale_factor().unwrap_or(1.0);

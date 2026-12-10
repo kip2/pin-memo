@@ -104,12 +104,12 @@ pin-memo/
 | `saver.rs` | `Mutex<AutoSave>` を持ち、専用のスレッドが書き込みを 1 本ずつ流す（同時に 2 つ書かない）。失敗したら 5 秒後か次の要求で書き直す。知らせは関数で外へ出すので、Tauri なしでテストできる |
 | `state.rs` | `AppState`（設定のフォルダ、既定の保存先、設定、自動起動の鍵、`Saver`、表示の状態、キーの状態、起動時の知らせ） |
 | `quit.rs` | 終了の手順（3.2 末尾） |
-| `window.rs` | ウィンドウの作成（属性は `tauri.conf.json` の `app.windows` に `create: false` で書き、`from_config` で作る。メモも設定も同じ）、表示・非表示（表示し直すときに最前面を付け直す）、起動時の配置（Windows の見えない枠の分を引いて、見える部分を中央に置く）、大きさの変更を間引いて保存（止まって 500 ミリ秒）、設定ウィンドウを開く。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
-| `tray.rs` | トレイのアイコンとメニュー（表示／隠す、設定を開く、終了） |
+| `window.rs` | ウィンドウの作成（属性は `tauri.conf.json` の `app.windows` に `create: false` で書き、`from_config` で作る。メモも設定も同じ）、表示・非表示（表示し直すときに設定の `alwaysOnTop` で最前面を付け直す。隠すときは設定ウィンドウを閉じる）、常に最前面の切り替え（`set_always_on_top`・`toggle_always_on_top`。設定に保存し、トレイのチェックを合わせ、`always-on-top-changed`・`settings-changed` を出す）、全画面の切り替え（`toggle_fullscreen`。全画面の間は `AppState.fullscreen` を立て、`Resized` で大きさを覚えない）、起動時の配置（Windows の見えない枠の分を引いて、見える部分を中央に置く）、大きさの変更を間引いて保存（止まって 500 ミリ秒）、設定ウィンドウを開く。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
+| `tray.rs` | トレイのアイコンとメニュー（表示／隠す、常に最前面（`CheckMenuItem`。状態として持ち、`show_always_on_top` でチェックを合わせる）、設定を開く、終了） |
 | `shortcut.rs` | core の `Hotkey` を Tauri の `Shortcut` に変えて登録。失敗したら知らせを出す |
 | `browser_args.rs` | feature `e2e` のときだけ。環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`（msedgedriver が渡す）を wry の既定の引数につなげて `additional_browser_args` に、`--user-data-dir` は `data_directory` に渡す。WebView2 はアプリが引数を明示すると環境変数を無視するため（Q&A Q-015） |
 | `perf.rs` | 環境変数 `PIN_MEMO_PERF=1` のときだけ、時間を設定のフォルダの `perf.log` に書く（8.2）。オフのときは何もしない。Tauri に依存しない |
-| `e2e.rs` | feature `e2e` のときだけ。`e2e_toggle_visibility`（ホットキー・トレイと同じ処理）、`e2e_window_state`（表示・最前面・枠・大きさ・中央からのずれ）、`e2e_disk_state`（ディスクのメモと設定）、`e2e_set_size`（端のドラッグの代わり）を提供する |
+| `e2e.rs` | feature `e2e` のときだけ。`e2e_toggle_visibility`（ホットキー・トレイと同じ処理）、`e2e_window_state`（表示・最前面・枠・全画面・設定ウィンドウが見えているか・大きさ・中央からのずれ）、`e2e_disk_state`（ディスクのメモと設定）、`e2e_set_size`（端のドラッグの代わり）を提供する |
 
 ### 2.3 画面
 
@@ -123,8 +123,9 @@ pin-memo/
 | `settingsWidgets.ts` | 設定画面の部品（Q-024） | `segmented(id, labelledBy, choices)`（切り替えボタン。ラジオボタンの組で、各ボタンの id は `<id>-<値>`）、`swatches(id, labelledBy, items)`（丸い色見本。ラジオボタンの組。`.setColors(colors)` で塗り直す）、`switchInput(id)`（`role="switch"` のチェックボックス）。組は `.value`（選ばれた値。なければ `''`。知らない値を入れるとどれも選ばない）と `.onChange(fn)`（利用者が選び直したときだけ呼ぶ） |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
+| `memoShortcuts.ts` | メモの中だけで効くキー（Q-028）。固定 | `MEMO_SHORTCUTS`（`{ action, keys, label }[]`。`alwaysOnTop`: `Ctrl+Alt+T`、`fullscreen`: `F11`。設定画面の一覧にも使う）、`memoShortcutFromEvent(ev) -> 'alwaysOnTop' \| 'fullscreen' \| null`（物理キー `code` で見て、修飾キーがちょうどその組み合わせのときだけ）。`memo/main.ts` が `document` の `keydown`（IME の変換中と押しっぱなしの繰り返しは除く）で呼び、当たれば既定の動きを止めて `controller.shortcut(action)` |
 | `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま） |
-| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice`・`applyStyle`・`setReadOnly` |
+| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.shortcut(action)`（`toggle_always_on_top` か `toggle_fullscreen` を呼ぶ。失敗しても知らせは出さない）、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice`・`applyStyle`・`setReadOnly` |
 
 メモ画面の決めごと（`memo/controller.ts`）:
 
@@ -146,11 +147,11 @@ pin-memo/
 
 設定画面の見た目（`settings/main.ts`・`styles/settings.css`、Q-024）:
 
-- 項目を「見た目」（付箋の色・色見本・表示モード・文字の色・透明度）、「文字」（大きさ・フォント）、「操作・保存・起動」（表示・非表示のキー・保存先・Windows の起動時に起動する）のまとまりに分け、それぞれを角丸 8px の、区切り線の並ぶリストにする。注意やエラーは項目の下に出す。最後に「変更はすぐに保存されます」の一言と、保存の結果（`#status`）。
+- 項目を「見た目」（付箋の色・色見本・表示モード・文字の色・透明度）、「文字」（大きさ・フォント）、「操作・保存・起動」（表示・非表示のキー・保存先・Windows の起動時に起動する）、「ショートカットキー」（メモの中だけで効くキーの一覧。`MEMO_SHORTCUTS` を `hotkeyLabel` で表示し、`<kbd class="keys">` の札で読むだけ。Q-028）のまとまりに分け、それぞれを角丸 8px の、区切り線の並ぶリストにする。注意やエラーは項目の下に出す。最後に「変更はすぐに保存されます」の一言と、保存の結果（`#status`）。
 - 付箋の色は `select`（`#theme`。人気のテーマもここから）を残し、その下にシンプルな 10 色の丸い色見本（`#theme-swatches`）を並べる。見本の色は、今の表示モード（「システム」なら OS）での各テーマの `bg`。OS のライト・ダークが変わったら塗り直す。見本を選ぶと `#theme` を同じ値にして保存する。人気のテーマを選んでいるときは、どの見本も選ばない。
 - 表示モードは 3 つの切り替えボタン（`#appearance`、各ボタンは `#appearance-system`・`-light`・`-dark`）。自動起動はスイッチ（`#autostart`）。どちらもブラウザ標準の入力なので、キーボード（矢印キー・Space）で操作できる。
 - 色は OS のライト・ダークに合わせる（`prefers-color-scheme`）。地・カード・線・文字は無彩色、強調色は `themes.json` のティールの `accent`（ライト `#0f766e`・ダーク `#5eead4`）。入力・ボタン・切り替えボタン・色見本の `:focus-visible` には 2px の枠を出す（消さない）。
-- 設定の値と保存の形（`settings.json`）は変えない。
+- 設定の値と保存の形（`settings.json`）は変えない（Q-028 で `alwaysOnTop` を足した。設定画面では変えない）。
 
 ## 3. 処理フロー
 
@@ -163,11 +164,14 @@ pin-memo/
 | `load_memo` | なし | `{ text: string, notice: string \| null }` | 起動時の本文（`Saver` が受け取った最新の中身）。読めなかったメモを退避したときは `notice` に知らせ |
 | `save_memo` | `{ text: string }` | `void` | 保存の要求（core の `submit`）。書き込みは裏で流す |
 | `get_settings` | なし | `Settings` | 今の設定 |
-| `update_settings` | `{ settings: Settings }` | `UpdateResult`（`{ hotkeyRegistered: bool, errors: string[] }`） | 設定の保存と反映。検証は core。検証に通らない項目は今の値のまま、ほかの項目は保存する（キーの登録に失敗しても同じ）。`saveDir` と `windowSize` はここでは変えない |
+| `update_settings` | `{ settings: Settings }` | `UpdateResult`（`{ hotkeyRegistered: bool, errors: string[] }`） | 設定の保存と反映。検証は core。検証に通らない項目は今の値のまま、ほかの項目は保存する（キーの登録に失敗しても同じ）。`saveDir`・`windowSize`・`alwaysOnTop` はここでは変えない（`alwaysOnTop` は今の値のまま。設定画面が古い値を送っても、キーで切り替えた状態を戻さない） |
 | `choose_save_dir` | なし | `string \| null` | dialog でフォルダを選び、保存先を変える（core の `change_dir`）。先に今の中身を書いてみて、書けなければ変えずにエラーを返す |
 | `open_settings` | なし | `void` | 設定ウィンドウを開く（1 つだけ） |
 | `hotkey_status` | なし | `{ hotkey: string, registered: bool }` | バーの表示と知らせ |
 | `flush_done` | なし | `void` | 終了前の保存を送り終えた（core の `flush_received`） |
+| `get_always_on_top` | なし | `bool` | 常に最前面か（Q-028。ステータスバーの表示に使う予定） |
+| `toggle_always_on_top` | なし | `bool`（切り替えたあと） | メモの Ctrl+Alt+T。トレイの「常に最前面」と同じ処理 |
+| `toggle_fullscreen` | なし | `bool`（切り替えたあと） | メモの F11。切り替えられなければエラー |
 | `perf_mark` | `{ name: "ready" \| "shown" }` | `bool`（計測が有効か） | 計測（8.2）。`ready` は起動して入力を受け付けたとき、`shown` は `perf-ping` のあと画面が描かれたとき。計測が無効なら何もせず `false` |
 
 知らせ（接続層 → 画面。`emit`）:
@@ -178,6 +182,7 @@ pin-memo/
 | `hotkey-status` | `{ hotkey, registered }` | バーの表示と、登録できなかったときの知らせ |
 | `flush-request` | `{ reason: "hide" \| "quit" }` | 隠す前・終了前に、待たずに保存してもらう |
 | `save-error` | `{ message: string \| null }` | 書き込みに失敗した（バーに知らせを出す）。失敗のあと書けたら `null` で知らせを消す |
+| `always-on-top-changed` | `bool` | 常に最前面が切り替わった（メモのキー・トレイのどちらからでも。Q-028） |
 | `perf-ping` | なし | 計測が有効なときだけ、ホットキーで出したあとに送る。画面は次の描画で `perf_mark("shown")` を返す（8.2） |
 
 ### 3.2 自動保存（core の `AutoSave` と TLA+ の対応）
@@ -286,8 +291,8 @@ sequenceDiagram
 
 - ホットキー・トレイの左クリック・トレイのメニュー「表示／隠す」は、同じ `toggle_visibility` を呼ぶ。
 - メモウィンドウは起動時に 1 度だけ作り、隠す・出すで作り直さない。ホットキーの処理の中ではファイルや設定を読まない（8.1）。
-- 隠すとき: `flush-request(hide)` を出し、ウィンドウを隠す（保存は裏で続く）。
-- 表示するとき: ウィンドウを出し、最前面を付け直し、本文にフォーカスを当てる。
+- 隠すとき: `flush-request(hide)` を出し、ウィンドウを隠す（保存は裏で続く）。設定ウィンドウが開いていれば閉じる（破棄する。隠している間のメモリに残さないため。設定は変えたその場で保存しているので失うものはない）。全画面は戻さない（出し直すと全画面のまま）。
+- 表示するとき: ウィンドウを出し、最前面を設定の `alwaysOnTop` のとおりに付け直し、本文にフォーカスを当てる。設定ウィンドウは戻さない（Q-028）。
 
 ### 3.4 起動
 
@@ -298,7 +303,7 @@ sequenceDiagram
 5. トレイを出す。自動起動の設定を OS に合わせる（Windows ではレジストリを読み書きするので、別スレッドで行い、起動の流れを待たせない。`update_settings` との競合を防ぐため、OS への読み書きは鍵で囲み、欲しい値は鍵を取ったあとに今の設定から読む。8.1）。
 6. 画面は、知らせの待ち受け（`listen` 4 つ）をまとめて待ち、そのあと `load_memo`・`get_settings`・`hotkey_status` をまとめて待つ。本文を出して入力を受け付けたら `perf_mark("ready")` を送る。
 
-設定ウィンドウは起動時には作らない。`open_settings` で初めて作り、閉じたら破棄する（8.1）。
+設定ウィンドウは起動時には作らない。`open_settings` で初めて作り、閉じたら破棄する（メモを隠したときも閉じる。8.1）。
 
 ## 4. データ設計
 
@@ -324,6 +329,7 @@ sequenceDiagram
 | `fontColor` | string | `"theme"` | `"theme"`（テーマに合わせる）か `#rrggbb`（16 進 6 桁。大文字も受け付け、小文字にして持つ）。ない・外れた値は `"theme"`（F-016、Q-022） |
 | `opacity` | number | `100` | 30〜100 の整数（%） |
 | `autostart` | boolean | `false` | — |
+| `alwaysOnTop` | boolean | `true` | ない・真偽値でなければ `true`（古い設定は今までどおり最前面。Q-028） |
 | `windowSize` | `{ width, height }` | `{ 320, 240 }` | 論理ピクセル。幅 200〜4000、高さ 120〜4000 |
 
 寛容な読み込み: JSON として読めなければ全部を既定値に、読めれば項目ごとに検証して、外れた項目だけ既定値にする。知らない項目は捨てる。

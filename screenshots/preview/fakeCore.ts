@@ -18,6 +18,11 @@ export function invoke<T>(cmd: string, _args?: Record<string, unknown>): Promise
       return answer(false);
     case COMMANDS.chooseSaveDir:
       return answer(null);
+    case COMMANDS.getAlwaysOnTop:
+    case COMMANDS.toggleAlwaysOnTop:
+      return answer(scene.settings.alwaysOnTop);
+    case COMMANDS.toggleFullscreen:
+      return answer(false);
     default:
       // save_memo・open_settings・flush_done は何もしない
       return answer(undefined);

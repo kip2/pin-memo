@@ -191,4 +191,53 @@ describe('pin-memo', () => {
     await browser.waitUntil(async () => (await invoke<WindowState>('e2e_window_state')).visible);
     expect((await invoke<WindowState>('e2e_window_state')).alwaysOnTop).toBe(true);
   });
+
+  it('メモで Ctrl+Alt+T を押すと最前面が外れて保存され、トレイと同じ処理でもう一度押すと戻る（Q-028）', async () => {
+    await $('#memo-text').click();
+    await browser.keys([KEY.ctrl, KEY.alt, 't']);
+    await browser.keys([KEY.ctrl, KEY.alt]); // 修飾キーを離す
+    await browser.waitUntil(
+      async () => !(await invoke<WindowState>('e2e_window_state')).alwaysOnTop,
+      { timeoutMsg: 'Ctrl+Alt+T で最前面が外れない' },
+    );
+    await waitForDisk((d) => d.settings.alwaysOnTop === false, '最前面を外したことが書かれない');
+    expect(await invoke<boolean>('get_always_on_top')).toBe(false);
+    // 隠して出し直しても、外したまま
+    await invoke('e2e_toggle_visibility');
+    await invoke('e2e_toggle_visibility');
+    expect((await invoke<WindowState>('e2e_window_state')).alwaysOnTop).toBe(false);
+
+    expect(await invoke<boolean>('toggle_always_on_top')).toBe(true);
+    await waitForDisk((d) => d.settings.alwaysOnTop === true, '最前面に戻したことが書かれない');
+    expect((await invoke<WindowState>('e2e_window_state')).alwaysOnTop).toBe(true);
+  });
+
+  it('メモを隠すと設定のウィンドウも閉じ、メモを出し直しても設定は出てこない（Q-028）', async () => {
+    await $('#open-settings').click();
+    await browser.waitUntil(
+      async () => (await invoke<WindowState>('e2e_window_state')).settingsVisible,
+      {
+        timeoutMsg: '設定のウィンドウが開かない',
+      },
+    );
+    await invoke('e2e_toggle_visibility');
+    await browser.waitUntil(
+      async () => {
+        const w = await invoke<WindowState>('e2e_window_state');
+        return !w.visible && !w.settingsVisible;
+      },
+      { timeoutMsg: 'メモを隠しても設定のウィンドウが残る' },
+    );
+    await invoke('e2e_toggle_visibility');
+    await browser.waitUntil(async () => (await invoke<WindowState>('e2e_window_state')).visible);
+    expect((await invoke<WindowState>('e2e_window_state')).settingsVisible).toBe(false);
+    // 歯車でまた開ける
+    await $('#open-settings').click();
+    await browser.waitUntil(
+      async () => (await invoke<WindowState>('e2e_window_state')).settingsVisible,
+      {
+        timeoutMsg: '閉じた設定のウィンドウを開き直せない',
+      },
+    );
+  });
 });

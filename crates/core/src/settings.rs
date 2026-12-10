@@ -89,6 +89,8 @@ pub struct Settings {
     pub font_color: String,
     pub opacity: u32,
     pub autostart: bool,
+    /// メモのウィンドウを常に最前面に置くか（F-002。Q-028）
+    pub always_on_top: bool,
     pub window_size: WindowSize,
 }
 
@@ -105,13 +107,14 @@ impl Default for Settings {
             font_color: FONT_COLOR_THEME.to_string(),
             opacity: 100,
             autostart: false,
+            always_on_top: true,
             window_size: WindowSize::DEFAULT,
         }
     }
 }
 
 /// 設定の項目の名前（JSON のキー）。
-pub const FIELDS: [&str; 11] = [
+pub const FIELDS: [&str; 12] = [
     "version",
     "theme",
     "appearance",
@@ -122,6 +125,7 @@ pub const FIELDS: [&str; 11] = [
     "fontColor",
     "opacity",
     "autostart",
+    "alwaysOnTop",
     "windowSize",
 ];
 
@@ -239,6 +243,11 @@ impl Settings {
             Some(b) => s.autostart = b,
             None => warn("autostart"),
         }
+        // Q-028 より前の settings.json にはない（既定の「最前面」に落ちる。今までと同じ動き）
+        match map.get("alwaysOnTop").and_then(Value::as_bool) {
+            Some(b) => s.always_on_top = b,
+            None => warn("alwaysOnTop"),
+        }
         match map
             .get("windowSize")
             .and_then(|v| serde_json::from_value::<WindowSize>(v.clone()).ok())
@@ -352,6 +361,7 @@ mod tests {
         assert_eq!(s.save_dir, None);
         assert_eq!(s.opacity, 100);
         assert!(!s.autostart);
+        assert!(s.always_on_top);
         assert_eq!(s.validate(), Ok(()));
     }
 
@@ -387,7 +397,8 @@ mod tests {
         let text = r#"{
             "version": 1, "theme": "nord", "appearance": "neon", "hotkey": "Super+L",
             "saveDir": "relative/dir", "fontSize": 99, "fontFamily": "x;y", "fontColor": "red",
-            "opacity": 10, "autostart": "yes", "windowSize": {"width": 50, "height": 300}
+            "opacity": 10, "autostart": "yes", "alwaysOnTop": "no",
+            "windowSize": {"width": 50, "height": 300}
         }"#;
         let (s, w) = Settings::from_json_lenient(text);
         assert_eq!(s.theme, "nord");
@@ -400,8 +411,9 @@ mod tests {
         assert_eq!(s.font_color, d.font_color);
         assert_eq!(s.opacity, d.opacity);
         assert_eq!(s.autostart, d.autostart);
+        assert_eq!(s.always_on_top, d.always_on_top);
         assert_eq!(s.window_size, d.window_size);
-        assert_eq!(w.len(), 9, "{w:?}");
+        assert_eq!(w.len(), 10, "{w:?}");
         assert!(!w.contains(&LoadWarning::Field("theme")));
     }
 
@@ -527,7 +539,44 @@ mod tests {
         assert_eq!(s.theme, "nord");
         assert_eq!(s.font_size, 16);
         assert_eq!(s.opacity, 80);
-        assert_eq!(w, vec![LoadWarning::Field("fontColor")]);
+        assert_eq!(
+            w,
+            vec![
+                LoadWarning::Field("fontColor"),
+                LoadWarning::Field("alwaysOnTop")
+            ]
+        );
+    }
+
+    #[test]
+    fn old_settings_without_always_on_top_stay_on_top() {
+        // Q-028 より前の settings.json（alwaysOnTop がない）は、今までどおり最前面にする
+        let mut v: Value = serde_json::from_str(&Settings::default().to_json()).unwrap();
+        v["opacity"] = serde_json::json!(70);
+        v.as_object_mut().unwrap().remove("alwaysOnTop");
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert!(s.always_on_top);
+        assert_eq!(s.opacity, 70);
+        assert_eq!(w, vec![LoadWarning::Field("alwaysOnTop")]);
+    }
+
+    #[test]
+    fn always_on_top_is_read() {
+        let mut v: Value = serde_json::from_str(&Settings::default().to_json()).unwrap();
+        v["alwaysOnTop"] = Value::Bool(false);
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert!(!s.always_on_top);
+        assert!(w.is_empty(), "{w:?}");
+        for bad in [
+            serde_json::json!("false"),
+            serde_json::json!(0),
+            serde_json::json!(null),
+        ] {
+            v["alwaysOnTop"] = bad.clone();
+            let (s, w) = Settings::from_json_lenient(&v.to_string());
+            assert!(s.always_on_top, "{bad}");
+            assert_eq!(w, vec![LoadWarning::Field("alwaysOnTop")], "{bad}");
+        }
     }
 
     #[test]

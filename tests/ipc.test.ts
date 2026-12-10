@@ -24,6 +24,11 @@ describe('ipc（詳細設計 3.1）', () => {
           return { hotkey: 'Super+Shift+E', registered: true };
         case COMMANDS.perfMark:
           return false;
+        case COMMANDS.getAlwaysOnTop:
+        case COMMANDS.toggleAlwaysOnTop:
+          return true;
+        case COMMANDS.toggleFullscreen:
+          return false;
         default:
           return null;
       }
@@ -41,6 +46,9 @@ describe('ipc（詳細設計 3.1）', () => {
     expect(await b.hotkeyStatus()).toEqual({ hotkey: 'Super+Shift+E', registered: true });
     await b.flushDone();
     expect(await b.perfMark('ready')).toBe(false);
+    expect(await b.getAlwaysOnTop()).toBe(true);
+    expect(await b.toggleAlwaysOnTop()).toBe(true);
+    expect(await b.toggleFullscreen()).toBe(false);
     expect(calls.map((c) => c[0])).toEqual([
       'load_memo',
       'save_memo',
@@ -51,6 +59,9 @@ describe('ipc（詳細設計 3.1）', () => {
       'hotkey_status',
       'flush_done',
       'perf_mark',
+      'get_always_on_top',
+      'toggle_always_on_top',
+      'toggle_fullscreen',
     ]);
     expect(calls[8]?.[1]).toEqual({ name: 'ready' });
     expect(calls[1]?.[1]).toEqual({ text: 'あ' });

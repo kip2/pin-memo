@@ -73,7 +73,7 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
         FONT_SIZE_RANGE,
         arb_font_family(),
         OPACITY_RANGE,
-        any::<bool>(),
+        (any::<bool>(), any::<bool>()),
         (WIDTH_RANGE, HEIGHT_RANGE, arb_font_color()),
     )
         .prop_map(
@@ -85,7 +85,7 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
                 font_size,
                 font_family,
                 opacity,
-                autostart,
+                (autostart, always_on_top),
                 (w, h, font_color),
             )| {
                 Settings {
@@ -99,6 +99,7 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
                     font_color,
                     opacity,
                     autostart,
+                    always_on_top,
                     window_size: WindowSize {
                         width: w,
                         height: h,
@@ -145,6 +146,7 @@ fn junk_json() -> impl Strategy<Value = String> {
                     "fontColor",
                     "opacity",
                     "autostart",
+                    "alwaysOnTop",
                     "windowSize",
                     "width",
                     "height",

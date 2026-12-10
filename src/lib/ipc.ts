@@ -13,6 +13,9 @@ export const COMMANDS = {
   hotkeyStatus: 'hotkey_status',
   flushDone: 'flush_done',
   perfMark: 'perf_mark',
+  getAlwaysOnTop: 'get_always_on_top',
+  toggleAlwaysOnTop: 'toggle_always_on_top',
+  toggleFullscreen: 'toggle_fullscreen',
 } as const;
 
 export interface HotkeyStatus {
@@ -39,6 +42,8 @@ export interface BackendEvents {
   'save-error': { message: string | null };
   /** 計測が有効なときだけ、ホットキーで出したあとに届く（詳細設計 8.2） */
   'perf-ping': null;
+  /** 「常に最前面」が切り替わった（Q-028。メモのキー・トレイのどちらからでも届く） */
+  'always-on-top-changed': boolean;
 }
 
 export type Unlisten = () => void;
@@ -54,6 +59,12 @@ export interface Backend {
   flushDone(): Promise<void>;
   /** 計測の印。計測が有効なら true */
   perfMark(name: 'ready' | 'shown'): Promise<boolean>;
+  /** 「常に最前面」か */
+  getAlwaysOnTop(): Promise<boolean>;
+  /** 「常に最前面」を切り替え、切り替えたあとの状態を返す */
+  toggleAlwaysOnTop(): Promise<boolean>;
+  /** 全画面にする・戻す。切り替えたあとの状態を返す */
+  toggleFullscreen(): Promise<boolean>;
   on<E extends keyof BackendEvents>(
     event: E,
     handler: (payload: BackendEvents[E]) => void | Promise<void>,
@@ -72,6 +83,9 @@ export function tauriBackend(): Backend {
     hotkeyStatus: () => invoke<HotkeyStatus>(COMMANDS.hotkeyStatus),
     flushDone: () => invoke<void>(COMMANDS.flushDone),
     perfMark: (name) => invoke<boolean>(COMMANDS.perfMark, { name }),
+    getAlwaysOnTop: () => invoke<boolean>(COMMANDS.getAlwaysOnTop),
+    toggleAlwaysOnTop: () => invoke<boolean>(COMMANDS.toggleAlwaysOnTop),
+    toggleFullscreen: () => invoke<boolean>(COMMANDS.toggleFullscreen),
     on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
   };
 }

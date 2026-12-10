@@ -139,6 +139,20 @@ describe('メモ画面の動き（例）', () => {
     expect(backend.openSettingsCount).toBe(1);
   });
 
+  it('メモの中のキーで、常に最前面・全画面を切り替える（Q-028）', async () => {
+    const { c, backend, view } = await started();
+    await c.shortcut('alwaysOnTop');
+    await c.shortcut('fullscreen');
+    await c.shortcut('alwaysOnTop');
+    expect(backend.toggles).toEqual(['alwaysOnTop', 'fullscreen', 'alwaysOnTop']);
+    expect(backend.alwaysOnTop).toBe(true);
+    expect(backend.fullscreen).toBe(true);
+    // 切り替えに失敗しても落ちず、知らせも出さない
+    backend.toggleFullscreen = () => Promise.reject(new Error('no'));
+    await expect(c.shortcut('fullscreen')).resolves.toBeUndefined();
+    expect(view.notice).toBeNull();
+  });
+
   it('保存の要求が失敗したら知らせる', async () => {
     const { c, backend, view, timers } = await started();
     backend.saveMemo = () => Promise.reject(new Error('busy'));

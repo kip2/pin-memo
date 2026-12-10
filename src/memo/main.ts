@@ -1,6 +1,7 @@
 // メモウィンドウの組み立て。DOM とモジュールをつなぐだけ（動きは controller.ts）。
 import { detectPlatform } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
+import { memoShortcutFromEvent } from '../lib/memoShortcuts';
 import { cornersFor, readPlatformVersion } from '../lib/windowCorners';
 import { createMemoController, type MemoView } from './controller';
 
@@ -52,6 +53,14 @@ const readText = () => text.value;
 text.addEventListener('input', () => controller.input(readText));
 gear.addEventListener('click', () => void controller.openSettings());
 dark.addEventListener('change', (e) => controller.setOsDark(e.matches));
+// メモの中だけで効くキー（Ctrl+Alt+T: 常に最前面、F11: 全画面。Q-028）
+document.addEventListener('keydown', (ev) => {
+  if (ev.isComposing || ev.repeat) return;
+  const action = memoShortcutFromEvent(ev);
+  if (action === null) return;
+  ev.preventDefault();
+  void controller.shortcut(action);
+});
 
 void controller.start().then(() => text.focus());
 
