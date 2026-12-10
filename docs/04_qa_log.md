@@ -288,3 +288,19 @@
   - 中身は docs・`package.json`・`Cargo.toml`・`.github/workflows/` から読んだ事実だけを書く。詳しい手順は [03_usage.md](03_usage.md) へのリンクで済ませる。
   - README が古いまま残らないよう、`CLAUDE.md` の進め方に「使い方・機能・セットアップ・テストの方法が変わったら README も更新する」と「作業の終わりに、README の『主な機能』『動作環境』『セットアップとビルド』『使い方』『テスト』が今の実装と合っているかを見る」を足す。
 - **反映先**: [README.md](../README.md)、[CLAUDE.md](../CLAUDE.md) 1 章
+
+## Q-021: README を使う人向けにし、開発向けの情報を docs に移す。MIT ライセンスを付ける（2026-12-10）
+
+- **相談**: PR #7 で書き直した README が開発向けの情報（ビルド・テスト・CI・ブランチ運用など）になっている。使う人向けの情報にして、開発向けは docs などに書いてほしい。あわせてライセンスも付けてほしい（ユーザーの指摘。まとめ役からの依頼）。
+- **回答**（ユーザー）: ライセンスは **MIT**。
+- **決定**:
+  - README は使う人向けにする。節の順: 概要 → 主な機能 → 動作環境 → インストール → 使い方 → 設定とデータの保存先 → アンインストール → ライセンス → 開発に参加する人へ（[docs/development.md](development.md) へのリンクだけ）。
+  - 開発向けの内容（開発に必要なツール、セットアップとビルド、テストと CI、ドキュメント一覧、ブランチ運用、Claude Code の起動方法）は、新しく作る [docs/development.md](development.md) に移す。詳しい手順は [03_usage.md](03_usage.md) などへのリンクで済ませ、重複を増やさない。
+  - インストールは GitHub の Releases ページからインストーラー（`.exe`）を落として実行する書き方にする。リリースを出す仕組み（`release.yml`）は Q-020 の別の PR が作り、出し方はそちらが [03_usage.md](03_usage.md) に書く。
+  - インストーラーは署名していないので、SmartScreen の警告が出ることと進め方を README に書く。
+  - アンインストールの挙動は Tauri の NSIS のひな形（`installer.nsi`）で確かめた: アンインストーラーの確認画面の「アプリケーションデータを削除する」（英語の画面では「Delete the application data」）にチェックを入れたときだけ `%APPDATA%\com.pinmemo.app` を消す。既定ではチェックが入っておらず、メモと設定は残る。保存先を変えていた場合、そのメモはチェックを入れても残る。自動起動の登録はアンインストールで消える。
+  - `LICENSE`（MIT、`Copyright (c) 2026 kip2`）を作り、`package.json` に `"license": "MIT"`、`src-tauri/tauri.conf.json` の `bundle.licenseFile` に `../LICENSE` を足す（Tauri v2 のスキーマに `bundle.licenseFile` があることを確かめた。NSIS のインストーラーにライセンスの画面が出る）。
+  - 付箋の色で使った外部のテーマの出典・ライセンス・著作権者を `THIRD_PARTY_NOTICES.md` にまとめる。著作権者は各リポジトリの LICENSE の記述どおりに書き、LICENSE に記載がないもの（Tokyo Night は Apache-2.0 のひな形のまま、Gruvbox は LICENSE ファイルがない）は推測で書かない。
+  - `CLAUDE.md` の進め方 4・6 を、README は使う人向け・開発向けは `docs/development.md` という分け方に合わせて直す。
+  - `deny.toml`（cargo-deny）は変えない。
+- **反映先**: [README.md](../README.md)、[development.md](development.md)、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`package.json`、`src-tauri/tauri.conf.json`、[CLAUDE.md](../CLAUDE.md) 1 章
