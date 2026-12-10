@@ -16,7 +16,8 @@
 //! 結果を [`AutoSave::finish_write`] で返す。
 //!
 //! 本文は `Arc<str>` で持ち、`pending`・`latest`・`writing` で同じ本文を共有する。
-//! 保存のたびに本文を複製しない（詳細設計 8.1）。
+//! core の中では本文を複製しない（詳細設計 8.1）。接続層が IPC で受け取った `String` を
+//! `Arc<str>` にするときの 1 回は残る（`Saver::submit` が、ロックを取る前に行う）。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

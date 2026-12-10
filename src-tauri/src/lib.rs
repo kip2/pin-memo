@@ -1,5 +1,6 @@
 //! pin-memo の接続層（詳細設計 2.2）。判断と計算は `pin-memo-core` にあり、ここは Tauri とつなぐだけ。
 
+mod autostart;
 #[cfg(any(test, feature = "e2e"))]
 mod browser_args;
 mod commands;
@@ -104,6 +105,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         config_dir,
         default_save_dir,
         settings: Mutex::new(settings.clone()),
+        autostart: Default::default(),
         saver,
         visibility: Mutex::new(Visibility::Shown),
         hotkey: Mutex::new(HotkeyStatus {
@@ -126,22 +128,23 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     tray::create(handle)?;
 
     // 自動起動の設定を OS に合わせる。Windows ではレジストリを読み書きするので、
-    // 起動の流れを待たせないよう別スレッドで行う（詳細設計 3.4・8.1）
+    // 起動の流れを待たせないよう別スレッドで行う（詳細設計 3.4・8.1）。
+    // 欲しい値は、鍵を取ったあとに今の設定から読む（起動の直後に設定を変えられても食い違わない）
     let bg = handle.clone();
-    let autostart = settings.autostart;
-    std::thread::spawn(move || sync_autostart(&bg, autostart));
+    std::thread::spawn(move || sync_autostart(&bg));
 
     perf::record(perf::names::STARTUP_SETUP, perf::since_start());
     Ok(())
 }
 
-fn sync_autostart(app: &tauri::AppHandle, want: bool) {
-    let al = app.autolaunch();
-    if al.is_enabled().unwrap_or(false) != want {
-        let r = if want { al.enable() } else { al.disable() };
-        if let Err(e) = r {
-            eprintln!("pin-memo: 自動起動を合わせられませんでした: {e}");
-        }
+/// 自動起動の設定を OS に合わせる（起動時と `update_settings` が使う）。
+pub(crate) fn sync_autostart<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let state = app.state::<AppState>();
+    let r = state.autostart.sync(&*app.autolaunch(), || {
+        crate::state::lock(&state.settings).autostart
+    });
+    if let Err(e) = r {
+        eprintln!("pin-memo: 自動起動を合わせられませんでした: {e}");
     }
 }
 

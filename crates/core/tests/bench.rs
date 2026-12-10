@@ -57,32 +57,39 @@ fn bench_write_memo() {
 #[ignore = "計測用。--ignored で流す"]
 fn bench_autosave_cycle() {
     for (label, len) in SIZES {
-        let text: Arc<str> = memo_of(len).into();
+        let owned = memo_of(len);
         let mut s = AutoSave::new("/memo", "");
+        // 今の `save_memo` の道筋: IPC で受け取った `String` を `Arc<str>` にし（複製 1 回）、
+        // core の中では複製しない。受け取った `String` を用意するところは計らない
+        let mut last: Option<Arc<str>> = None;
         let runs: Vec<_> = (0..1000)
             .map(|_| {
+                let received = owned.clone();
                 let t = Instant::now();
+                let text: Arc<str> = received.into();
                 s.submit(Arc::clone(&text));
                 let job = s.start_write().unwrap();
                 s.finish_write(job.id, Ok(()));
-                t.elapsed()
+                let d = t.elapsed();
+                last = Some(text);
+                d
             })
             .collect();
-        // 本文は共有され、複製されていない
-        assert!(Arc::ptr_eq(&s.latest_shared(), &text));
-        // 共有する前（〜2026-12-10）は、1 回の保存で本文を 2 回複製していた。その分の時間を比べる
-        let owned = memo_of(len);
+        // core の中では本文を共有し、複製していない
+        assert!(Arc::ptr_eq(&s.latest_shared(), last.as_ref().unwrap()));
+        // 共有する前（〜2026-12-10）は、受け取った `String` を 1 回の保存で 2 回複製していた
         let copies: Vec<_> = (0..1000)
             .map(|_| {
+                let received = owned.clone();
                 let t = Instant::now();
-                let a = owned.clone();
+                let a = received.clone();
                 let b = a.clone();
-                std::hint::black_box((a, b));
+                std::hint::black_box((&received, &a, &b));
                 t.elapsed()
             })
             .collect();
         println!(
-            "submit→start_write→finish_write {label:>6}: 中央値 {:.2} µs（共有する前の複製 2 回の分: {:.2} µs）",
+            "save_memo の道筋（複製 1 回）{label:>6}: 中央値 {:.2} µs（共有する前の複製 2 回: {:.2} µs）",
             us(median(runs)),
             us(median(copies))
         );

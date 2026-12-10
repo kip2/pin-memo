@@ -3,6 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { AUTOSAVE_DELAY_MS, createAutosaver } from '../src/lib/autosave';
 import { fakeTimers } from './helpers/fakeTimers';
 
+interface Settle {
+  resolve: (ok: boolean | undefined) => void;
+  reject: (e: unknown) => void;
+}
+
 function setup(initial = '') {
   const timers = fakeTimers();
   const saved: string[] = [];
@@ -91,6 +96,44 @@ describe('autosave（F-005）', () => {
     a.input('a');
     await a.flush();
     expect(saved).toEqual(['a', 'a', 'a']);
+  });
+
+  it.each([
+    ['失敗（reject）', (s: Settle) => s.reject(new Error('x'))],
+    ['false', (s: Settle) => s.resolve(false)],
+  ])('古い送信が遅れて届かなかった（%s）とき、新しい送信を忘れない', async (_, fail) => {
+    const timers = fakeTimers();
+    const saved: string[] = [];
+    const pending: Settle[] = [];
+    const a = createAutosaver({
+      timers,
+      save: (t) => {
+        saved.push(t);
+        // 3 回目からはすぐ届いたことにする（送ってしまったら、待たずに比べで落とす）
+        if (pending.length >= 2) return true;
+        return new Promise<boolean | undefined>((resolve, reject) => {
+          pending.push({ resolve, reject });
+        });
+      },
+    });
+    const settle = (i: number): Settle => {
+      const s = pending[i];
+      if (!s) throw new Error(`${i} 回目の送信がない`);
+      return s;
+    };
+    a.input('a');
+    const first = a.flush().catch(() => {});
+    a.input('b');
+    const second = a.flush();
+    // 'a' の失敗が 'b' を送ったあとに届く。前に送った中身（'b'）を忘れてはいけない
+    fail(settle(0));
+    await first;
+    settle(1).resolve(true);
+    await second;
+    // 'b' に戻しても、もう送ってあるので送らない
+    a.input('b');
+    await a.flush();
+    expect(saved).toEqual(['a', 'b']);
   });
 
   it('本文を関数で渡すと、読むのは送るときだけ', async () => {
