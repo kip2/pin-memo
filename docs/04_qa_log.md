@@ -278,3 +278,13 @@
   - main / develop にいるときの commit・rebase は、これまでどおり安全フック（commit は `.githooks/` も）で止める。
   - ただし、安全フックはセッションの作業フォルダのブランチで main / develop かを判定している。`git -C` や `cd` でほかのチェックアウトを指した commit は、`.githooks/pre-commit` が止める（PR #6 のレビューで確かめた）。`git -C` と `cd` の先も見るように全体の安全フックを直す変更を、claude-dotfiles の PR #3 とテンプレートの PR #5 に入れている（[05_safety.md](05_safety.md) 6 章）。
 - **反映先**: `.claude/settings.json`、[CLAUDE.md](../CLAUDE.md) 3 章、[05_safety.md](05_safety.md)
+
+## Q-019: README を型に合わせて書き直す（2026-12-10）
+
+- **相談**: README.md が雛形のまま（ドキュメント一覧・ブランチ運用・起動方法だけ）で、何のアプリか・どうビルドするか・どうテストするかが書かれていない（ユーザーの指摘。まとめ役からの依頼）。
+- **理由**: 実装・テスト・CI が develop に入ったあとも、README が雛形のまま残っていた。
+- **決定**:
+  - README を、ユーザーが決めた型の節の順に書き直す: 概要 → 主な機能 → 動作環境 → セットアップとビルド → 使い方 → テスト → ドキュメント一覧 → ブランチ運用 → Claude Code の起動方法（安全モード）。
+  - 中身は docs・`package.json`・`Cargo.toml`・`.github/workflows/` から読んだ事実だけを書く。詳しい手順は [03_usage.md](03_usage.md) へのリンクで済ませる。
+  - README が古いまま残らないよう、`CLAUDE.md` の進め方に「使い方・機能・セットアップ・テストの方法が変わったら README も更新する」と「作業の終わりに、README の『主な機能』『動作環境』『セットアップとビルド』『使い方』『テスト』が今の実装と合っているかを見る」を足す。
+- **反映先**: [README.md](../README.md)、[CLAUDE.md](../CLAUDE.md) 1 章
