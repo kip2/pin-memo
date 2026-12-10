@@ -4,7 +4,7 @@
 use pin_memo_core::settings::{Settings, WindowSize};
 use pin_memo_core::storage;
 use serde::Serialize;
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::state::AppState;
 use crate::window;
@@ -36,6 +36,24 @@ pub struct DiskState {
     pub settings: Settings,
     /// 書くものも書き込み中もないか
     pub idle: bool,
+}
+
+/// 設定ウィンドウが見えているか（無ければ false）。開くときのちらつき対策の確認用（Q-029）。
+#[tauri::command]
+pub fn e2e_settings_visible<R: Runtime>(app: AppHandle<R>) -> bool {
+    app.get_webview_window(window::SETTINGS)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+/// 設定ウィンドウを閉じる（無ければ何もしない）。次に開くときに「隠して作り、描き終えてから
+/// 見せる」道を通すための確認用（Q-029）。
+#[tauri::command]
+pub fn e2e_close_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    match app.get_webview_window(window::SETTINGS) {
+        Some(w) => w.destroy().map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
 }
 
 /// ホットキー・トレイと同じ表示・非表示の処理を呼ぶ。

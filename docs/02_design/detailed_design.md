@@ -25,6 +25,7 @@ pin-memo/
 ├── src/                     # 画面（TypeScript）
 │   ├── lib/                 # 判断を持つモジュール（DOM に触らない。テストの主な対象）
 │   │   ├── autosave.ts      # 入力が止まってからの保存（デバウンス）と、すぐの保存（flush）
+│   │   ├── status.ts        # ステータスバーの文字（保存の状態・文字数・版。Q-027）
 │   │   ├── appearance.ts    # 表示モード × OS のテーマ × テーマの持つ配色 → 使う配色
 │   │   ├── themes.ts        # themes.json の読み込み、CSS 変数への変換、コントラスト比
 │   │   ├── fontColor.ts     # 文字の色（F-016）の既定の色・検証・読みにくさの判定
@@ -35,6 +36,7 @@ pin-memo/
 │   │   ├── textInsert.ts    # 本文のカーソルの位置に文字を入れる（元に戻せる形で）
 │   │   ├── windowStartup.ts # 隠して作ったウィンドウを、最初の描画のあとで見せる
 │   │   ├── settingsForm.ts  # 設定フォームの値の検証と、設定オブジェクトへの変換
+│   │   ├── settingsStartup.ts # 設定ウィンドウの開き方（描き終えてから見せる。Q-029）
 │   │   ├── settingsWidgets.ts # 設定画面の部品（切り替えボタン・色見本・スイッチ。ここだけ DOM の部品を作る。jsdom でテスト）
 │   │   ├── windowCorners.ts # メモのウィンドウの角（Windows 10 では角丸を 0。Q-024）
 │   │   ├── settings.ts      # 設定の型と既定値（core と同じ形）
@@ -110,9 +112,9 @@ pin-memo/
 | `commands.rs` | 3.1 の IPC コマンド |
 | `autostart.rs` | 自動起動の OS への読み書きを 1 つの鍵（`AutostartLock`）で囲む。欲しい値は鍵を取ったあとに読む。OS への読み書きは `Launcher` で渡すので、Tauri なしでテストできる（8.1） |
 | `saver.rs` | `Mutex<AutoSave>` を持ち、専用のスレッドが書き込みを 1 本ずつ流す（同時に 2 つ書かない）。失敗したら 5 秒後か次の要求で書き直す。知らせは関数で外へ出すので、Tauri なしでテストできる |
-| `state.rs` | `AppState`（設定のフォルダ、既定の保存先、設定、自動起動の鍵、`Saver`、表示の状態、キーの状態、起動時の知らせ、設定の保存の間引き（`DeferredSave`。世代と「書いていない変更がある」の印）と書き込みの鍵、全画面の印と切り替えの世代、ショートカットキーのウィンドウをいつ見せるか（`window::ShortcutsReveal`。世代と見せた印）と開く処理の鍵）。`persist_settings` は書き込みの鍵の中で、書く直前の今の設定を書く（重なっても古い値が後に残らない）。`persist_pending_settings` は間引き中の変更があれば書く（終了時） |
+| `state.rs` | `AppState`（設定のフォルダ、既定の保存先、設定、自動起動の鍵、`Saver`、表示の状態、キーの状態、起動時の知らせ、設定の保存の間引き（`DeferredSave`。世代と「書いていない変更がある」の印）と書き込みの鍵、全画面の印と切り替えの世代、設定ウィンドウとショートカットキーのウィンドウをいつ見せるか（それぞれ `window::WindowReveal`。世代と見せた印）と、2 つのウィンドウを開く処理の鍵 `window_open`）。`persist_settings` は書き込みの鍵の中で、書く直前の今の設定を書く（重なっても古い値が後に残らない）。`persist_pending_settings` は間引き中の変更があれば書く（終了時） |
 | `quit.rs` | 終了の手順（3.2 末尾） |
-| `window.rs` | ウィンドウの作成（属性は `tauri.conf.json` の `app.windows` に `create: false` で書き、`from_config` で作る。メモも設定も同じ）、表示・非表示（表示し直すときに設定の `alwaysOnTop` で最前面を付け直す。隠すときは設定ウィンドウを閉じる）、常に最前面の切り替え（`set_always_on_top`・`toggle_always_on_top`。設定に保存し、トレイのチェックを合わせ、`always-on-top-changed`・`settings-changed` を出す）、全画面の切り替え（`toggle_fullscreen`。向きは OS の `is_fullscreen()` ではなく自分の印 `AppState.fullscreen` で決める（Linux では OS の値が遅れて変わるため）。全画面の間は印を立て、`Resized` で大きさを覚えない。印が立っているのに `Resized` で OS が全画面でないと言うときは、1 秒待ってもそのままで、その間に切り替えていなければ印を下ろす（F11 以外で全画面が解けたとき。Q-030））、メモを隠す（`hide`。Esc。隠すときは設定・ショートカットキーのウィンドウを閉じる）、ショートカットキーのウィンドウを開く（`open_shortcuts`。開く処理は鍵で 1 本ずつ通す。隠したまま作り、`shortcuts_ready` で見せる。届かなければ 2 秒後に見せる保険がある。見せ方は設定ウィンドウの `SettingsReveal`（#27・Q-029）と同じ形の `ShortcutsReveal`: 作るたびに世代を進め、見せるのはその世代で一度だけ（`shortcuts_ready` か保険の先のほう）。保険は自分の世代のときだけ見せる（作り直したウィンドウを前の回の保険が早く見せない）。まだ見せていない（描画中の）ウィンドウは開き直しでも見せない。Q-030）、起動時の配置（Windows の見えない枠の分を引いて、見える部分を中央に置く）、設定の保存の間引き（`save_settings_later`。大きさの変更とメモのキーの文字の大きさ・透明度などが使う。最後の変更から 500 ミリ秒で 1 度だけ、メインスレッドではないスレッドで書く。終わる前に終了したら終了の手順で書く）、設定ウィンドウを開く。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
+| `window.rs` | ウィンドウの作成（属性は `tauri.conf.json` の `app.windows` に `create: false` で書き、`from_config` で作る。メモも設定も同じ）、表示・非表示（表示し直すときに設定の `alwaysOnTop` で最前面を付け直す。隠すときは設定ウィンドウを閉じる）、常に最前面の切り替え（`set_always_on_top`・`toggle_always_on_top`。設定に保存し、トレイのチェックを合わせ、`always-on-top-changed`・`settings-changed` を出す）、全画面の切り替え（`toggle_fullscreen`。向きは OS の `is_fullscreen()` ではなく自分の印 `AppState.fullscreen` で決める（Linux では OS の値が遅れて変わるため）。全画面の間は印を立て、`Resized` で大きさを覚えない。印が立っているのに `Resized` で OS が全画面でないと言うときは、1 秒待ってもそのままで、その間に切り替えていなければ印を下ろす（F11 以外で全画面が解けたとき。Q-030））、メモを隠す（`hide`。Esc。隠すときは設定・ショートカットキーのウィンドウを閉じる）、設定ウィンドウ・ショートカットキーのウィンドウを開く（`open_settings`・`open_shortcuts`。どちらも `open_hidden(label)` で、開く処理は鍵 `window_open` で 1 本ずつ通す。隠したまま作り、`settings_ready`・`shortcuts_ready`（`reveal(label, None)`）で見せる。届かなければ 2 秒後に見せる予備がある。見せ方はウィンドウごとの `WindowReveal`: 作るたびに世代を進め、見せるのはその世代で一度だけ（`*_ready` か予備の先のほう）。予備は自分の世代のときだけ見せる（作り直したウィンドウを前の回の予備が早く見せない）。まだ見せていない（描画中の）ウィンドウは開き直しでも見せない。Q-029・Q-030。2 つは #27 と #28 で別々の型 `SettingsReveal`・`ShortcutsReveal` だったが、同じ作りなので 1 つにまとめた）、起動時の配置（Windows の見えない枠の分を引いて、見える部分を中央に置く）、設定の保存の間引き（`save_settings_later`。大きさの変更とメモのキーの文字の大きさ・透明度などが使う。最後の変更から 500 ミリ秒で 1 度だけ、メインスレッドではないスレッドで書く。終わる前に終了したら終了の手順で書く）。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
 | `tray.rs` | トレイのアイコンとメニュー（表示／隠す、常に最前面（`CheckMenuItem`。状態として持ち、`show_always_on_top` でチェックを合わせる）、設定を開く、終了） |
 | `shortcut.rs` | core の `Hotkey` を Tauri の `Shortcut` に変えて登録。失敗したら知らせを出す |
 | `browser_args.rs` | feature `e2e` のときだけ。環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`（msedgedriver が渡す）を wry の既定の引数につなげて `additional_browser_args` に、`--user-data-dir` は `data_directory` に渡す。WebView2 はアプリが引数を明示すると環境変数を無視するため（Q&A Q-015） |
@@ -123,43 +125,55 @@ pin-memo/
 
 | モジュール | 責務 | 主な関数 |
 |---|---|---|
-| `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
+| `autosave.ts` | 入力が止まって 500 ミリ秒たったら保存。隠す・終了のときはすぐ保存 | `createAutosaver({ delayMs, save, timers, initial, onUnchanged })`、`.input(text \| () => string)`（関数を渡すと、本文は送るときに初めて読む）、`.flush(always?)`（always は終了の Flush。送っていない入力がなくても今の本文を送る）。前に送った中身と同じなら送らない（always のときは送る）。送らなかったときは `onUnchanged` を呼ぶ（画面の「保存中…」を戻すため。Q-027）。`save` が `false` を返したら届かなかったとみなし、次は同じ中身でも送る、`.freeze()`（Flush のあと入力を止める）、`.dispose()` |
 | `appearance.ts` | 使う配色（ライト／ダーク）を決める | `resolveScheme(mode, osDark, theme) -> { scheme, fixed }` |
 | `themes.ts` | 配色のデータ、CSS 変数、コントラスト比 | `THEMES`、`findTheme(id)`、`isHexColor(s)`（`#rrggbb` かの判定。画面ではここだけで行う）、`bodyFg(palette, fontColor)`（本文の文字の色）、`themeVars(theme, scheme, opacity, fontColor?)`（`fontColor` が `#rrggbb` なら `--fg` だけをその色にする。`--border` はテーマの `fg` から作り、`fontColor` に従わない）、`borderColor(palette)`、`focusBorderColor(palette)`（フォーカス中の枠。`--border-focus`）、`mixHex(a, b, t)`、`contrastRatio(a, b)` |
 | `fontColor.ts` | 文字の色（F-016）の既定の色の一覧、値の検証、読みにくさの判定、設定画面の文字の色の欄の決めごと | `FONT_COLOR_PRESETS`、`FONT_COLOR_THEME`（`"theme"`）、`normalizeFontColor(raw) -> string \| null`、`displayedFg(theme, mode, osDark, fontColor)`（今メモに出ている文字の色）、`lowContrastBackgrounds(fontColor, theme, mode) -> { scheme, bg, ratio }[]`（4.5:1 未満の背景。「システムに合わせる」なら OS のライト・ダークの両方で出うる背景を調べるので OS の状態は要らない）、`lowContrastMessage(lows) -> string \| null`（注意の文）、`chooseFontColorOption(option, displayed)`・`fontColorSelection(saved, keepCustom)`・`formFontColor(selection, picker, pickerChosen, saved)`（下の決めごと） |
 | `windowCorners.ts` | メモのウィンドウの角（Q-024）。Windows 10 では角丸を 0 にする | `cornersFor(platform, platformVersion) -> 'round' \| 'square'`（Windows で `platformVersion` の先頭の数が 1〜12（13 より前）なら `square`）、`readPlatformVersion(navigator)`（User-Agent Client Hints の `platformVersion`。取れなければ `null`）。`memo/main.ts` が起動の後で `<html data-corners>` に当てる（起動は待たせない） |
 | `settingsWidgets.ts` | 設定画面の部品（Q-024） | `segmented(id, labelledBy, choices)`（切り替えボタン。ラジオボタンの組で、各ボタンの id は `<id>-<値>`）、`swatches(id, labelledBy, items)`（丸い色見本。ラジオボタンの組。`.setColors(colors)` で塗り直す）、`switchInput(id)`（`role="switch"` のチェックボックス）。組は `.value`（選ばれた値。なければ `''`。知らない値を入れるとどれも選ばない）と `.onChange(fn)`（利用者が選び直したときだけ呼ぶ） |
 | `hotkeyLabel.ts` | バーの表示文字列 | `hotkeyLabel(hotkey, platform) -> string` |
+| `status.ts` | ステータスバーの文字（Q-027） | `SaveState`（`loading`・`saved`・`saving`・`failed`・`readonly`）、`saveStateLabel(state)`（読み込み中… / 保存済み / 保存中… / 保存できませんでした / 編集できません）、`countChars(text)`（コードポイントで数える。配列を作らない）、`charCountLabel(n)`（「1,234 文字」）、`versionLabel(v)`（「v0.1.0」。`null` なら空） |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null`、`mainKeyFromCode(code)`（文字・数字・F キー・Space・Esc・矢印・記号 `SYMBOL_CODES`）、`modifierNames(ev)` |
 | `memoShortcuts.ts` | メモの中だけで効くキー（Q-028・Q-030） | `MEMO_SHORTCUTS`（`{ action, defaultKeys, label }[]`。core の `Action::ALL` と同じ順・同じ既定）、`DEFAULT_SHORTCUTS`、`memoShortcutFromEvent(ev, map)`（1. 物理キー `code` と修飾キーがちょうど合う操作。2. 無ければ記号のキーだけ、出た文字 `key` で合わせ、Shift は見ない。日本語配列の Ctrl+= のため）、`isRepeatable(action)`（文字の大きさ・透明度だけ押しっぱなしで繰り返す）、`parseKeys`、`dateStamp(d)`（`YYYY-MM-DD`）・`timeStamp(d)`（`HH:MM`）。`memo/main.ts` が `document` の `keydown`（IME の変換中は除く）で `controller.shortcuts()` の表と合わせ、当たれば既定の動きを止めて `controller.shortcut(action)` |
 | `shortcutCapture.ts` | ショートカットキーのウィンドウの入力モード（Q-030） | `captureStep(ev, platform)` → `cancel`（Esc）・`pass`（Tab）・`pending`（修飾キーだけ。`Ctrl+Alt+…` と出す。使えないキーも）・`done`（キーの文字列） |
 | `textInsert.ts` | 本文に文字を入れる（Q-030） | `insertAtCursor(textarea, text, document)`。`execCommand('insertText')` で入れ（元に戻せる）、使えなければ `setRangeText` と `input` の知らせ |
 | `windowStartup.ts` | 隠して作ったウィンドウを見せる（Q-030） | `startHiddenWindow({ load, reveal, ready, onError })`。読み込み → 2 回先の描画 → `reveal`（`data-loading` を外す）→ `ready`（`shortcuts_ready`）。失敗しても見せる |
-| `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま） |
-| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.shortcut(action)`（最前面・全画面は `toggle_always_on_top`・`toggle_fullscreen`、文字の大きさ・透明度・ライト/ダークは `step_setting(action, osDark)`、設定を開くは `open_settings`、隠すは `hide_memo`、日付・時刻は `view.insertText`（編集できるときだけ）。失敗しても知らせは出さない）、`.shortcuts()`（今の設定の `shortcuts`）、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice`・`applyStyle`・`setReadOnly`・`insertText` |
+| `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま）、`renderTextField(next, current, rendered, focused) -> { value, rendered }`（再描画で文字の欄に入れる値と、最後に描いた値。編集中＝フォーカスがあり最後に描いた値から変えた、なら今の値のまま） |
+| `settingsSync.ts` | 設定画面と接続層の設定の食い違いを防ぐ（Q-029） | `createSettingsSync()`、`.receive(settings) -> 画面に出す設定`、`.view()`、`.send(next) -> { seq, payload, changed } \| null`（変えた項目が無ければ null）、`.settled(seq, stored?)`、`.failed(seq)`。項目ごとに「送ったが、まだ知らせで確かめていない値（返事待ち）」を持ち、返事待ちの項目はそれより前の知らせでは描き直さない |
+| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.toggleAlwaysOnTop()`（ステータスバーのピン。`toggle_always_on_top`。失敗しても知らせは出さない）、`.shortcut(action)`（最前面・全画面は `toggle_always_on_top`・`toggle_fullscreen`、文字の大きさ・透明度・ライト/ダークは `step_setting(action, osDark)`、設定を開くは `open_settings`、隠すは `hide_memo`、日付・時刻は `view.insertText`（編集できるときだけ）。失敗しても知らせは出さない）、`.shortcuts()`（今の設定の `shortcuts`）、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice(message, replacesSaveState)`・`applyStyle`・`setReadOnly`・`insertText`・`setSaveState`・`setCharCount`・`setVersion`（この 3 つはステータスバー。Q-027）・`setAlwaysOnTop(on, keys)`（ステータスバーのピン。`settings-changed` の `alwaysOnTop` と `always-on-top-changed` の両方で合わせ、変わったときだけ呼ぶ。`keys` は切り替えのキーの表示。Q-028） |
 
 メモ画面の決めごと（`memo/controller.ts`）:
 
-- バーの知らせは 1 つだけ出す。優先は「保存の失敗」→「キーを登録できない」→「メモを読み込めない」。
+- 知らせは 1 つだけ出す。優先は「保存の失敗」→「キーを登録できない」→「メモを読み込めない」→「退避した」。出す場所はステータスバーの保存の状態の後ろ（Q-027）。`setNotice(message, replacesSaveState)` の `replacesSaveState` で、保存の状態を隠すかを controller が決める（Vitest で押さえる）。隠すのは、出す知らせが保存の失敗か読み込みの失敗のとき（知らせが状態と同じことを言うため）だけ。キーの知らせ・退避の知らせは消えないことがあるので、保存の状態を隠さず並べる。知らせがある間は版を隠す（`memo/main.ts`）。
+- 画面に出る保存の状態の文字: 「保存できませんでした」（`failed`）は状態の文字としては出ず、保存の失敗の知らせ（`保存できませんでした: 理由`）が代わりに出る（`failed` は `data-state` と状態の値として持つ）。「編集できません」（`readonly`）は、読み込めず、上の優先の知らせ（キーを登録できない）が出ているときに、その知らせと並べて出る。読み込めないの知らせだけのときは、知らせが代わりに出る。
+- 幅が足りないとき（`styles/memo.css`）: 知らせがある間は版を隠し、知らせを「…」で省略する（`flex: 1 1 auto`・`min-width: 0`・全文は `title`）。歯車・保存の状態・文字数は縮めない（`flex: 0 0 auto`）。
+- 知らせの `#notice`（`role="status"`）は、空でも描画したままにし、中の文字だけを入れ替える（`display: none` から出ると読み上げられないことがあるため）。空のときは先頭の点を出さず、残りの幅を埋めて文字数と版を右に寄せる。保存の状態はライブリージョンにしない（入力のたびに読み上げないため）。
+- 保存の状態（Q-027）: 起動したら `loading`。読み込めたら、保存の失敗（`save-error` の `message` か `save_memo` の失敗）があれば `failed`、送っていない入力（`hasPending()`）か返事待ちの `save_memo` があれば `saving`、なければ `saved`。入力・`save_memo` を送る・返事・`save-error`・`onUnchanged` のたびに決め直し、変わったときだけ `setSaveState` を呼ぶ。読み込めなかったら `readonly`。`save_memo` が返るのは core が受け取ったときで、書き終えたときではない（core はすぐ書き、失敗は `save-error` で届く）ので、`saved` は「送り終えて、失敗の知らせがない」の意味。
+- 文字数は、`save_memo` を送るとき（と起動時）に `countChars` で数えて `setCharCount` に渡す。キーを打つたびには数えない（8.1）。
+- 版は起動のときに `backend.appVersion()`（Tauri の `getVersion()`）で取り、読み込みは待たせない。取れなければ `setVersion(null)`。
 - メモを読み込めなかったときは本文を読み取り専用にする（空のまま入力されて上書きするのを防ぐ）。終了を求められたら、送らずに `flush_done` だけ返す。
 - `flush-request(quit)` を受けたら、`flush(true)` → `freeze()` → 本文を読み取り専用 → `flush_done` の順。2 回目は何もしない。
 - 設定ウィンドウは値を変えるとすぐに `update_settings` を呼ぶ（保存ボタンは置かない）。
-- 文字の色の欄: 「テーマに合わせる」・既定の色はすぐ保存する。「自由に選ぶ」は、色の選択欄の出発点を今メモに出ている文字の色（`displayedFg`）にするだけで保存せず、色の選択欄で色を決めたとき（`change`）に保存する（選んだ瞬間に読めない色が保存されるのを防ぐ）。「自由に選ぶ」を選んだあとは、保存後の再描画で既定の色と同じ値になっても選択欄を「自由に選ぶ」のまま保つ。表示・非表示のキーは設定画面では変えない（見せるだけ。Q-030）。
+- `settings-changed` での再描画では、編集中の文字の欄（文字の大きさ・フォント。フォーカスがあり、最後に描いた値から変えた）の値を書き換えない（`renderTextField`）。前の項目の保存の知らせが入力のあとに届くと、入力中の値が消え、欄を離れても `change` が起きず保存されなかったため（Q-029 の PR #27 の E2E で見つかった）。編集中の値は欄を離れたとき（`change`）に保存され、その知らせで描き直される。フォーカスがあっても編集していなければ、外からの変更（メモの側のキーなど）を入れる。
+- 保存は変えた項目だけ（`settingsSync.ts`。Q-029）: 画面に出している値と違う項目だけを返事待ちにし、`update_settings` の `changed` でその項目だけを変えてもらう。返事待ちの項目は、知らせの値が送った値（返事の `settings` で分かれば、実際に入った値）と同じになるまで、それより前の知らせでは描き直さない。知らせは保存の返事より遅れて届くことがあり（WebView2）、古い知らせで確定済みの欄が巻き戻り、次の保存がその古い値を送っていたため。送るのに失敗したら返事待ちを外し、知らせの値に戻す。 メモの側のキー（`step_setting`）は接続層の鍵の中で今の値から一歩変えて知らせるので、設定画面にとっては外からの変更と同じに扱える。設定画面が同じ項目を保存しても、`changed` に挙げた項目しか変えないので、ほかの項目を古い値で戻さず、同じ項目は後に届いたほうが残る（`tests/settingsSync.test.ts` の性質テストで、設定画面の保存とメモの側のキーを入り混ぜて確かめる。Q-030）。
+- 文字の色の欄: 「テーマに合わせる」・既定の色はすぐ保存する。「自由に選ぶ」は、今メモに出ている文字の色（`displayedFg`）を色の選択欄に入れ、その色をすぐ保存する（今の背景で読める色なので見た目は変わらない。保存しないと、選択欄は「自由に選ぶ」なのに保存は「テーマに合わせる」のままで、メモの色や表示モードを変えると文字の色が追随していた。Q-029）。色の選択欄で色を決めたとき（`change`）にも保存する。フォームに渡す値は、「自由に選ぶ」なら色の選択欄の色（`formFontColor`）。「自由に選ぶ」を選んだあとは、保存後の再描画で既定の色と同じ値になっても選択欄を「自由に選ぶ」のまま保つ（保存が「テーマに合わせる」なら「テーマに合わせる」にする）。表示・非表示のキーは設定画面では変えない（見せるだけ。Q-030）。
 
 メモ画面の見た目（`styles/memo.css`、[Q-023](../04_qa_log.md)・[Q-024](../04_qa_log.md) の案 B「すっきりしたモダン」）:
 
 - ウィンドウの縁の枠: `.memo`（ウィンドウ全体の箱）に `border: 1px solid var(--border)` を付ける。`box-sizing: border-box` なので枠は内側に収まり、バー（ドラッグ）と本文の大きさは枠の分だけ縮むだけで、はみ出さない。端のリサイズは OS がウィンドウの外周で判定するので、枠の影響を受けない。
-- 枠の色 `--border` は `borderColor(palette)` = 背景 `bg` を文字色 `fg` の方へ 40%（`BORDER_MIX`）寄せた色。ライトでは背景より暗く、ダークでは背景より明るくなる。全配色で、背景とのコントラスト比 1.5 以上・バーとの 1.4 以上をテストで確かめる。透明度は当てない（背景が透けていても縁が見える）。枠はテーマの `fg` から作り、文字の色（F-016）には従わない（自由に選べる文字の色から作ると、全配色で確かめた枠のコントラストが保てないため。枠は付箋の色に属する）。
+- 枠の色 `--border` は `borderColor(palette)` = 背景 `bg` を文字色 `fg` の方へ 40%（`BORDER_MIX`）寄せた色。ライトでは背景より暗く、ダークでは背景より明るくなる。全配色で、背景とのコントラスト比 1.5 以上・バーとの 1.4 以上をテストで確かめる。透明度は当てない（背景が透けていても縁が見える）。枠はテーマの `fg` から作り、文字の色（F-016）には従わない（自由に選べる文字の色から作ると、全配色で確かめた枠のコントラストが保てないため。枠はメモの色に属する）。
 - フォーカス中の枠: メモのウィンドウにフォーカスがある間（`.memo:focus-within`。本文または歯車にフォーカスがあるとき）は、枠の色を `--border-focus` = `focusBorderColor(palette)`（背景 `bg` を強調色 `accent` の方へ 55%（`FOCUS_BORDER_MIX`）寄せた不透明の色）に 0.2 秒で変える。入力欄のフォーカスの枠（消したもの）の代わりに、今どこに打っているかを示す。強調色そのものにしないのは、白黒（ダーク）で白い枠（Q-023 で消したもの）に戻らないようにするため。全配色で背景と 1.5 以上・バーと 1.4 以上をテストで確かめる。
 - 角丸: Windows 11 は枠なしウィンドウ（`decorations: false`、`shadow: true`）の角を丸めて切り抜くので、`.memo` にも同じ `border-radius: 8px`（`--radius`）と `overflow: hidden` を付け、枠が角で欠けないようにする。**Windows 10 では角丸を 0 にする**（Q-024）: OS が角を丸めず、影と縁が四角いまま残るので、CSS だけ丸めると四角い影の内側に角の透明な隙間ができるため。`memo/main.ts` が `windowCorners.ts` で Windows 10 と見分けたら `<html data-corners="square">` にし、CSS が `--radius: 0px` にする。見分けられないときは 8px のまま。`tauri.conf.json` は変えない（影はこれまでどおり OS が付ける）。
-- 上部のバー（高さ 30px）: 左から、つかめる場所の印（6 点の SVG。`pointer-events: none` で、押すとバーのドラッグに届く）、ショートカットの札（等幅 11px、`barFg` の 8% の地と 14% の縁）、知らせ（11px、文字は `barFg`、先頭に `accent` の点。強調色の文字はバーとのコントラストが 3:1 に届かない配色があるため）、右端に線画の歯車（16px、線 1.3px の SVG）。歯車は普段 70% の濃さ、ホバーで 100% と `barFg` の 10% の地、押すと 18%、動きは 0.12 秒。本文との境目に `barFg` の 10% の 1px の線。派生の色は `color-mix()` で作る。`prefers-reduced-motion` では動きを止める。
+- 上部のバー（高さ 30px）: 左から、つかめる場所の印（6 点の SVG。`pointer-events: none` で、押すとバーのドラッグに届く）、キーの説明「表示/非表示キー」（11px、75% の濃さ。狭いときは「…」で省略）、ショートカットの札（等幅 11px、`barFg` の 8% の地と 14% の縁。省略しない）。説明と札をまとめた `.bar__key` に `title`「メモの表示/非表示を切り替えるショートカットキー」。右側は空けてドラッグの場所にする（Q-027）。本文との境目に `barFg` の 10% の 1px の線。派生の色は `color-mix()` で作る。
+- ステータスバー（`footer.status`、高さ 24px、Q-027）: 地は `--bar`、文字は `--bar-fg`（文字の色の設定には従わない）。本文との境目に `barFg` の 10% の 1px の線。左から、線画の歯車のボタン（26×22px、絵 17px・線 1.5px。普段 85% の濃さ、ホバーで 100% と `barFg` の 12% の地、押すと 20%、動きは 0.12 秒。`:focus-visible` は 2px の枠）、「常に最前面」のピンのボタン（`#always-on-top`。歯車と同じ作りで 22×22px、絵 13px。最前面のときは `aria-pressed="true"` で塗りつぶし、そうでないときは線だけで 40% の濃さ（ホバー・フォーカスで 85%）。`title` に「常に最前面: オン/オフ。押すと切り替えます（キー）」、`aria-label` に「常に最前面に表示する（キー）」。Q-028）、保存の状態（11px、75% の濃さ）または知らせ（11px の太字、文字は `barFg`、先頭に `accent` の点。強調色の文字はバーとのコントラストが 3:1 に届かない配色があるため）、文字数・版（75% の濃さ、数字は等幅）。状態と知らせは残りの幅を使い、はみ出したら「…」で省略する（知らせの全文は `title`）。帯と文字には `data-tauri-drag-region` を付け、歯車とピンには付けない。`prefers-reduced-motion` では動きを止める。
+- 長い本文（Q-027）: `.memo__text` は `flex: 1 1 auto`・`min-height: 0`・`overflow-y: auto` で、上のバーとステータスバーの間で伸び縮みし、本文の中だけでスクロールする。スクロールバーは `scrollbar-width: thin` と `scrollbar-color`（テーマの `fg` の 30%）。本文はウィンドウの角に触れないので、角丸（8px）でスクロールバーの端が欠けない。
 - 本文: 余白は上下 10px・左右 12px、行間 1.6。
-- 本文（`.memo__text`）は、通常・`:focus`・`:focus-visible` のどれでも `outline: none` と `box-shadow: none` にする。入力中かどうかはキャレット（`accent` の色）でわかる。歯車ボタンの `:focus-visible` の枠は、キーボードで操作するときのために残す。
+- 本文（`.memo__text`）は、通常・`:focus`・`:focus-visible` のどれでも `outline: none` と `box-shadow: none` にする。入力中かどうかはキャレット（`accent` の色）でわかる。歯車ボタン（ステータスバー）の `:focus-visible` の枠は、キーボードで操作するときのために残す。
 
 設定画面の見た目（`settings/main.ts`・`styles/settings.css`、Q-024）:
 
-- 項目を「見た目」（付箋の色・色見本・表示モード・文字の色・透明度）、「文字」（大きさ・フォント）、「ショートカットキー」（1 行だけ。名前「表示・非表示のキー」、今のキーの札 `#hotkey`、ショートカットキーのウィンドウを開く「変更…」`#open-shortcuts`、説明と、キーを登録できなかったときの注意 `#hotkey-note`。Q-030）、「保存・起動」（保存先・Windows の起動時に起動する）のまとまりに分け、それぞれを角丸 8px の、区切り線の並ぶリストにする。注意やエラーは項目の下に出す。最後に「変更はすぐに保存されます」の一言と、保存の結果（`#status`）。
-- 付箋の色は `select`（`#theme`。人気のテーマもここから）を残し、その下にシンプルな 10 色の丸い色見本（`#theme-swatches`）を並べる。見本の色は、今の表示モード（「システム」なら OS）での各テーマの `bg`。OS のライト・ダークが変わったら塗り直す。見本を選ぶと `#theme` を同じ値にして保存する。人気のテーマを選んでいるときは、どの見本も選ばない。
+- 項目を「見た目」（メモの色・色見本・表示モード・文字の色・透明度）、「文字」（大きさ・フォント）、「ショートカットキー」（1 行だけ。名前「表示・非表示のキー」、今のキーの札 `#hotkey`、ショートカットキーのウィンドウを開く「変更…」`#open-shortcuts`、説明と、キーを登録できなかったときの注意 `#hotkey-note`。Q-030）、「保存・起動」（保存先・Windows の起動時に起動する）のまとまりに分け、それぞれを角丸 8px の、区切り線の並ぶリストにする。注意やエラーは項目の下に出す。最後に「変更はすぐに保存されます」の一言と、保存の結果（`#status`）。
+- メモの色は `select`（`#theme`。人気のテーマもここから）を残し、その下にシンプルな 10 色の丸い色見本（`#theme-swatches`）を並べる。見本の色は、今の表示モード（「システム」なら OS）での各テーマの `bg`。OS のライト・ダークが変わったら塗り直す。見本を選ぶと `#theme` を同じ値にして保存する。人気のテーマを選んでいるときは、どの見本も選ばない。
 - 表示モードは 3 つの切り替えボタン（`#appearance`、各ボタンは `#appearance-system`・`-light`・`-dark`）。自動起動はスイッチ（`#autostart`）。どちらもブラウザ標準の入力なので、キーボード（矢印キー・Space）で操作できる。
 - 色は OS のライト・ダークに合わせる（`prefers-color-scheme`）。地・カード・線・文字は無彩色、強調色は `themes.json` のティールの `accent`（ライト `#0f766e`・ダーク `#5eead4`）。入力・ボタン・切り替えボタン・色見本の `:focus-visible` には 2px の枠を出す（消さない）。
 - 設定の値と保存の形（`settings.json`）は変えない（Q-028 で `alwaysOnTop`、Q-030 で `shortcuts` を足した。どちらも設定画面では変えない）。
@@ -184,11 +198,12 @@ pin-memo/
 | `load_memo` | なし | `{ text: string, notice: string \| null }` | 起動時の本文（`Saver` が受け取った最新の中身）。読めなかったメモを退避したときは `notice` に知らせ |
 | `save_memo` | `{ text: string }` | `void` | 保存の要求（core の `submit`）。書き込みは裏で流す |
 | `get_settings` | なし | `Settings` | 今の設定 |
-| `update_settings` | `{ settings: Settings }` | `UpdateResult`（`{ hotkeyRegistered: bool, errors: string[] }`） | 設定の保存と反映。検証は core。検証に通らない項目は今の値のまま、ほかの項目は保存する（キーの登録に失敗しても同じ）。`saveDir`・`windowSize`・`alwaysOnTop`・`hotkey`・`shortcuts` はここでは変えない（今の値のまま。設定画面が古い値を送っても、キー・ショートカットキーのウィンドウで変えた値を戻さない。Q-028・Q-030） |
+| `update_settings` | `{ settings: Settings, changed?: string[] }` | `UpdateResult`（`{ hotkeyRegistered: bool, errors: string[], settings: Settings }`。`settings` は実際に入れた設定） | 設定の保存と反映。`changed`（項目の JSON のキー）があれば、その項目だけを `settings` から取り、ほかは今の値のまま（`only_changed`。設定画面が知らない間に外で変わった値を上書きしない。Q-029）。検証は core。検証に通らない項目は今の値のまま、ほかの項目は保存する（キーの登録に失敗しても同じ）。`saveDir`・`windowSize`・`alwaysOnTop`・`hotkey`・`shortcuts` はここでは変えない（今の値のまま。設定画面が古い値を送っても、キー・ショートカットキーのウィンドウで変えた値を戻さない。Q-028・Q-030） |
 | `choose_save_dir` | なし | `string \| null` | dialog でフォルダを選び、保存先を変える（core の `change_dir`）。先に今の中身を書いてみて、書けなければ変えずにエラーを返す |
-| `open_settings` | なし | `void` | 設定ウィンドウを開く（1 つだけ） |
-| `open_shortcuts` | なし | `void` | ショートカットキーのウィンドウを開く（1 つだけ。隠したまま作る。Q-030） |
-| `shortcuts_ready` | なし | `void` | ショートカットキーのウィンドウの最初の描画が終わった（見せる） |
+| `open_settings` | なし | `void` | 設定ウィンドウを開く（1 つだけ）。初めて開くときは隠したまま作る（`window::open_hidden`。開く処理は鍵 `window_open` で 1 本ずつ通す） |
+| `settings_ready` | なし | `void` | 設定ウィンドウの画面が最初の描画を終えた。ウィンドウを見せて前に出す（その世代でまだ見せていなければ。Q-029） |
+| `open_shortcuts` | なし | `void` | ショートカットキーのウィンドウを開く（1 つだけ。設定ウィンドウと同じ `open_hidden` で隠したまま作る。Q-030） |
+| `shortcuts_ready` | なし | `void` | ショートカットキーのウィンドウの最初の描画が終わった。設定ウィンドウと同じく、その世代でまだ見せていなければ見せて前に出す |
 | `hide_memo` | なし | `bool`（隠したか） | メモの Esc。表示・非表示のキーと同じ隠す処理（設定などのウィンドウも閉じる） |
 | `step_setting` | `{ action: "fontLarger" \| "fontSmaller" \| "fontReset" \| "opacityUp" \| "opacityDown" \| "toggleScheme", osDark: bool }` | `Settings`（変えたあと） | メモのキーで一歩変える（core の `Settings::apply_step`）。鍵の中で今の値から計算し、変わったらすぐ `settings-changed`。保存は間引く（押しっぱなしのたびに fsync つきで書かない。最後の変更から 500 ミリ秒で別のスレッドが 1 度書き、終了時には必ず書く） |
 | `set_shortcut` | `{ target: string, keys: string }` | `ShortcutResult`（`{ keys: string \| null, error: string \| null, conflictWith: string \| null, hotkeyRegistered: bool }`） | キーを変える（core の `assign_shortcut`）。`target` は操作の ID か `toggleVisibility`。使えない・ぶつかるキーなら変えずに理由を返す。表示・非表示のキーを変えたら登録し直す |
@@ -199,6 +214,7 @@ pin-memo/
 | `toggle_always_on_top` | なし | `bool`（切り替えたあと） | メモのキー（既定 Ctrl+Alt+T）。トレイの「常に最前面」と同じ処理 |
 | `toggle_fullscreen` | なし | `bool`（切り替えたあと） | メモのキー（既定 F11）。切り替えられなければエラー |
 | `perf_mark` | `{ name: "ready" \| "shown" }` | `bool`（計測が有効か） | 計測（8.2）。`ready` は起動して入力を受け付けたとき、`shown` は `perf-ping` のあと画面が描かれたとき。計測が無効なら何もせず `false` |
+| `plugin:app\|version`（Tauri の `getVersion()`） | なし | `string` | アプリの版（`tauri.conf.json` の `version`）。メモのステータスバーに出す（Q-027）。メモのウィンドウの権限 `core:app:allow-version` で許す |
 
 知らせ（接続層 → 画面。`emit`）:
 
@@ -207,8 +223,8 @@ pin-memo/
 | `settings-changed` | `Settings` | メモ・設定の両ウィンドウに反映 |
 | `hotkey-status` | `{ hotkey, registered }` | バーの表示と、登録できなかったときの知らせ |
 | `flush-request` | `{ reason: "hide" \| "quit" }` | 隠す前・終了前に、待たずに保存してもらう |
-| `save-error` | `{ message: string \| null }` | 書き込みに失敗した（バーに知らせを出す）。失敗のあと書けたら `null` で知らせを消す |
-| `always-on-top-changed` | `bool` | 常に最前面が切り替わった（メモのキー・トレイのどちらからでも。Q-028） |
+| `save-error` | `{ message: string \| null }` | 書き込みに失敗した（ステータスバーに知らせを出す）。失敗のあと書けたら `null` で知らせを消す |
+| `always-on-top-changed` | `bool` | 常に最前面が切り替わった（メモのキー・ステータスバーのピン・トレイのどこからでも。メモのステータスバーのピンを合わせる。Q-028） |
 | `perf-ping` | なし | 計測が有効なときだけ、ホットキーで出したあとに送る。画面は次の描画で `perf_mark("shown")` を返す（8.2） |
 
 ### 3.2 自動保存（core の `AutoSave` と TLA+ の対応）
@@ -330,6 +346,8 @@ sequenceDiagram
 6. 画面は、知らせの待ち受け（`listen` 4 つ）をまとめて待ち、そのあと `load_memo`・`get_settings`・`hotkey_status` をまとめて待つ。本文を出して入力を受け付けたら `perf_mark("ready")` を送る。
 
 設定ウィンドウは起動時には作らない。`open_settings` で初めて作り、閉じたら破棄する（メモを隠したときも閉じる。8.1）。ショートカットキーのウィンドウも同じ（`open_shortcuts` で初めて作る。Q-030）。
+
+開くときのちらつきを防ぐ（Q-029）: `tauri.conf.json` で設定ウィンドウを `visible: false` にし、隠したまま作る。画面（`settings/main.ts` → `lib/settingsStartup.ts` の `startSettingsWindow`）は、知らせの待ち受け・設定とキーの状態の読み込み・最初の描画を終えてから、読み込み中の印（`<html data-loading>`。この間は CSS の `transition` を止める）を外し、`settings_ready` を呼ぶ。接続層はそこでウィンドウを見せる。読み込みに失敗しても知らせを出して見せる。画面から知らせが来ないとき（スクリプトが読めないなど）に備え、作ってから 2 秒たってもまだ見せていなければ接続層が見せる。見せるのは、ウィンドウを作るたびに進める世代（`window.rs` の `WindowReveal`。ショートカットキーのウィンドウと同じ型）ごとに一度だけ（`settings_ready` と予備の先のほう）。予備のスレッドは自分の世代のときだけ見せる（閉じてすぐ開き直した別のウィンドウを早く見せない）。予備で見せたあとに `settings_ready` が届いても前に出し直さない。ウィンドウがあるときに開くと、見せたあとならそのまま前に出し、まだ見せていない（描画中）なら何もしない。
 
 ## 4. データ設計
 

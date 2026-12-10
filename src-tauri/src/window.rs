@@ -21,7 +21,8 @@ pub const MEMO: &str = "memo";
 pub const SETTINGS: &str = "settings";
 pub const SHORTCUTS: &str = "shortcuts";
 
-/// 隠したまま作ったウィンドウの画面から「描き終えた」が届かないときに、それでも見せるまでの待ち（Q-030）。
+/// 隠したまま作ったウィンドウ（設定・ショートカットキー）の画面から「描き終えた」が届かないときに、
+/// それでも見せるまでの待ち（Q-029・Q-030）。
 const SHOW_FALLBACK: Duration = Duration::from_secs(2);
 
 /// 設定を変えてから保存するまでの待ち（大きさのドラッグ中・キーの押しっぱなしの間に何度も書かない）。
@@ -249,19 +250,19 @@ pub fn build_from_config<R: Runtime>(
     builder.build()
 }
 
-/// 隠して作ったショートカットキーのウィンドウを、いつ見せるか（Q-030）。
+/// 隠して作ったウィンドウ（設定・ショートカットキー）を、いつ見せるか（Q-029・Q-030）。
 ///
-/// 設定ウィンドウの `SettingsReveal`（#27・Q-029）と同じ形。作るたびに世代を進める。
-/// 見せるのは、その世代で一度だけ（画面の `shortcuts_ready` か、2 秒の保険のどちらか先のほう）。
-/// 保険のスレッドは自分の世代のときだけ見せるので、閉じて開き直した別のウィンドウを早く見せない。
-/// まだ見せていない（描画中の）ウィンドウは、「変更…」をもう一度押しても見せない。
+/// ウィンドウごとに 1 つ持つ。作るたびに世代を進める。見せるのは、その世代で一度だけ
+/// （画面の `settings_ready`・`shortcuts_ready` か、2 秒の予備のどちらか先のほう）。
+/// 予備のスレッドは自分の世代のときだけ見せるので、閉じて開き直した別のウィンドウを早く見せない。
+/// まだ見せていない（描画中の）ウィンドウは、もう一度開こうとしても見せない。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct ShortcutsReveal {
+pub struct WindowReveal {
     generation: u64,
     revealed: bool,
 }
 
-impl ShortcutsReveal {
+impl WindowReveal {
     /// ウィンドウを作った。新しい世代を返す。
     pub fn created(&mut self) -> u64 {
         self.generation += 1;
@@ -284,41 +285,58 @@ impl ShortcutsReveal {
     }
 }
 
-/// ショートカットキーのウィンドウを開く（1 つだけ。Q-030）。
+/// 隠して作るウィンドウの「いつ見せるか」（`label` ごと）。
+fn reveal_state<'a>(state: &'a AppState, label: &str) -> &'a std::sync::Mutex<WindowReveal> {
+    if label == SHORTCUTS {
+        &state.shortcuts_reveal
+    } else {
+        &state.settings_reveal
+    }
+}
+
+/// 設定ウィンドウ・ショートカットキーのウィンドウを開く（それぞれ 1 つだけ。Q-029・Q-030）。
 ///
 /// 隠したまま作り（tauri.conf.json の `visible: false`）、画面の最初の描画が終わったら
-/// `shortcuts_ready` で見せる（ちらつき対策。設定ウィンドウの Q-029 と同じ作り）。
-/// 画面が知らせてこないときに備え、`SHOW_FALLBACK` のあとでまだ見せていなければ見せる
-/// （`ShortcutsReveal`）。開く処理は 1 本ずつ通す（`open_shortcuts` は async のコマンドで
-/// スレッドプールで動くので、「変更…」を速く 2 回押すと 2 回作ろうとして失敗するため）。
-pub fn open_shortcuts<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+/// `settings_ready`・`shortcuts_ready` で見せる（ちらつき対策）。画面が知らせてこないときに備え、
+/// `SHOW_FALLBACK` のあとでまだ見せていなければ見せる（`WindowReveal`）。開く処理は 1 本ずつ通す
+/// （開くコマンドは async でスレッドプールで動くので、速く 2 回押すと 2 回作ろうとして失敗するため）。
+fn open_hidden<R: Runtime>(app: &AppHandle<R>, label: &'static str) -> tauri::Result<()> {
     let state = app.state::<AppState>();
-    let _opening = lock(&state.shortcuts_open);
-    if app.get_webview_window(SHORTCUTS).is_some() {
-        // 描画中（まだ見せていない）なら、shortcuts_ready か保険に任せる
-        if lock(&state.shortcuts_reveal).can_bring_forward() {
-            show_window(app, SHORTCUTS);
+    let _opening = lock(&state.window_open);
+    if app.get_webview_window(label).is_some() {
+        // 描画中（まだ見せていない）なら、*_ready か予備に任せる
+        if lock(reveal_state(&state, label)).can_bring_forward() {
+            show_window(app, label);
         }
         return Ok(());
     }
-    let generation = lock(&state.shortcuts_reveal).created();
-    build_from_config(app, SHORTCUTS)?;
+    let generation = lock(reveal_state(&state, label)).created();
+    build_from_config(app, label)?;
     let bg = app.clone();
     thread::spawn(move || {
         thread::sleep(SHOW_FALLBACK);
-        reveal_shortcuts(&bg, Some(generation));
+        reveal(&bg, label, Some(generation));
     });
     Ok(())
 }
 
-/// 隠して作ったショートカットキーのウィンドウを見せる（その世代で一度だけ）。
-/// `shortcuts_ready`（`None`）と保険（自分の世代）が呼ぶ。
-pub fn reveal_shortcuts<R: Runtime>(app: &AppHandle<R>, generation: Option<u64>) {
+/// 隠して作ったウィンドウを見せる（その世代で一度だけ）。`*_ready`（`None`）と予備（自分の世代）が呼ぶ。
+pub fn reveal<R: Runtime>(app: &AppHandle<R>, label: &str, generation: Option<u64>) {
     let state = app.state::<AppState>();
-    let ok = lock(&state.shortcuts_reveal).reveal(generation);
+    let ok = lock(reveal_state(&state, label)).reveal(generation);
     if ok {
-        show_window(app, SHORTCUTS);
+        show_window(app, label);
     }
+}
+
+/// ショートカットキーのウィンドウを開く（設定画面の「変更…」。Q-030）。
+pub fn open_shortcuts<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    open_hidden(app, SHORTCUTS)
+}
+
+/// 設定ウィンドウを開く（Q-029）。
+pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    open_hidden(app, SETTINGS)
 }
 
 /// ウィンドウを見せて前に出す（あれば）。
@@ -328,18 +346,6 @@ pub fn show_window<R: Runtime>(app: &AppHandle<R>, label: &str) {
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
-}
-
-/// 設定ウィンドウを開く（1 つだけ）。
-pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    if let Some(w) = app.get_webview_window(SETTINGS) {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-        return Ok(());
-    }
-    build_from_config(app, SETTINGS)?;
-    Ok(())
 }
 
 /// ウィンドウの知らせ。メモは閉じずに隠し、大きさを変えたら覚える。
@@ -443,27 +449,27 @@ pub fn save_settings_later<R: Runtime>(app: &AppHandle<R>) {
 
 #[cfg(test)]
 mod tests {
-    use super::ShortcutsReveal;
+    use super::WindowReveal;
 
     #[test]
-    fn reveals_shortcuts_once_per_generation() {
-        let mut r = ShortcutsReveal::default();
+    fn reveals_once_per_generation() {
+        let mut r = WindowReveal::default();
         let g = r.created();
-        assert!(!r.can_bring_forward()); // 描画中は開き直しで見せない
-        assert!(r.reveal(None)); // shortcuts_ready
-        assert!(!r.reveal(Some(g))); // 保険は二重に見せない
+        assert!(!r.can_bring_forward()); // 描画中は開き直しても見せない
+        assert!(r.reveal(None)); // settings_ready・shortcuts_ready
+        assert!(!r.reveal(Some(g))); // 予備は二重に見せない
         assert!(r.can_bring_forward());
     }
 
     #[test]
-    fn fallback_of_an_old_shortcuts_window_does_not_reveal_a_new_one() {
-        let mut r = ShortcutsReveal::default();
+    fn fallback_of_an_old_window_does_not_reveal_a_new_one() {
+        let mut r = WindowReveal::default();
         let old = r.created();
-        // 閉じて作り直した
+        // 閉じて 2 秒以内に開き直す
         let new = r.created();
         assert!(!r.reveal(Some(old)));
         assert!(!r.can_bring_forward());
-        assert!(r.reveal(Some(new))); // 自分の世代の保険は見せる
-        assert!(!r.reveal(None)); // あとから届いた shortcuts_ready で見せ直さない
+        assert!(r.reveal(Some(new))); // 自分の世代の予備は見せる
+        assert!(!r.reveal(None)); // あとから届いた *_ready で前に出し直さない
     }
 }

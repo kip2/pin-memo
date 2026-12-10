@@ -39,6 +39,7 @@
         "minHeight": 400,
         "resizable": true,
         "center": true,
+        "visible": false,
         "create": false
       },
       {

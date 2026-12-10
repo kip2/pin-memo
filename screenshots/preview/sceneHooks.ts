@@ -1,4 +1,4 @@
-// 起動のあとで場面に合わせる（プレビュー用。Q-026）。画面のコードより後に読み込まれる。
+// 起動のあとで場面に合わせる（プレビュー用。Q-026・Q-027・Q-030）。画面のコードより後に読み込まれる。
 import { SYMBOL_CODES } from '../../src/lib/hotkeyCapture';
 import { emitFake } from './fakeEvent';
 import { scene } from './scene';
@@ -31,8 +31,31 @@ function keyEvent(keys: string): KeyboardEventInit {
   };
 }
 
+/** 設定画面での操作を 1 つ行う（scene.ts の steps）。 */
+function step(s: string) {
+  const [kind, value = ''] = s.split(':');
+  const select = (id: string) => {
+    const el = document.getElementById(id) as HTMLSelectElement | null;
+    if (!el) return;
+    el.value = value;
+    el.dispatchEvent(new Event('change'));
+  };
+  if (kind === 'font') select('font-color');
+  else if (kind === 'theme') select('theme');
+  else if (kind === 'mode') document.getElementById(`appearance-${value}`)?.click();
+}
+
+/** 操作を 1 つずつ、保存と再描画（settings-changed）が終わるのを待ちながら行う。 */
+async function runSteps() {
+  for (const s of scene.steps) {
+    step(s);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 // 画面のコードの start() が終わるのを待ってから動かす
-setTimeout(() => {
+setTimeout(async () => {
+  await runSteps();
   if (scene.notice === 'save') {
     emitFake('save-error', { message: 'ディスクがいっぱいです（見本）' });
   }
@@ -41,6 +64,15 @@ setTimeout(() => {
     if (scene.press !== null) {
       document.dispatchEvent(new KeyboardEvent('keydown', keyEvent(scene.press)));
     }
+  }
+  const text = document.getElementById('memo-text');
+  if (text instanceof HTMLTextAreaElement) {
+    if (scene.type) {
+      // 打ったことにする（保存の要求は save=hang なら返事が来ず、「保存中…」のまま）
+      text.value += '\n追記した行';
+      text.dispatchEvent(new Event('input'));
+    }
+    if (scene.scroll === 'end') text.scrollTop = text.scrollHeight;
   }
   if (!scene.focus && document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();

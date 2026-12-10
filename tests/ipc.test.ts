@@ -62,6 +62,7 @@ describe('ipc（詳細設計 3.1）', () => {
     expect(await b.stepSetting('fontLarger', true)).toEqual(DEFAULT_SETTINGS);
     expect((await b.setShortcut('fontLarger', 'Ctrl+Alt+P')).keys).toBe('Ctrl+Alt+P');
     expect((await b.resetShortcuts(null)).error).toBeNull();
+    await b.settingsReady();
     expect(calls.map((c) => c[0])).toEqual([
       'load_memo',
       'save_memo',
@@ -81,6 +82,7 @@ describe('ipc（詳細設計 3.1）', () => {
       'step_setting',
       'set_shortcut',
       'reset_shortcuts',
+      'settings_ready',
     ]);
     expect(calls[15]?.[1]).toEqual({ action: 'fontLarger', osDark: true });
     expect(calls[16]?.[1]).toEqual({ target: 'fontLarger', keys: 'Ctrl+Alt+P' });
@@ -88,6 +90,21 @@ describe('ipc（詳細設計 3.1）', () => {
     expect(calls[8]?.[1]).toEqual({ name: 'ready' });
     expect(calls[1]?.[1]).toEqual({ text: 'あ' });
     expect(calls[3]?.[1]).toEqual({ settings: DEFAULT_SETTINGS });
+    await b.updateSettings(DEFAULT_SETTINGS, ['fontSize']);
+    expect(calls.at(-1)).toEqual([
+      'update_settings',
+      { settings: DEFAULT_SETTINGS, changed: ['fontSize'] },
+    ]);
+  });
+
+  it('アプリの版は Tauri の app の version から取る（Q-027）', async () => {
+    const calls: string[] = [];
+    mockIPC((cmd) => {
+      calls.push(cmd);
+      return cmd === 'plugin:app|version' ? '1.2.3' : null;
+    });
+    expect(await tauriBackend().appVersion()).toBe('1.2.3');
+    expect(calls).toEqual(['plugin:app|version']);
   });
 
   it('知らせを受け取り、解除できる', async () => {

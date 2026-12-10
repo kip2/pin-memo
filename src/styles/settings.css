@@ -382,6 +382,14 @@ input[type="color"] {
   white-space: nowrap;
 }
 
+/* 最初の描画が終わるまで（data-loading の間）は動きを止める。既定の値から設定の値へ
+   切り替わる動き（スイッチ・切り替えボタン・色見本）が、開いた瞬間に見えないように（Q-029） */
+:root[data-loading] *,
+:root[data-loading] *::before,
+:root[data-loading] *::after {
+  transition: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .field,
   .btn,

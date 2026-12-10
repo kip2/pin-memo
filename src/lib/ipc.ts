@@ -1,4 +1,5 @@
 // 画面と接続層のやり取り（詳細設計 3.1）。名前はここにまとめ、ほかのモジュールは Backend を通して呼ぶ。
+import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { Settings } from './settings';
@@ -22,6 +23,7 @@ export const COMMANDS = {
   stepSetting: 'step_setting',
   setShortcut: 'set_shortcut',
   resetShortcuts: 'reset_shortcuts',
+  settingsReady: 'settings_ready',
 } as const;
 
 /** キーで一歩変える設定（Q-030） */
@@ -58,6 +60,8 @@ export interface LoadedMemo {
 export interface UpdateResult {
   hotkeyRegistered: boolean;
   errors: string[];
+  /** 接続層が実際に入れた設定（整形・却下のあと）。知らせとの突き合わせに使う（Q-029） */
+  settings?: Settings;
 }
 
 export interface BackendEvents {
@@ -78,7 +82,8 @@ export interface Backend {
   loadMemo(): Promise<LoadedMemo>;
   saveMemo(text: string): Promise<void>;
   getSettings(): Promise<Settings>;
-  updateSettings(settings: Settings): Promise<UpdateResult>;
+  /** changed があれば、その項目だけを変える（ほかは接続層の今の値のまま。Q-029） */
+  updateSettings(settings: Settings, changed?: readonly string[]): Promise<UpdateResult>;
   chooseSaveDir(): Promise<string | null>;
   openSettings(): Promise<void>;
   hotkeyStatus(): Promise<HotkeyStatus>;
@@ -103,6 +108,10 @@ export interface Backend {
   setShortcut(target: string, keys: string): Promise<ShortcutResult>;
   /** 既定のキーに戻す。target が null なら全部 */
   resetShortcuts(target: string | null): Promise<ShortcutResult>;
+  /** 設定ウィンドウの最初の描画が終わった（接続層がウィンドウを見せる。Q-029） */
+  settingsReady(): Promise<void>;
+  /** アプリの版（tauri.conf.json の version。ステータスバーに出す。Q-027） */
+  appVersion(): Promise<string>;
   on<E extends keyof BackendEvents>(
     event: E,
     handler: (payload: BackendEvents[E]) => void | Promise<void>,
@@ -115,7 +124,11 @@ export function tauriBackend(): Backend {
     loadMemo: () => invoke<LoadedMemo>(COMMANDS.loadMemo),
     saveMemo: (text) => invoke<void>(COMMANDS.saveMemo, { text }),
     getSettings: () => invoke<Settings>(COMMANDS.getSettings),
-    updateSettings: (settings) => invoke<UpdateResult>(COMMANDS.updateSettings, { settings }),
+    updateSettings: (settings, changed) =>
+      invoke<UpdateResult>(
+        COMMANDS.updateSettings,
+        changed === undefined ? { settings } : { settings, changed: [...changed] },
+      ),
     chooseSaveDir: () => invoke<string | null>(COMMANDS.chooseSaveDir),
     openSettings: () => invoke<void>(COMMANDS.openSettings),
     hotkeyStatus: () => invoke<HotkeyStatus>(COMMANDS.hotkeyStatus),
@@ -130,6 +143,8 @@ export function tauriBackend(): Backend {
     stepSetting: (action, osDark) => invoke<Settings>(COMMANDS.stepSetting, { action, osDark }),
     setShortcut: (target, keys) => invoke<ShortcutResult>(COMMANDS.setShortcut, { target, keys }),
     resetShortcuts: (target) => invoke<ShortcutResult>(COMMANDS.resetShortcuts, { target }),
+    settingsReady: () => invoke<void>(COMMANDS.settingsReady),
+    appVersion: () => getVersion(),
     on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
   };
 }

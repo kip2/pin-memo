@@ -26,6 +26,8 @@ export interface AutosaverOptions {
   timers?: Timers;
   /** 起動時の本文 */
   initial?: string;
+  /** 前に送った中身と同じだったので送らなかったとき（画面の「保存中…」を戻すため。Q-027） */
+  onUnchanged?: () => void;
 }
 
 export interface Autosaver {
@@ -61,7 +63,10 @@ export function createAutosaver(opts: AutosaverOptions): Autosaver {
     const text = read();
     // 読んだ本文を持っておく（関数のままだと、凍結のあとに本文が変わりうる）
     source = text;
-    if (!always && text === sent) return Promise.resolve();
+    if (!always && text === sent) {
+      opts.onUnchanged?.();
+      return Promise.resolve();
+    }
     sent = text;
     return Promise.resolve(opts.save(text)).then(
       (ok) => {
