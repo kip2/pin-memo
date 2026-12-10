@@ -11,7 +11,12 @@ import {
   saveStateLabel,
   versionLabel,
 } from '../src/lib/status';
-import { createMemoController, type MemoView } from '../src/memo/controller';
+import {
+  createMemoController,
+  HOTKEY_FAILED_NOTICE,
+  LOAD_FAILED_NOTICE,
+  type MemoView,
+} from '../src/memo/controller';
 import { fakeBackend } from './helpers/fakeBackend';
 import { fakeTimers } from './helpers/fakeTimers';
 
@@ -90,6 +95,19 @@ describe('メモの画面の組み立て（Q-027）', () => {
     expect(doc.getElementById('notice')?.getAttribute('role')).toBe('status');
   });
 
+  it('知らせ（role="status"）は空でも描画したままにし、保存の状態は縮めない', () => {
+    const doc = memoDom();
+    const notice = doc.getElementById('notice');
+    expect(notice?.hasAttribute('hidden')).toBe(false);
+    // 保存の状態 → 知らせ → 文字数 → 版 の順に並べる
+    const ids = [...(doc.querySelector('footer.status')?.children ?? [])].map((e) => e.id);
+    expect(ids).toEqual(['open-settings', 'save-state', 'notice', 'char-count', 'app-version']);
+    expect(rulesFor('.status__notice')).toMatch(/flex:\s*1 1 auto/);
+    expect(rulesFor('.status__notice')).toMatch(/text-overflow:\s*ellipsis/);
+    expect(rulesFor('.status__state')).toMatch(/flex:\s*0 0 auto/);
+    expect(rulesFor('.status__notice[hidden]')).toBe('');
+  });
+
   it('キーの札の前に、何のキーかの説明がある', () => {
     const doc = memoDom();
     const key = doc.getElementById('hotkey-label')?.closest('.bar__key');
@@ -123,6 +141,8 @@ interface StatusView extends MemoView {
   count: number | null;
   version: string | null | undefined;
   notice: string | null;
+  /** 知らせが保存の状態を隠すか */
+  stateHidden: boolean;
 }
 
 function statusView(): StatusView {
@@ -131,10 +151,12 @@ function statusView(): StatusView {
     count: null,
     version: undefined,
     notice: null,
+    stateHidden: false,
     setText: () => {},
     setHotkeyLabel: () => {},
-    setNotice: (n) => {
+    setNotice: (n, hide) => {
       v.notice = n;
+      v.stateHidden = hide;
     },
     applyStyle: () => {},
     setReadOnly: () => {},
@@ -149,10 +171,14 @@ function statusView(): StatusView {
   return v;
 }
 
-async function startedStatus(memo: string | Error = 'あいう') {
+async function startedStatus(
+  memo: string | Error = 'あいう',
+  setup: (b: ReturnType<typeof fakeBackend>) => void = () => {},
+) {
   const view = statusView();
   const backend = fakeBackend();
   backend.memo = memo;
+  setup(backend);
   const timers = fakeTimers();
   const c = createMemoController({ view, backend, platform: 'windows', osDark: false, timers });
   await c.start();
@@ -234,6 +260,62 @@ describe('ステータスバーの動き（Q-027）', () => {
     const { view } = await startedStatus(new Error('broken'));
     expect(view.states).toEqual(['loading', 'readonly']);
     expect(view.count).toBeNull();
+  });
+
+  it('読み込めなかったら知らせが状態の代わりに出る。キーの知らせが上なら「編集できません」を並べる', async () => {
+    const { view } = await startedStatus(new Error('broken'));
+    expect(view.notice).toBe(LOAD_FAILED_NOTICE);
+    expect(view.stateHidden).toBe(true);
+    const both = await startedStatus(new Error('broken'), (b) => {
+      b.hotkey = { ...b.hotkey, registered: false };
+    });
+    expect(both.view.notice).toBe(HOTKEY_FAILED_NOTICE);
+    expect(both.view.stateHidden).toBe(false);
+    expect(both.view.states.at(-1)).toBe('readonly');
+  });
+
+  it('保存の失敗の知らせは状態の代わりに出る（知らせの先頭が「保存できませんでした」）', async () => {
+    const { view, backend } = await startedStatus();
+    await backend.emit('save-error', { message: 'disk full' });
+    expect(view.stateHidden).toBe(true);
+    expect(view.notice?.startsWith(saveStateLabel('failed'))).toBe(true);
+    await backend.emit('save-error', { message: null });
+    expect(view.notice).toBeNull();
+    expect(view.stateHidden).toBe(false);
+  });
+
+  it('キーを登録できない知らせのときは、保存の状態を隠さず並べ、入力で保存中・保存済みが出る', async () => {
+    const { c, view, timers } = await startedStatus('あ', (b) => {
+      b.hotkey = { ...b.hotkey, registered: false };
+    });
+    expect(view.notice).toBe(HOTKEY_FAILED_NOTICE);
+    expect(view.stateHidden).toBe(false);
+    c.input('あい');
+    expect(view.states.at(-1)).toBe('saving');
+    timers.advance(AUTOSAVE_DELAY_MS);
+    await flushMicrotasks();
+    expect(view.states.at(-1)).toBe('saved');
+    expect(view.stateHidden).toBe(false);
+  });
+
+  it('退避の知らせのときも、保存の状態を隠さない', async () => {
+    const { view } = await startedStatus('あ', (b) => {
+      b.loadNotice = 'メモを読めなかったので退避しました';
+    });
+    expect(view.notice).toBe('メモを読めなかったので退避しました');
+    expect(view.stateHidden).toBe(false);
+    expect(view.states.at(-1)).toBe('saved');
+  });
+
+  it('保存の失敗が解けたあとにキーの知らせへ戻ると、保存の状態をまた出す', async () => {
+    const { view, backend } = await startedStatus('あ', (b) => {
+      b.hotkey = { ...b.hotkey, registered: false };
+    });
+    await backend.emit('save-error', { message: 'disk full' });
+    expect(view.stateHidden).toBe(true);
+    await backend.emit('save-error', { message: null });
+    expect(view.notice).toBe(HOTKEY_FAILED_NOTICE);
+    expect(view.stateHidden).toBe(false);
   });
 
   it('autosaver: 前に送った中身と同じで送らなかったら onUnchanged を呼ぶ', async () => {

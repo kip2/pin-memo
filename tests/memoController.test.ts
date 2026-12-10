@@ -21,6 +21,8 @@ interface RecordedView extends MemoView {
   text: string | null;
   label: string;
   notice: string | null;
+  /** 知らせが保存の状態を隠すか */
+  stateHidden: boolean;
   vars: Record<string, string>;
   fontSize: number;
   fontFamily: string;
@@ -35,6 +37,7 @@ function recordedView(): RecordedView {
     text: null,
     label: '',
     notice: null,
+    stateHidden: false,
     vars: {},
     fontSize: 0,
     fontFamily: '',
@@ -48,8 +51,9 @@ function recordedView(): RecordedView {
     setHotkeyLabel: (l) => {
       v.label = l;
     },
-    setNotice: (n) => {
+    setNotice: (n, hide) => {
       v.notice = n;
+      v.stateHidden = hide;
     },
     applyStyle: (vars, size, family) => {
       v.vars = vars;
@@ -290,6 +294,8 @@ function expectedSaveState(m: Model): SaveState {
 function checkCommon(m: Model, r: Real) {
   expect(r.view.notice).toBe(expectedNotice(m));
   expect(r.view.saveState).toBe(expectedSaveState(m));
+  // 保存の状態を隠すのは保存の失敗のときだけ。キーの知らせのときは並べて出す（Q-027）
+  expect(r.view.stateHidden).toBe(m.saveError !== null);
   // 文字数は送った（または送らずに済んだ）中身のもの
   expect(r.view.charCount).toBe(countChars(m.lastSent));
   expect(r.view.label).toBe(hotkeyLabel(m.hotkey, 'windows'));

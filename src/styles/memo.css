@@ -177,8 +177,21 @@ body {
   outline-offset: -2px;
 }
 
-/* 保存の状態と知らせは同じ場所に出す。知らせがある間は知らせだけ（main.ts） */
-.status__state,
+/* 保存の状態の後ろに知らせを並べる。保存の状態を隠すのは保存の失敗・読み込みの失敗のときだけ
+   （controller.ts）。幅が足りないときは、まず版を隠し（知らせがある間）、次に知らせを「…」で省略する。
+   保存の状態・文字数・歯車は縮めない */
+.status__state {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+
+.status__state[hidden] {
+  display: none;
+}
+
+/* 知らせは空でも描画したままにする（role="status" をアクセシビリティツリーに残し、出たときに
+   読み上げられるように）。空のときは残りの幅を埋めるだけで、文字数と版を右に寄せる */
 .status__notice {
   flex: 1 1 auto;
   min-width: 0;
@@ -187,22 +200,13 @@ body {
   white-space: nowrap;
 }
 
-.status__state {
-  opacity: 0.75;
-}
-
-.status__state[hidden],
-.status__notice[hidden] {
-  display: none;
-}
-
 /* 知らせは太字。印は強調色の点で、文字はバーの文字色のまま（強調色はバーとのコントラストが 3:1 に
    届かない配色があり、保存の失敗などの大事な知らせを読みにくくしないため。Q-024） */
 .status__notice {
   font-weight: 600;
 }
 
-.status__notice::before {
+.status__notice:not(:empty)::before {
   content: "";
   display: inline-block;
   width: 6px;

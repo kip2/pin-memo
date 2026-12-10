@@ -74,13 +74,38 @@ const SCENES = [
   },
   {
     name: 'memo-notice-hotkey',
-    description: 'メモ: 知らせあり（キーを登録できなかった・イエロー・ライト）',
+    description:
+      'メモ: 知らせあり（キーを登録できなかった。保存の状態「保存済み」と並べる・イエロー・ライト）',
     ...MEMO,
     params: { theme: 'yellow', appearance: 'light', focus: '0', notice: 'hotkey' },
   },
   {
+    name: 'memo-notice-hotkey-saving',
+    description:
+      'メモ: キーを登録できなかった知らせと「保存中…」を並べて出す（入力の直後・ティール・ダーク）',
+    ...MEMO,
+    params: {
+      theme: 'teal',
+      appearance: 'dark',
+      focus: '0',
+      notice: 'hotkey',
+      type: '1',
+      save: 'hang',
+    },
+  },
+  {
+    name: 'memo-notice-hotkey-narrow',
+    description:
+      'メモ: いちばん狭い幅（200px）でキーの知らせ。保存の状態と文字数は残り、知らせが「…」で省略される（イエロー・ライト）',
+    ...MEMO,
+    width: 200,
+    height: 160,
+    params: { theme: 'yellow', appearance: 'light', focus: '0', notice: 'hotkey' },
+  },
+  {
     name: 'memo-notice-save',
-    description: 'メモ: 知らせあり（保存できなかった・白黒・ダーク）',
+    description:
+      'メモ: 知らせあり（保存できなかった。知らせが保存の状態の代わりに出る・白黒・ダーク）',
     ...MEMO,
     params: { theme: 'mono', appearance: 'dark', focus: '0', notice: 'save' },
   },
@@ -106,7 +131,8 @@ const SCENES = [
   },
   {
     name: 'memo-notice-load',
-    description: 'メモ: 知らせあり（メモを読み込めなかった・編集できません・ローズ・ライト）',
+    description:
+      'メモ: 知らせあり（メモを読み込めなかった。知らせが保存の状態の代わりに出る・ローズ・ライト）',
     ...MEMO,
     params: { theme: 'rose', appearance: 'light', focus: '0', notice: 'load' },
   },

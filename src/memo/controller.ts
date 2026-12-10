@@ -12,8 +12,12 @@ import { findTheme, themeVars } from '../lib/themes';
 export interface MemoView {
   setText(text: string): void;
   setHotkeyLabel(label: string): void;
-  /** null なら知らせを消す（ステータスバーに出す。Q-027） */
-  setNotice(message: string | null): void;
+  /**
+   * 知らせを出す。null なら消す（ステータスバーに出す。Q-027）。
+   * replacesSaveState が true なら、知らせが保存の状態と同じことを言うので、保存の状態を隠す
+   * （保存の失敗・読み込みの失敗のときだけ。それ以外の知らせは保存の状態と並べる）
+   */
+  setNotice(message: string | null, replacesSaveState: boolean): void;
   /** 保存の状態（ステータスバー） */
   setSaveState(state: SaveState): void;
   /** 本文の文字数（ステータスバー）。保存の要求を送るときに数える */
@@ -84,12 +88,14 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
   };
 
   // 知らせは 1 つだけ出す。保存の失敗をいちばん優先する（メモが失われうるため）。
+  // 保存の状態を隠すのは、知らせが保存そのものに関わるとき（保存の失敗・読み込みの失敗）だけ。
+  // キーの知らせ・退避の知らせは消えないことがあるので、保存の状態と並べて出す（Q-027）
   const showNotice = () => {
-    if (saveError !== null) view.setNotice(`${SAVE_FAILED_PREFIX}: ${saveError}`);
-    else if (hotkeyFailed) view.setNotice(HOTKEY_FAILED_NOTICE);
-    else if (loadFailed) view.setNotice(LOAD_FAILED_NOTICE);
-    else if (loadNotice !== null) view.setNotice(loadNotice);
-    else view.setNotice(null);
+    if (saveError !== null) view.setNotice(`${SAVE_FAILED_PREFIX}: ${saveError}`, true);
+    else if (hotkeyFailed) view.setNotice(HOTKEY_FAILED_NOTICE, false);
+    else if (loadFailed) view.setNotice(LOAD_FAILED_NOTICE, true);
+    else if (loadNotice !== null) view.setNotice(loadNotice, false);
+    else view.setNotice(null, false);
   };
 
   // 保存の状態は、保存の失敗 → 送っていない入力・返事待ち → 保存済み の順に決める。

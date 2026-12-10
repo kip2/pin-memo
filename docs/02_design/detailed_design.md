@@ -126,11 +126,14 @@ pin-memo/
 | `status.ts` | ステータスバーの文字（Q-027） | `SaveState`（`loading`・`saved`・`saving`・`failed`・`readonly`）、`saveStateLabel(state)`（読み込み中… / 保存済み / 保存中… / 保存できませんでした / 編集できません）、`countChars(text)`（コードポイントで数える。配列を作らない）、`charCountLabel(n)`（「1,234 文字」）、`versionLabel(v)`（「v0.1.0」。`null` なら空） |
 | `hotkeyCapture.ts` | キー入力をキーの文字列に | `hotkeyFromEvent(ev) -> string \| null` |
 | `settingsForm.ts` | 設定フォームの検証（core と同じ範囲。最終的な検証は core） | `toFormValues(settings)`、`parseForm(values, base) -> { ok: Settings } \| { errors }`（保存先と大きさは base のまま） |
-| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice`・`applyStyle`・`setReadOnly`・`setSaveState`・`setCharCount`・`setVersion`（後の 3 つはステータスバー。Q-027） |
+| `memo/controller.ts` | メモ画面の動き（本文の入力・設定の反映・知らせの表示・保存の要求） | `createMemoController({ view, backend, platform, osDark, timers })`、`.start()`、`.input(text \| () => string)`、`.openSettings()`、`.setOsDark(dark)`、`.dispose()`。`MemoView` は `setText`・`setHotkeyLabel`・`setNotice(message, replacesSaveState)`・`applyStyle`・`setReadOnly`・`setSaveState`・`setCharCount`・`setVersion`（後の 3 つはステータスバー。Q-027） |
 
 メモ画面の決めごと（`memo/controller.ts`）:
 
-- 知らせは 1 つだけ出す。優先は「保存の失敗」→「キーを登録できない」→「メモを読み込めない」。出す場所はステータスバーの保存の状態の場所（Q-027）。知らせがある間は、保存の状態と版を隠す（`memo/main.ts`）。
+- 知らせは 1 つだけ出す。優先は「保存の失敗」→「キーを登録できない」→「メモを読み込めない」→「退避した」。出す場所はステータスバーの保存の状態の後ろ（Q-027）。`setNotice(message, replacesSaveState)` の `replacesSaveState` で、保存の状態を隠すかを controller が決める（Vitest で押さえる）。隠すのは、出す知らせが保存の失敗か読み込みの失敗のとき（知らせが状態と同じことを言うため）だけ。キーの知らせ・退避の知らせは消えないことがあるので、保存の状態を隠さず並べる。知らせがある間は版を隠す（`memo/main.ts`）。
+- 画面に出る保存の状態の文字: 「保存できませんでした」（`failed`）は状態の文字としては出ず、保存の失敗の知らせ（`保存できませんでした: 理由`）が代わりに出る（`failed` は `data-state` と状態の値として持つ）。「編集できません」（`readonly`）は、読み込めず、上の優先の知らせ（キーを登録できない）が出ているときに、その知らせと並べて出る。読み込めないの知らせだけのときは、知らせが代わりに出る。
+- 幅が足りないとき（`styles/memo.css`）: 知らせがある間は版を隠し、知らせを「…」で省略する（`flex: 1 1 auto`・`min-width: 0`・全文は `title`）。歯車・保存の状態・文字数は縮めない（`flex: 0 0 auto`）。
+- 知らせの `#notice`（`role="status"`）は、空でも描画したままにし、中の文字だけを入れ替える（`display: none` から出ると読み上げられないことがあるため）。空のときは先頭の点を出さず、残りの幅を埋めて文字数と版を右に寄せる。保存の状態はライブリージョンにしない（入力のたびに読み上げないため）。
 - 保存の状態（Q-027）: 起動したら `loading`。読み込めたら、保存の失敗（`save-error` の `message` か `save_memo` の失敗）があれば `failed`、送っていない入力（`hasPending()`）か返事待ちの `save_memo` があれば `saving`、なければ `saved`。入力・`save_memo` を送る・返事・`save-error`・`onUnchanged` のたびに決め直し、変わったときだけ `setSaveState` を呼ぶ。読み込めなかったら `readonly`。`save_memo` が返るのは core が受け取ったときで、書き終えたときではない（core はすぐ書き、失敗は `save-error` で届く）ので、`saved` は「送り終えて、失敗の知らせがない」の意味。
 - 文字数は、`save_memo` を送るとき（と起動時）に `countChars` で数えて `setCharCount` に渡す。キーを打つたびには数えない（8.1）。
 - 版は起動のときに `backend.appVersion()`（Tauri の `getVersion()`）で取り、読み込みは待たせない。取れなければ `setVersion(null)`。

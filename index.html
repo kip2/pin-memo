@@ -22,7 +22,7 @@
         </span>
       </header>
       <textarea class="memo__text" id="memo-text" spellcheck="false" aria-label="メモ"></textarea>
-      <!-- ステータスバー（Q-027）: 左下に歯車、保存の状態または知らせ、文字数、版 -->
+      <!-- ステータスバー（Q-027）: 左下に歯車、保存の状態、知らせ、文字数、版 -->
       <footer class="status" data-tauri-drag-region>
         <button class="status__gear" id="open-settings" type="button" aria-label="設定を開く" title="設定を開く">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -31,7 +31,7 @@
           </svg>
         </button>
         <span class="status__state" data-tauri-drag-region id="save-state">読み込み中…</span>
-        <span class="status__notice" data-tauri-drag-region id="notice" role="status" hidden></span>
+        <span class="status__notice" data-tauri-drag-region id="notice" role="status"></span>
         <span class="status__count" data-tauri-drag-region id="char-count"></span>
         <span class="status__version" data-tauri-drag-region id="app-version"></span>
       </footer>

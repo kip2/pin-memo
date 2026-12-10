@@ -27,13 +27,13 @@ const view: MemoView = {
   setHotkeyLabel(l) {
     label.textContent = l;
   },
-  // 知らせがある間は、保存の状態の代わりに知らせを出す（同じ場所。Q-027）。
-  // 知らせを長く見せるため、版も隠す（文字数は残す）
-  setNotice(n) {
+  // 知らせは保存の状態の後ろに並べる。保存の状態を隠すかは controller が決める（Q-027）。
+  // 知らせを長く見せるため、知らせがある間は版を隠す（文字数は残す）。
+  // #notice は読み上げ（role="status"）のため、空でも描画したままにする（中の文字だけ替える）
+  setNotice(n, replacesSaveState) {
     notice.textContent = n ?? '';
-    notice.hidden = n === null;
     notice.title = n ?? '';
-    state.hidden = n !== null;
+    state.hidden = replacesSaveState;
     version.hidden = n !== null;
   },
   setSaveState(s) {

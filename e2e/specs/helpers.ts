@@ -105,3 +105,17 @@ export async function waitForTextContent(
     );
   }
 }
+
+/**
+ * 要素が描画されているか（display: none・visibility: hidden でないか）を computed style で見る。
+ * waitForTextContent は文字しか見ないので、見えていることはこちらで確かめる。字の幅には頼らない
+ * （CI で日本語の字の幅が 0 になる件と関係しないように）。
+ */
+export async function isRendered(selector: string): Promise<boolean> {
+  return browser.execute((s: string) => {
+    const el = document.querySelector(s);
+    if (!el) return false;
+    const st = getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden';
+  }, selector);
+}

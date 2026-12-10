@@ -3,6 +3,7 @@ import {
   cssVar,
   type DiskState,
   invoke,
+  isRendered,
   KEY,
   MEMO_TITLE,
   SETTINGS_TITLE,
@@ -192,6 +193,7 @@ describe('pin-memo', () => {
     await expect($('#app-version')).toHaveText(/^v\d+\.\d+\.\d+/);
     // 日本語の文字は getText ではなく DOM の文字で確かめる（waitForTextContent の説明を参照）
     await waitForTextContent('.bar__caption', '表示/非表示キー');
+    expect(await isRendered('.bar__caption')).toBe(true);
 
     // 100 行の本文を入れる（打ったときと同じ input の知らせを出す）
     const text = Array.from({ length: 100 }, (_, i) => `${i + 1} 行目`).join('\n');
