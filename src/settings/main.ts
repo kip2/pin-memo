@@ -1,6 +1,6 @@
 // 設定ウィンドウの組み立て（F-013）。検証は settingsForm.ts、最終的な検証と保存は接続層（core）。
 // 値を変えるとすぐに保存して反映する（「保存」ボタンは置かない）。
-import type { AppearanceMode } from '../lib/appearance';
+import { type AppearanceMode, resolveScheme } from '../lib/appearance';
 import {
   chooseFontColorOption,
   displayedFg,
@@ -17,7 +17,15 @@ import { detectPlatform, hotkeyLabel } from '../lib/hotkeyLabel';
 import { tauriBackend } from '../lib/ipc';
 import type { Settings } from '../lib/settings';
 import { type FormField, type FormValues, parseForm, toFormValues } from '../lib/settingsForm';
-import { findTheme, hasBothSchemes, OPACITY_MAX, OPACITY_MIN, THEMES } from '../lib/themes';
+import { segmented, swatches, switchInput } from '../lib/settingsWidgets';
+import {
+  findTheme,
+  hasBothSchemes,
+  OPACITY_MAX,
+  OPACITY_MIN,
+  paletteFor,
+  THEMES,
+} from '../lib/themes';
 
 const backend = tauriBackend();
 const platform = detectPlatform(navigator.userAgent);
@@ -33,16 +41,44 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
-function field(id: string, labelText: string, control: HTMLElement, ...extra: HTMLElement[]) {
+/**
+ * 項目の 1 行（案 B のリストの 1 行。Q-024）。左に名前、右に部品。注意・エラーは下に出す。
+ * labelFor が false のときは <label for> の代わりに id 付きの名前を置く（ラジオボタンの組など）。
+ */
+function field(
+  id: string,
+  labelText: string,
+  control: HTMLElement,
+  extra: HTMLElement[] = [],
+  labelFor = true,
+) {
   const error = el('p', { className: 'field__error', id: `${id}-error`, hidden: true });
   error.setAttribute('role', 'alert');
+  const label = labelFor
+    ? el('label', { htmlFor: id, className: 'field__label' }, labelText)
+    : el('span', { id: `${id}-label`, className: 'field__label' }, labelText);
+  const notes = extra.filter((e) => e.classList.contains('field__note'));
+  const inline = extra.filter((e) => !e.classList.contains('field__note'));
   const row = el(
     'div',
     { className: 'field' },
-    el('label', { htmlFor: id, className: 'field__label' }, labelText),
-    el('div', { className: 'field__control' }, control, ...extra, error),
+    label,
+    el('div', { className: 'field__control' }, control, ...inline),
+    ...notes,
+    error,
   );
   return { row, error };
+}
+
+/** まとまり（「見た目」など）。見出しと、区切り線の並ぶリスト。 */
+function group(title: string, ...rows: HTMLElement[]) {
+  const id = `group-${title}`;
+  return el(
+    'section',
+    { className: 'group' },
+    el('h2', { className: 'group__title', id }, title),
+    el('div', { className: 'group__list' }, ...rows),
+  );
 }
 
 // ---- 部品 ----
@@ -56,13 +92,31 @@ for (const group of ['simple', 'popular'] as const) {
 }
 const themeNote = el('p', { className: 'field__note', id: 'theme-note', hidden: true });
 
-const appearance = el(
-  'select',
-  { id: 'appearance' },
-  el('option', { value: 'system' }, 'システムに合わせる'),
-  el('option', { value: 'light' }, 'ライト'),
-  el('option', { value: 'dark' }, 'ダーク'),
+const osDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+// 付箋の色のうち、シンプルな 10 色は丸い色見本でも選べる（Q-024）
+const SIMPLE_THEMES = THEMES.filter((t) => t.group === 'simple');
+/** 色見本の色: 今の表示モード（「システム」なら OS）での、各テーマの背景の色 */
+function swatchColors(mode: AppearanceMode): Record<string, string> {
+  return Object.fromEntries(
+    SIMPLE_THEMES.map((t) => [
+      t.id,
+      paletteFor(t, resolveScheme(mode, osDarkQuery.matches, t).scheme).bg,
+    ]),
+  );
+}
+const themeSwatches = swatches(
+  'theme-swatches',
+  'theme-swatches-label',
+  SIMPLE_THEMES.map((t) => ({ value: t.id, name: t.name, color: '#ffffff' })),
 );
+
+// 表示モード（F-014）: 3 つの切り替えボタン
+const appearance = segmented('appearance', 'appearance-label', [
+  { value: 'system', label: 'システム' },
+  { value: 'light', label: 'ライト' },
+  { value: 'dark', label: 'ダーク' },
+]);
 
 // 文字の色（F-016）: テーマに合わせる・既定の色・自由に選ぶ
 const fontColor = el('select', { id: 'font-color' });
@@ -84,7 +138,7 @@ const hotkeyNote = el('p', { className: 'field__note', id: 'hotkey-note', hidden
 let hotkeyValue = '';
 
 const saveDir = el('output', { id: 'save-dir', className: 'path' });
-const chooseDir = el('button', { type: 'button', id: 'choose-dir' }, '変更…');
+const chooseDir = el('button', { type: 'button', id: 'choose-dir', className: 'btn' }, '変更…');
 
 const fontSize = el('input', { id: 'font-size', type: 'number', min: '10', max: '32', step: '1' });
 const fontFamily = el('input', { id: 'font-family', type: 'text', placeholder: 'system' });
@@ -97,40 +151,47 @@ const opacity = el('input', {
 });
 const opacityOut = el('output', { id: 'opacity-value' });
 opacityOut.htmlFor.add('opacity');
-const autostart = el('input', { id: 'autostart', type: 'checkbox' });
+const autostart = switchInput('autostart');
 const status = el('p', { className: 'status', id: 'status' });
 status.setAttribute('role', 'status');
 
 const fields: Record<FormField, ReturnType<typeof field>> = {
-  theme: field('theme', '付箋の色', theme, themeNote),
-  appearance: field('appearance', '表示モード', appearance),
-  fontColor: field('font-color', '文字の色', fontColor, fontColorPicker, fontColorNote),
-  hotkey: field('hotkey', '表示・非表示のキー', hotkey, hotkeyNote),
-  fontSize: field('font-size', '文字の大きさ', fontSize),
+  theme: field('theme', '付箋の色', theme, [themeNote]),
+  appearance: field('appearance', '表示モード', appearance.root, [], false),
+  fontColor: field('font-color', '文字の色', fontColor, [fontColorPicker, fontColorNote]),
+  hotkey: field('hotkey', '表示・非表示のキー', hotkey, [hotkeyNote]),
+  fontSize: field('font-size', '大きさ', fontSize, [el('span', { className: 'unit' }, 'px')]),
   fontFamily: field('font-family', 'フォント', fontFamily),
-  opacity: field('opacity', '透明度', opacity, opacityOut),
+  opacity: field('opacity', '透明度', opacity, [opacityOut]),
   autostart: field('autostart', 'Windows の起動時に起動する', autostart),
 };
-const dirField = field('save-dir', '保存先', saveDir, chooseDir);
+const dirField = field('save-dir', '保存先', saveDir, [chooseDir]);
+dirField.row.classList.add('field--stack');
+const swatchRow = el(
+  'div',
+  { className: 'field field--swatches' },
+  el('span', { id: 'theme-swatches-label', className: 'visually-hidden' }, 'シンプルな色'),
+  themeSwatches.root,
+);
 
 root.append(
   el('h1', {}, '設定'),
-  fields.theme.row,
-  fields.appearance.row,
-  fields.fontColor.row,
-  fields.hotkey.row,
-  dirField.row,
-  fields.fontSize.row,
-  fields.fontFamily.row,
-  fields.opacity.row,
-  fields.autostart.row,
+  group(
+    '見た目',
+    fields.theme.row,
+    swatchRow,
+    fields.appearance.row,
+    fields.fontColor.row,
+    fields.opacity.row,
+  ),
+  group('文字', fields.fontSize.row, fields.fontFamily.row),
+  group('操作・保存・起動', fields.hotkey.row, dirField.row, fields.autostart.row),
+  el('p', { className: 'hint' }, '変更はすぐに保存されます'),
   status,
 );
 
 // ---- 表示 ----
 let current: Settings | null = null;
-
-const osDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 /** 利用者が「自由に選ぶ」を選んだまま（再描画で既定の色などに戻さない） */
 let keepCustom = false;
 /** 「自由に選ぶ」で、色の選択欄で色を決めた（決めるまでは保存しない） */
@@ -177,6 +238,12 @@ function readValues(): FormValues {
   };
 }
 
+/** 色見本の選択と色を、フォームの付箋の色・表示モードに合わせる */
+function showSwatches() {
+  themeSwatches.value = theme.value;
+  themeSwatches.setColors(swatchColors(appearance.value as AppearanceMode));
+}
+
 function showThemeNote() {
   const t = findTheme(theme.value);
   const only = t.variants.dark ? 'ダーク' : 'ライト';
@@ -202,6 +269,7 @@ function render(s: Settings) {
   autostart.checked = v.autostart;
   saveDir.value = s.saveDir ?? '既定（アプリのデータフォルダ）';
   showThemeNote();
+  showSwatches();
   showFontColorNote();
 }
 
@@ -223,6 +291,7 @@ async function submit() {
   if (!current) return;
   opacityOut.value = `${opacity.value}%`;
   showThemeNote();
+  showSwatches();
   showFontColorNote();
   const r = parseForm(readValues(), current);
   if ('errors' in r) {
@@ -240,9 +309,15 @@ async function submit() {
 }
 
 // ---- 入力 ----
-for (const c of [theme, appearance, fontSize, fontFamily, autostart]) {
+for (const c of [theme, fontSize, fontFamily, autostart]) {
   c.addEventListener('change', () => void submit());
 }
+appearance.onChange(() => void submit());
+themeSwatches.onChange((id) => {
+  theme.value = id;
+  void submit();
+});
+osDarkQuery.addEventListener('change', showSwatches);
 fontColor.addEventListener('change', () => {
   const c = chooseFontColorOption(fontColor.value, currentDisplayedFg(savedFontColor()));
   keepCustom = c.keepCustom;

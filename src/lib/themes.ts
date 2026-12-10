@@ -105,6 +105,17 @@ export function borderColor(p: Palette): string {
   return mixHex(p.bg, p.fg, BORDER_MIX);
 }
 
+/** フォーカス中の枠で、背景を強調色の方へ寄せる割合（Q-024、案 B）。 */
+export const FOCUS_BORDER_MIX = 0.55;
+
+/**
+ * メモのウィンドウにフォーカスがある間の枠の色（Q-024、案 B）。背景を強調色の方へ寄せた不透明の色。
+ * 強調色そのものにしないのは、白黒（ダーク）で白い枠（Q-023 で消したもの）に戻らないようにするため。
+ */
+export function focusBorderColor(p: Palette): string {
+  return mixHex(p.bg, p.accent, FOCUS_BORDER_MIX);
+}
+
 function rgba(hex: string, alpha: number): string {
   const [r, g, b] = parseHex(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
@@ -122,6 +133,7 @@ export function bodyFg(palette: Palette, fontColor: string): string {
  * CSS 変数の組。透明度（%）は背景とバーにだけ当て、文字と枠は不透明のままにする（読みやすさを保つ）。
  * fontColor が #rrggbb なら、本文の文字（--fg）だけをその色にする（F-016）。"theme" ならテーマの色。
  * 縁の枠（--border）はテーマの文字の色から作り、fontColor には従わない（Q-023）。
+ * フォーカス中の枠（--border-focus）はテーマの強調色から作る（Q-024）。
  */
 export function themeVars(
   theme: Theme,
@@ -141,5 +153,6 @@ export function themeVars(
     '--bar-fg': p.barFg,
     '--accent': p.accent,
     '--border': borderColor(p),
+    '--border-focus': focusBorderColor(p),
   };
 }

@@ -1,4 +1,4 @@
-// 入力欄のフォーカスの枠を出さないことと、ウィンドウの縁の枠（Q-023）。
+// 入力欄のフォーカスの枠を出さないことと、ウィンドウの縁の枠（Q-023）・フォーカス中の枠（Q-024、案 B）。
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fc from 'fast-check';
@@ -7,7 +7,9 @@ import {
   BORDER_MIX,
   borderColor,
   contrastRatio,
+  FOCUS_BORDER_MIX,
   findTheme,
+  focusBorderColor,
   mixHex,
   paletteFor,
   relativeLuminance,
@@ -129,6 +131,66 @@ describe('ウィンドウの縁の枠（Q-023）', () => {
     const red = themeVars(mono, 'light', 100, '#ff0000');
     expect(red['--fg']).toBe('#ff0000');
     expect(red['--border']).toBe('#999999');
+  });
+});
+
+describe('フォーカス中の枠（Q-024、案 B）', () => {
+  it('.memo:focus-within で枠の色を --border-focus に変える', () => {
+    expect(rulesFor('.memo:focus-within').join('\n')).toMatch(
+      /border-color:\s*var\(--border-focus\)/,
+    );
+  });
+
+  it.each(combos)('%s（%s）: フォーカス中の枠も背景・バーと見分けられる', (id, s) => {
+    const p = paletteFor(findTheme(id), s);
+    const c = focusBorderColor(p);
+    expect(c).toBe(mixHex(p.bg, p.accent, FOCUS_BORDER_MIX));
+    expect(contrastRatio(c, p.bg)).toBeGreaterThanOrEqual(1.5);
+    expect(contrastRatio(c, p.bar)).toBeGreaterThanOrEqual(1.4);
+  });
+
+  it('白黒（ダーク）では白い枠にしない（Q-023 で消した白い枠に戻さない）', () => {
+    const mono = findTheme('mono');
+    expect(focusBorderColor(paletteFor(mono, 'dark'))).toBe('#8c8c8c');
+    expect(focusBorderColor(paletteFor(mono, 'light'))).toBe('#737373');
+    expect(FOCUS_BORDER_MIX).toBe(0.55);
+  });
+
+  it('themeVars の --border-focus は透明度・文字の色によらず不透明な同じ色', () => {
+    const color = fc
+      .integer({ min: 0, max: 0xffffff })
+      .map((n) => `#${n.toString(16).padStart(6, '0')}`);
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...THEMES),
+        fc.constantFrom<Scheme>('light', 'dark'),
+        fc.double({ min: -1000, max: 1000, noNaN: true }),
+        fc.oneof(color, fc.constant('theme')),
+        (t, s, o, fontColor) => {
+          const v = themeVars(t, s, o, fontColor)['--border-focus'];
+          expect(v).toBe(focusBorderColor(paletteFor(t, s)));
+          expect(v).toMatch(/^#[0-9a-f]{6}$/);
+        },
+      ),
+    );
+  });
+});
+
+describe('Windows 10 の角（Q-024）', () => {
+  it('data-corners="square" で角丸を 0 にする', () => {
+    expect(rulesFor(':root[data-corners="square"]').join('\n')).toMatch(/--radius:\s*0(px)?;/);
+    expect(rulesFor(':root').join('\n')).toMatch(/--radius:\s*8px;/);
+  });
+});
+
+describe('上部のバー（Q-024、案 B）', () => {
+  it('つかむ印と歯車の絵は押せず、押すとバー（ドラッグ）・ボタンに届く', () => {
+    expect(rulesFor('.bar__grip').join('\n')).toMatch(/pointer-events:\s*none/);
+    expect(rulesFor('.bar__gear svg').join('\n')).toMatch(/pointer-events:\s*none/);
+  });
+
+  it('知らせの文字はバーの文字色のまま（強調色の文字にしない）', () => {
+    expect(rulesFor('.bar__notice').join('\n')).not.toMatch(/(^|[^-])color:\s*var\(--accent\)/);
   });
 });
 

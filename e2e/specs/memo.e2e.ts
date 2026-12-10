@@ -31,18 +31,31 @@ describe('pin-memo', () => {
     expect(await $('#memo-text').getAttribute('data-tauri-drag-region')).toBeNull();
   });
 
-  it('ウィンドウの縁に枠が見え、本文を選んでもフォーカスの枠が出ない（Q-023）', async () => {
+  it('ウィンドウの縁に枠が見え、本文を選ぶと枠が強調色に寄り、入力欄のフォーカスの枠は出ない（Q-023・Q-024）', async () => {
+    const toRgb = (hex: string) => {
+      const n = Number.parseInt(hex.slice(1), 16);
+      return `rgb(${(n >> 16) & 0xff}, ${(n >> 8) & 0xff}, ${n & 0xff})`;
+    };
+    const frame = () =>
+      browser.execute(() => {
+        const s = getComputedStyle(document.querySelector('.memo') as Element);
+        return { width: s.borderTopWidth, style: s.borderTopStyle, color: s.borderTopColor };
+      });
     const border = await cssVar('--border');
+    const focusBorder = await cssVar('--border-focus');
     expect(border).toMatch(/^#[0-9a-f]{6}$/);
-    const n = Number.parseInt(border.slice(1), 16);
-    const rgb = `rgb(${(n >> 16) & 0xff}, ${(n >> 8) & 0xff}, ${n & 0xff})`;
-    const frame = await browser.execute(() => {
-      const s = getComputedStyle(document.querySelector('.memo') as Element);
-      return { width: s.borderTopWidth, style: s.borderTopStyle, color: s.borderTopColor };
-    });
-    expect(frame).toEqual({ width: '1px', style: 'solid', color: rgb });
+    expect(focusBorder).toMatch(/^#[0-9a-f]{6}$/);
 
+    // フォーカスがないときはふだんの枠（色の移り変わり 0.2 秒を待つ）
+    await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
+    await browser.waitUntil(async () => (await frame()).color === toRgb(border));
+    expect(await frame()).toEqual({ width: '1px', style: 'solid', color: toRgb(border) });
+
+    // 本文に入力している間は、枠を強調色に寄せた色にする（Q-024）
     await $('#memo-text').click();
+    await browser.waitUntil(async () => (await frame()).color === toRgb(focusBorder), {
+      timeoutMsg: 'フォーカス中の枠の色にならない',
+    });
     const focus = await browser.execute(() => {
       const el = document.activeElement as HTMLElement;
       const s = getComputedStyle(el);
@@ -86,7 +99,9 @@ describe('pin-memo', () => {
 
     await $('#theme').selectByAttribute('value', 'nord');
     await expect($('#theme-note')).toBeDisplayed(); // Nord はダークだけ
-    await $('#appearance').selectByAttribute('value', 'dark');
+    // 表示モードは 3 つの切り替えボタン（Q-024）。ボタンの見た目（ラベル）を押して選ぶ
+    await $('label[for="appearance-dark"]').click();
+    await expect($('#appearance-dark')).toBeSelected();
     await $('#font-size').setValue('20');
     await browser.keys(KEY.tab);
     await $('#font-family').setValue('Noto Sans JP');
@@ -144,6 +159,29 @@ describe('pin-memo', () => {
     expect(d.settings.hotkey).toBe('Ctrl+Alt+M');
     await switchToTitle(MEMO_TITLE);
     await expect($('#hotkey-label')).toHaveText(/Ctrl\+Alt\+M/);
+  });
+
+  it('色見本で付箋の色を選ぶと選んだ見本に輪が付き、自動起動はスイッチで切り替わる（Q-024）', async () => {
+    await $('#open-settings').click();
+    await switchToTitle(SETTINGS_TITLE);
+    await $('#theme-swatches').waitForExist();
+
+    await $('label[for="theme-swatches-teal"]').click();
+    await expect($('#theme-swatches-teal')).toBeSelected();
+    await expect($('#theme')).toHaveValue('teal');
+    await waitForDisk((d: DiskState) => d.settings.theme === 'teal', '色見本の色が書かれない');
+
+    const sw = $('#autostart');
+    expect(await sw.getAttribute('role')).toBe('switch');
+    const before = await sw.isSelected();
+    await sw.click();
+    await waitForDisk((d) => d.settings.autostart !== before, '自動起動の切り替えが書かれない');
+    await sw.click(); // 元に戻す（OS の自動起動の登録を残さない）
+    await waitForDisk((d) => d.settings.autostart === before, '自動起動が元に戻って書かれない');
+
+    await switchToTitle(MEMO_TITLE);
+    await browser.waitUntil(async () => (await cssVar('--border-focus')) !== '');
+    expect(await cssVar('--border-focus')).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it('表示・非表示の処理（ホットキー・トレイと同じ）で、隠れて、また出る', async () => {
