@@ -1,5 +1,7 @@
 //! pin-memo の接続層（詳細設計 2.2）。判断と計算は `pin-memo-core` にあり、ここは Tauri とつなぐだけ。
 
+#[cfg(any(test, feature = "e2e"))]
+mod browser_args;
 mod commands;
 #[cfg(feature = "e2e")]
 mod e2e;
@@ -111,6 +113,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let handle = app.handle();
+    window::build_from_config(handle, window::MEMO)?;
     window::place_at_startup(handle, settings.window_size);
     if let Some(w) = window::memo(handle) {
         w.show()?;

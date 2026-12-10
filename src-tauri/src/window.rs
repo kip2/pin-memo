@@ -8,8 +8,8 @@ use pin_memo_core::settings::WindowSize;
 use pin_memo_core::visibility::VisibilityAction;
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow,
+    WebviewWindowBuilder, Window, WindowEvent,
 };
 
 use crate::state::{lock, AppState};
@@ -105,6 +105,36 @@ pub fn show<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// ウィンドウを作る。属性は tauri.conf.json の `app.windows`（`create: false`）だけに書き、
+/// リリースと E2E の組み立ての両方がそこから作る（属性を 1 か所にまとめるため）。
+pub fn build_from_config<R: Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+) -> tauri::Result<WebviewWindow<R>> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == label)
+        .cloned()
+        .ok_or_else(|| tauri::Error::WindowNotFound)?;
+    let builder = WebviewWindowBuilder::from_config(app, &config)?;
+    // E2E の組み立てだけ: WebDriver（msedgedriver）の引数を WebView2 に届ける（Q&A Q-015）
+    #[cfg(feature = "e2e")]
+    let builder = match crate::browser_args::from_env() {
+        Some(a) => {
+            let b = builder.additional_browser_args(&a.args);
+            match a.user_data_dir {
+                Some(dir) => b.data_directory(dir),
+                None => b,
+            }
+        }
+        None => builder,
+    };
+    builder.build()
+}
+
 /// 設定ウィンドウを開く（1 つだけ）。
 pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window(SETTINGS) {
@@ -113,13 +143,7 @@ pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         let _ = w.set_focus();
         return Ok(());
     }
-    WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
-        .title("pin-memo の設定")
-        .inner_size(560.0, 600.0)
-        .min_inner_size(360.0, 400.0)
-        .resizable(true)
-        .center()
-        .build()?;
+    build_from_config(app, SETTINGS)?;
     Ok(())
 }
 
