@@ -56,6 +56,7 @@ pin-memo/
 │       ├── main.rs
 │       ├── lib.rs           # 組み立て（プラグイン、ウィンドウ、トレイ、ホットキー）
 │       ├── commands.rs      # IPC のコマンド
+│       ├── autostart.rs     # 自動起動の OS への読み書きを鍵で囲む（Tauri に依存しない）
 │       ├── saver.rs         # core の AutoSave を使って書き込みを 1 本ずつ流す（Tauri に依存しない）
 │       ├── state.rs         # アプリの状態（AppState）
 │       ├── quit.rs          # 終了の手順（Flush を待ち、書き終えてから終わる）
@@ -94,8 +95,9 @@ pin-memo/
 |---|---|
 | `lib.rs` | プラグイン（global-shortcut、autostart、dialog、single-instance）の登録、状態（`AppState`）の用意、起動時の設定の読み込み・ウィンドウの配置・ホットキーの登録 |
 | `commands.rs` | 3.1 の IPC コマンド |
+| `autostart.rs` | 自動起動の OS への読み書きを 1 つの鍵（`AutostartLock`）で囲む。欲しい値は鍵を取ったあとに読む。OS への読み書きは `Launcher` で渡すので、Tauri なしでテストできる（8.1） |
 | `saver.rs` | `Mutex<AutoSave>` を持ち、専用のスレッドが書き込みを 1 本ずつ流す（同時に 2 つ書かない）。失敗したら 5 秒後か次の要求で書き直す。知らせは関数で外へ出すので、Tauri なしでテストできる |
-| `state.rs` | `AppState`（設定のフォルダ、既定の保存先、設定、`Saver`、表示の状態、キーの状態、起動時の知らせ） |
+| `state.rs` | `AppState`（設定のフォルダ、既定の保存先、設定、自動起動の鍵、`Saver`、表示の状態、キーの状態、起動時の知らせ） |
 | `quit.rs` | 終了の手順（3.2 末尾） |
 | `window.rs` | ウィンドウの作成（属性は `tauri.conf.json` の `app.windows` に `create: false` で書き、`from_config` で作る。メモも設定も同じ）、表示・非表示（表示し直すときに最前面を付け直す）、起動時の配置（Windows の見えない枠の分を引いて、見える部分を中央に置く）、大きさの変更を間引いて保存（止まって 500 ミリ秒）、設定ウィンドウを開く。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
 | `tray.rs` | トレイのアイコンとメニュー（表示／隠す、設定を開く、終了） |
@@ -188,8 +190,8 @@ sequenceDiagram
 |---|---|---|---|
 | `Type(v)` | —（画面の中だけ） | `autosaver.input` | `Type` |
 | `Revert` | —（画面の中だけ） | `autosaver.input`（前にあった中身に戻す入力。例: 打って消す） | `Type`（短い文字列の組から選ぶので、前と同じ中身がよく出る） |
-| `TimerFire` | `submit`（前に送った中身と同じなら送らない） | デバウンスの時間切れ → `save_memo` | `Tick` |
-| `Hide` | `submit`（`flush-request` hide のあと。同じなら送らない） | `autosaver.flush` | `Hide` |
+| `TimerFire` | `submit` | デバウンスの時間切れ → `save_memo`（前に送った中身と同じなら送らない） | `Tick` |
+| `Hide` | `submit`（`flush-request` hide のあと） | `autosaver.flush`（同じなら送らない） | `Hide` |
 | `StartWrite` | `start_write` | — | `StartWrite` |
 | `FinishWrite` | `finish_write(Ok)` | — | `FinishWrite` |
 | `ChangeDir(p)` | `change_dir` | `choose_save_dir` | `ChangeDir` |
@@ -266,7 +268,7 @@ sequenceDiagram
 2. 保存先の残りかすの一時ファイル（`.memo.txt.tmp-*`）を消す。
 3. メモウィンドウを `tauri.conf.json` の設定から作り、大きさを設定から決め、マウスのある画面の作業領域の中央に置く（`place_window`。外枠と見える部分の差を引いて置き直す）。
 4. ホットキーを登録する。失敗したら `hotkey-status` で知らせる。
-5. トレイを出す。自動起動の設定を OS に合わせる（Windows ではレジストリを読み書きするので、別スレッドで行い、起動の流れを待たせない）。
+5. トレイを出す。自動起動の設定を OS に合わせる（Windows ではレジストリを読み書きするので、別スレッドで行い、起動の流れを待たせない。`update_settings` との競合を防ぐため、OS への読み書きは鍵で囲み、欲しい値は鍵を取ったあとに今の設定から読む。8.1）。
 6. 画面は、知らせの待ち受け（`listen` 4 つ）をまとめて待ち、そのあと `load_memo`・`get_settings`・`hotkey_status` をまとめて待つ。本文を出して入力を受け付けたら `perf_mark("ready")` を送る。
 
 設定ウィンドウは起動時には作らない。`open_settings` で初めて作り、閉じたら破棄する（8.1）。
@@ -382,11 +384,11 @@ sequenceDiagram
 | 対象 | やっていること | 効くはずのもの |
 |---|---|---|
 | ホットキー | メモウィンドウは起動時に 1 度だけ作り、隠す・出すは `hide`・`show` だけにする。ホットキーの処理（`window::on_hotkey` → `toggle`）は、表示の状態を切り替えて、表示・最前面・フォーカス（隠すときは `flush-request` と `hide`）を呼ぶだけ。ファイル・設定は読まない | ホットキーから表示まで |
-| 起動（接続層） | 自動起動の OS への反映（Windows ではレジストリの読み書き）を別スレッドに回し、setup を待たせない。設定ウィンドウは起動時に作らない | 起動 |
+| 起動（接続層） | 自動起動の OS への反映（Windows ではレジストリの読み書き）を別スレッドに回し、setup を待たせない。OS への読み書きは `AppState.autostart`（`autostart.rs` の `AutostartLock`）の鍵で囲み、欲しい値は鍵を取ったあとに今の設定から読む。`update_settings` の切り替えも同じ鍵の中で行う（起動の直後に設定を変えても、OS と設定が食い違わない）。そのため `update_settings`（メインスレッドで走る）は、起動時の反映と重なったとき、自動起動の鍵を待つことがある（レジストリの読み書きの間だけ）。設定ウィンドウは起動時に作らない | 起動 |
 | 起動（画面） | 待ち受け（`listen`）4 つを `Promise.all` でまとめて待つ（IPC の往復が 4 回分から 1 回分に）。そのあと `load_memo`・`get_settings`・`hotkey_status` もまとめて待つ（前から） | 起動 |
 | 入力 | キーを打つたびに走るのは、デバウンスのタイマーの掛け直しだけ。本文全体（`textarea.value`）は読まず、読む関数を渡す。読むのは送るときだけ | 入力中の CPU（メモが大きいほど効く） |
 | 保存 | 前に送った中身と同じなら `save_memo` を送らない（打って消したとき、隠すとき）。終了の Flush は同じでも送る。書き込みは今のまま専用のスレッド（`saver.rs`）で行う | 入力・保存の軽さ（IPC・ディスクの書き込みを減らす） |
-| メモリ（core） | `AutoSave` の `pending`・`latest`・`WriteJob.content` は `Arc<str>` で同じ本文を共有する。前は 1 回の保存で本文を 2 回複製し、書き込み中は最大 3 つ持っていた。`Saver::latest` も複製せずに返す | 保存のときのメモリと時間（メモが大きいほど効く） |
+| メモリ（core） | `AutoSave` の `pending`・`latest`・`WriteJob.content` は `Arc<str>` で同じ本文を共有し、core の中では複製しない。IPC で受け取った `String` から `Arc<str>` への変換（複製 1 回）は残り、`Saver::submit` がロックを取る前に行う（ロックの中で行うと、大きなメモの間、保存のスレッドや `load_memo` を待たせる）。前は 1 回の保存で本文を 2 回複製し、書き込み中は最大 3 つ持っていた。`Saver::latest` も複製せずに返す（ただし `load_memo` は画面へ渡すために `String` へ 1 回複製する。起動と画面の読み直しのときだけなので軽い） | 保存のときのメモリと時間（メモが大きいほど効く） |
 | メモリ（WebView） | 設定ウィンドウは `open_settings` で初めて作り、閉じたら破棄する（Tauri の既定。`on_window_event` はメモウィンドウの閉じるだけを止める）。開いていない間は WebView のメモリを使わない | 常駐メモリ |
 | メモリ（タイマー） | 隠している間に動くものは置かない（画面はデバウンスのタイマーだけで、入力がなければ動かない。接続層の保存のスレッドは要求が来るまで眠る。大きさの保存の待ちは、大きさを変えたときだけ） | 隠しているときの CPU |
 | 画面の依存 | 実行時の依存は `@tauri-apps/api` だけ（使っていなかった `@tauri-apps/plugin-dialog` を外した。ダイアログは Rust 側から開く） | 組み立ての大きさ |
@@ -438,7 +440,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | 計るもの | 結果（2026-12-10、Linux・tmpfs の上。ディスクの速さは実機と違う） |
 |---|---|
 | `write_memo`（1 KB・100 KB・1 MB） | 0.024 ms・0.070 ms・0.330 ms（中央値） |
-| `submit` → `start_write` → `finish_write`（1 MB） | 0.04 µs。共有する前の複製 2 回の分は 32.67 µs（100 KB では 2.75 µs） |
+| `save_memo` の道筋（`String` → `Arc<str>` の複製 1 回 ＋ `submit` → `start_write` → `finish_write`） | 1 MB で 16.37 µs、100 KB で 1.40 µs。共有する前の複製 2 回は 1 MB で 32.66 µs、100 KB で 2.73 µs（約半分になった） |
 
 ### 8.5 計ってから決めること（未決）
 

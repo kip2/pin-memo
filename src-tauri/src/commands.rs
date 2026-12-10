@@ -6,7 +6,6 @@ use pin_memo_core::settings::{Settings, SettingsError};
 use pin_memo_core::storage;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime, State};
-use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::perf;
@@ -123,15 +122,8 @@ pub fn update_settings<R: Runtime>(
         lock(&state.hotkey).registered
     };
     if next.autostart != prev.autostart {
-        let al = app.autolaunch();
-        let r = if next.autostart {
-            al.enable()
-        } else {
-            al.disable()
-        };
-        if let Err(e) = r {
-            eprintln!("pin-memo: 自動起動を切り替えられませんでした: {e}");
-        }
+        // 起動時の反映（別スレッド）と同じ鍵の中で、今の設定に合わせる
+        crate::sync_autostart(&app);
     }
     let _ = app.emit("settings-changed", &next);
     UpdateResult {

@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 use pin_memo_core::settings::Settings;
 use pin_memo_core::visibility::Visibility;
 
+use crate::autostart::AutostartLock;
 use crate::saver::Saver;
 use crate::shortcut::HotkeyStatus;
 
@@ -16,6 +17,8 @@ pub struct AppState {
     /// メモの既定の保存先（アプリのデータフォルダ）
     pub default_save_dir: PathBuf,
     pub settings: Mutex<Settings>,
+    /// 自動起動の OS への読み書きを 1 本ずつにする（起動時の反映と `update_settings` の競合を防ぐ）
+    pub autostart: AutostartLock,
     pub saver: Saver,
     pub visibility: Mutex<Visibility>,
     pub hotkey: Mutex<HotkeyStatus>,

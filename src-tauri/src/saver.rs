@@ -97,7 +97,11 @@ impl Saver {
     }
 
     /// 保存の要求（`save_memo`）。失敗の待ち時間は消して、すぐ書く。
+    ///
+    /// IPC で受け取った `String` から `Arc<str>` への変換（本文の複製 1 回）は、ロックを取る前に
+    /// 済ませる。ロックの中で行うと、大きなメモの間、保存のスレッドや `load_memo` を待たせる（詳細設計 8.1）。
     pub fn submit(&self, text: String) -> bool {
+        let text: Arc<str> = text.into();
         let mut g = self.shared.lock();
         let accepted = g.auto.submit(text);
         g.retry_at = None;
