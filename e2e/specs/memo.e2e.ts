@@ -284,7 +284,8 @@ describe('pin-memo', () => {
   });
 
   it('設定ウィンドウは描き終えてから見え、自由に選んだ文字の色はメモの色を変えてもそのまま（Q-029）', async () => {
-    // 前の場面で開いた設定ウィンドウを閉じ、初めて開く道（隠して作り、描き終えてから見せる）を通す
+    // 前の場面で開いた設定ウィンドウ（とショートカットキーのウィンドウ）を閉じ、初めて開く道
+    // （隠して作り、描き終えてから見せる）を通す
     await invoke('e2e_close_settings');
     await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 1, {
       timeoutMsg: '設定ウィンドウが閉じない',
