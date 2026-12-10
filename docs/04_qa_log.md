@@ -265,3 +265,16 @@
   - 細かい点: 詳細設計 3.2 の対応表で「同じなら送らない」を画面の列へ移す。Q-014 の「基本設計 10 章」を 11 章に直す。`autosave.ts` の `sent === text` の条件にテストを足す。使い方 5.5 に `perf.log` は追記され続けるので計り終えたら消す、と書く。
   - 自動保存の状態の移り変わりは変えていないので、TLA+ の仕様は変えない。
 - **反映先**: [detailed_design.md](02_design/detailed_design.md) 2.2・3.2・3.4・8.1・8.4、[03_usage.md](03_usage.md) 5.5、`src-tauri/src/saver.rs`・`autostart.rs`・`lib.rs`・`commands.rs`・`state.rs`、`crates/core/src/autosave.rs`・`tests/bench.rs`、`tests/autosave.test.ts`
+
+## Q-018: ローカルの git 操作の確認をなくす（2026-12-10）
+
+- **相談**: ローカルの git 操作のうち、git の履歴から元に戻せるものは、毎回の確認をなくしたい（ユーザーの決定。まとめ役からの依頼）。安全の設定を緩める変更だが、ユーザーが明示して了承済み。
+- **決定**:
+  - 確認なしにする（`permissions.ask` から外す）: `Bash(git commit *)`、`Bash(git rebase *)`、`Bash(git branch -d *)`、`Bash(git rm *)`。どれも git の履歴から元に戻せる。
+    - `git rm` の再帰・強制の形（`-r`・`-rf`・`-f`）は拒否（deny）のまま残す。
+  - 確認を残す: `git checkout -- *`、`git restore *`（コミットしていない変更が消える）、`git stash drop *`、`git stash clear *`、`git config *`、push と PR の作成（安全フックの確認も残る）。
+  - 止めたまま（deny と安全フック）: 強制 push、`reset --hard`、`clean`、`branch -D`、`checkout .`、`restore .`、`--no-verify`、認証情報まわり、main / develop での rebase。
+  - このリポジトリで扱うのは、プロジェクトの層（`.claude/settings.json`）の `Bash(git commit *)` だけ。全体の設定（`~/.claude/settings.json`）の rebase・branch -d・rm は、claude-dotfiles の別の PR で外す。
+  - main / develop にいるときの commit・rebase は、これまでどおり安全フック（commit は `.githooks/` も）で止める。
+  - ただし、安全フックはセッションの作業フォルダのブランチで main / develop かを判定している。`git -C` や `cd` でほかのチェックアウトを指した commit は、`.githooks/pre-commit` が止める（PR #6 のレビューで確かめた）。`git -C` と `cd` の先も見るように全体の安全フックを直す変更を、claude-dotfiles の PR #3 とテンプレートの PR #5 に入れている（[05_safety.md](05_safety.md) 6 章）。
+- **反映先**: `.claude/settings.json`、[CLAUDE.md](../CLAUDE.md) 3 章、[05_safety.md](05_safety.md)

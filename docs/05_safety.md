@@ -96,6 +96,9 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - `Bash(export GITHUB_TOKEN*)`
 - `Bash(bash *github-setup.sh*)`
 - `Bash(sh *github-setup.sh*)`
+- `Bash(bash *protect-existing-repos.sh*)`
+- `Bash(sh *protect-existing-repos.sh*)`
+- `Bash(secret-tool *)`
 - `Read(~/.ssh/**)`
 - `Read(~/.gnupg/**)`
 - `Read(~/.aws/**)`
@@ -201,6 +204,7 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - gh の既定のリポジトリの変更は禁止
 - push 先（リモート）の追加・変更はユーザーが行う
 - git の認証情報・push 先の URL の設定は禁止
+- キーリングの秘密の読み書き（secret-tool）はユーザーが行う
 - gh を別のログインやトークンで動かす指定は禁止
 - GitHub のセットアップスクリプトはユーザーが自分のターミナルで実行する
 - GitHub のセットアップスクリプトはユーザーが自分のターミナルで実行する
@@ -227,7 +231,6 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 
 確認:
 
-- `Bash(git commit *)`
 - `Bash(curl *)`
 - `Bash(wget *)`
 - `Bash(npm install *)`
@@ -310,3 +313,4 @@ Claude が実行する Bash コマンドは 1 つずつ bubblewrap の中で動�
 - サンドボックスは **Bash コマンド** にかかる。Claude の Read / Edit ツールは権限ルールで制御している。
 - サンドボックスの外で動かすコマンド（git の通信系と一部の gh）は、どのホストにも通信できる。
 - Private リポジトリ（無料プラン）では、GitHub の画面からの直接の変更は防げない。
+- 安全フックは、セッションの作業フォルダのブランチで main / develop かを判定している。`git -C` や `cd` でほかのチェックアウトを指した commit は、`.githooks/pre-commit` が止める（安全フックは止めない）。`git -C` と `cd` の先も見るように全体の安全フックを直す変更を、claude-dotfiles の PR #3 とテンプレートの PR #5 に入れている。

@@ -53,3 +53,4 @@
   - git のフック（main / develop への直接の push・commit を拒否）
 - 2026-12-09: サンドボックスの許可ドメインに crates.io・index.crates.io・static.crates.io を追加（Tauri の Rust ライブラリの取得用）。
 - 2026-12-10: サンドボックスの外で動かすコマンドに `orca worktree *` と `orca orchestration *` を追加（Orca のワークツリーの作成とワーカーへの指示のため。この 2 つにはサンドボックスの守りがかからない。GUI 操作などほかの orca のコマンドは足さない）。
+- 2026-12-10: 権限ルールの確認から `Bash(git commit *)` を外した（git の履歴から元に戻せるため。ユーザーの決定、Q-018）。`CLAUDE.md` の事前確認の対象を git の push・PR の作成にした。main / develop での commit は、これまでどおり安全フックと `.githooks/` で止める（ほかのチェックアウトを `git -C` や `cd` で指した commit は `.githooks/` が止める。`docs/05_safety.md` 6 章に限界として記載）。
