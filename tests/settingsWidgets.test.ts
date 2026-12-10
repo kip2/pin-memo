@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { segmented, swatches, switchInput } from '../src/lib/settingsWidgets';
+import { contrastRatio } from '../src/lib/themes';
 
 const css = readFileSync(resolve(process.cwd(), 'src/styles/settings.css'), 'utf8');
 
@@ -122,5 +123,33 @@ describe('設定画面のフォーカスの表示（キーボードで操作す�
   it('選んでいる見本・スイッチの入りに強調色を使う', () => {
     expect(css).toMatch(/\.swatches input:checked \+ \.swatch\s*\{[^}]*var\(--s-accent\)/);
     expect(css).toMatch(/\.switch:checked\s*\{[^}]*background:\s*var\(--s-accent\)/);
+  });
+});
+
+describe('スイッチの「切」の地のコントラスト（WCAG 1.4.11、3:1 以上）', () => {
+  /** 宣言の塊から --s-* の変数を読む */
+  const vars = (block: string) =>
+    Object.fromEntries(
+      [...block.matchAll(/--(s-[a-z]+):\s*(#[0-9a-f]{6});/gi)].map((m) => [m[1], m[2]]),
+    ) as Record<string, string>;
+  const light = vars(/:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? '');
+  const dark = {
+    ...light,
+    ...vars(/prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''),
+  };
+
+  it('「切」の地は --s-mute そのもの（透かさない）', () => {
+    expect(css).toMatch(/\.switch\s*\{[^}]*background:\s*var\(--s-mute\);/);
+  });
+
+  it.each([
+    ['ライト', light],
+    ['ダーク', dark],
+  ] as const)('%s: カード・ホバー中の行の地・つまみと 3:1 以上', (_, v) => {
+    const mute = v['s-mute'] as string;
+    for (const k of ['s-card', 's-hover'] as const) {
+      expect(contrastRatio(mute, v[k] as string), k).toBeGreaterThanOrEqual(3);
+    }
+    expect(light['s-mute']).not.toBe(dark['s-mute']);
   });
 });

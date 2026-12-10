@@ -49,7 +49,7 @@ body {
   transition: border-color 0.2s;
 }
 
-/* 本文に入力している間は、枠を強調色に寄せた色にする（入力欄のフォーカスの枠の代わり。Q-024） */
+/* 本文または歯車にフォーカスがある間は、枠を強調色に寄せた色にする（入力欄のフォーカスの枠の代わり。Q-024） */
 .memo:focus-within {
   border-color: var(--border-focus);
 }

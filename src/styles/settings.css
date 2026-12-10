@@ -257,6 +257,7 @@ input[type="color"] {
 .seg input:checked + .seg__label {
   background: var(--s-card);
   color: var(--s-fg);
+  font-weight: 600;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
 }
 
@@ -322,7 +323,8 @@ input[type="color"] {
   height: 20px;
   margin: 0;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--s-mute) 55%, transparent);
+  /* 「切」の地はカードの地・行のホバーの地と 3:1 以上（WCAG 1.4.11）。つまみ（--s-card）とも同じ比になる */
+  background: var(--s-mute);
   cursor: pointer;
   transition: background-color var(--ease);
 }

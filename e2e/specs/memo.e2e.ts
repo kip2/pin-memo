@@ -175,9 +175,9 @@ describe('pin-memo', () => {
     expect(await sw.getAttribute('role')).toBe('switch');
     const before = await sw.isSelected();
     await sw.click();
-    await browser.waitUntil(async () => (await $('#autostart').isSelected()) !== before);
+    await waitForDisk((d) => d.settings.autostart !== before, '自動起動の切り替えが書かれない');
     await sw.click(); // 元に戻す（OS の自動起動の登録を残さない）
-    await browser.waitUntil(async () => (await $('#autostart').isSelected()) === before);
+    await waitForDisk((d) => d.settings.autostart === before, '自動起動が元に戻って書かれない');
 
     await switchToTitle(MEMO_TITLE);
     await browser.waitUntil(async () => (await cssVar('--border-focus')) !== '');

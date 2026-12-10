@@ -8,7 +8,7 @@ export type Corners = 'round' | 'square';
 /**
  * 角の形を決める。platformVersion は WebView2（Chromium）の User-Agent Client Hints の値
  * （`navigator.userAgentData.getHighEntropyValues(['platformVersion'])`）。Windows では
- * 先頭の数が 13 以上なら Windows 11、1〜10 なら Windows 10。取れない・読めないときは今までどおり丸める。
+ * 先頭の数が 13 以上なら Windows 11、1〜12（13 より前）なら Windows 10 とみなす（11・12 は今は使われていない）。取れない・読めないときは今までどおり丸める。
  */
 export function cornersFor(platform: Platform, platformVersion: string | null): Corners {
   if (platform !== 'windows' || platformVersion === null) return 'round';
