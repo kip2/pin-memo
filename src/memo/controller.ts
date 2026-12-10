@@ -86,7 +86,7 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     const theme = findTheme(next.theme);
     const { scheme } = resolveScheme(next.appearance, osDark, theme);
     view.applyStyle(
-      themeVars(theme, scheme, next.opacity),
+      themeVars(theme, scheme, next.opacity, next.fontColor),
       next.fontSize,
       fontStack(next.fontFamily),
     );

@@ -108,6 +108,23 @@ describe('pin-memo', () => {
     expect(await cssVar('--font-family')).toContain('Noto Sans JP');
   });
 
+  it('文字の色を選ぶと本文の文字だけが変わり、背景と読みにくい組み合わせには注意が出る（F-016）', async () => {
+    await $('#open-settings').click();
+    await switchToTitle(SETTINGS_TITLE);
+    await $('#font-color').waitForExist();
+
+    // 前の場面で Nord（ダークだけ）にしてある。黒い文字は背景 #2e3440 と比べて読みにくい
+    await $('#font-color').selectByAttribute('value', '#000000');
+    await expect($('#font-color-note')).toBeDisplayed();
+    await $('#font-color').selectByAttribute('value', '#ffffff');
+    await expect($('#font-color-note')).not.toBeDisplayed();
+    await waitForDisk((d: DiskState) => d.settings.fontColor === '#ffffff', '文字の色が書かれない');
+
+    await switchToTitle(MEMO_TITLE);
+    await browser.waitUntil(async () => (await cssVar('--fg')) === '#ffffff');
+    expect(await cssVar('--bg')).toBe('rgba(46, 52, 64, 0.6)'); // 背景はテーマのまま
+  });
+
   it('キーを変えるとバーの表示が変わり、不正なキーは弾かれて知らせが出る', async () => {
     await $('#open-settings').click();
     await switchToTitle(SETTINGS_TITLE);

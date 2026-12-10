@@ -90,3 +90,10 @@ h1 {
     grid-template-columns: 1fr;
   }
 }
+
+/* 文字の色を自由に選ぶ欄（F-016） */
+.field__control input[type="color"] {
+  width: 3em;
+  height: 1.9em;
+  padding: 0 2px;
+}

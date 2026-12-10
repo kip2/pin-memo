@@ -107,6 +107,29 @@ describe('ウィンドウの縁の枠（Q-023）', () => {
       ),
     );
   });
+
+  it('文字の色（F-016）を変えても、枠の色はテーマの文字の色から作ったまま', () => {
+    const color = fc
+      .integer({ min: 0, max: 0xffffff })
+      .map((n) => `#${n.toString(16).padStart(6, '0')}`);
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...THEMES),
+        fc.constantFrom<Scheme>('light', 'dark'),
+        fc.double({ min: 30, max: 100, noNaN: true }),
+        fc.oneof(color, fc.constant('theme')),
+        (t, s, o, fontColor) => {
+          const vars = themeVars(t, s, o, fontColor);
+          expect(vars['--border']).toBe(borderColor(paletteFor(t, s)));
+          expect(vars['--border']).toBe(themeVars(t, s, o)['--border']);
+        },
+      ),
+    );
+    const mono = findTheme('mono');
+    const red = themeVars(mono, 'light', 100, '#ff0000');
+    expect(red['--fg']).toBe('#ff0000');
+    expect(red['--border']).toBe('#999999');
+  });
 });
 
 describe('mixHex', () => {

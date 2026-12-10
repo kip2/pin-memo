@@ -57,6 +57,13 @@ fn arb_font_family() -> impl Strategy<Value = String> {
     ]
 }
 
+fn arb_font_color() -> impl Strategy<Value = String> {
+    prop_oneof![
+        Just("theme".to_string()),
+        any::<[u8; 3]>().prop_map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}")),
+    ]
+}
+
 fn arb_settings() -> impl Strategy<Value = Settings> {
     (
         proptest::sample::select(theme::theme_ids().collect::<Vec<_>>()),
@@ -67,10 +74,20 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
         arb_font_family(),
         OPACITY_RANGE,
         any::<bool>(),
-        (WIDTH_RANGE, HEIGHT_RANGE),
+        (WIDTH_RANGE, HEIGHT_RANGE, arb_font_color()),
     )
         .prop_map(
-            |(theme, appearance, hk, dir, font_size, font_family, opacity, autostart, (w, h))| {
+            |(
+                theme,
+                appearance,
+                hk,
+                dir,
+                font_size,
+                font_family,
+                opacity,
+                autostart,
+                (w, h, font_color),
+            )| {
                 Settings {
                     theme: theme.to_string(),
                     appearance,
@@ -79,6 +96,7 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
                         .map(|d| std::env::temp_dir().join(d).to_string_lossy().into_owned()),
                     font_size,
                     font_family,
+                    font_color,
                     opacity,
                     autostart,
                     window_size: WindowSize {
@@ -101,8 +119,16 @@ fn junk_json() -> impl Strategy<Value = String> {
             .prop_filter("有限", |f| f.is_finite())
             .prop_map(serde_json::Value::from),
         ".{0,20}".prop_map(serde_json::Value::from),
-        proptest::sample::select(vec!["Super+Shift+E", "dark", "nord", "/tmp/x", "system"])
-            .prop_map(serde_json::Value::from),
+        proptest::sample::select(vec![
+            "Super+Shift+E",
+            "dark",
+            "nord",
+            "/tmp/x",
+            "system",
+            "theme",
+            "#A0b1C2",
+        ])
+        .prop_map(serde_json::Value::from),
     ];
     let value = leaf.prop_recursive(3, 24, 4, |inner| {
         prop_oneof![
@@ -116,6 +142,7 @@ fn junk_json() -> impl Strategy<Value = String> {
                     "saveDir",
                     "fontSize",
                     "fontFamily",
+                    "fontColor",
                     "opacity",
                     "autostart",
                     "windowSize",
@@ -184,6 +211,34 @@ proptest! {
         expected[field] = defaults[field].clone();
         let back_v: serde_json::Value = serde_json::from_str(&back.to_json()).unwrap();
         prop_assert_eq!(back_v, expected);
+    }
+}
+
+proptest! {
+    /// 文字の色: どんな文字列でも落ちず、受け付けたら "theme" か小文字の #rrggbb になる。
+    /// 受け付ける形（大文字・小文字の 16 進 6 桁）は必ず受け付ける。
+    #[test]
+    fn font_color_normalization(raw in prop_oneof![
+        ".{0,10}",
+        "#[0-9a-fA-F]{6}",
+        "#[0-9a-zA-Z]{0,8}",
+    ]) {
+        let n = pin_memo_core::settings::normalize_font_color(&raw);
+        if let Some(c) = &n {
+            prop_assert!(
+                c == "theme"
+                    || (c.len() == 7
+                        && c.starts_with('#')
+                        && c[1..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+            );
+            prop_assert_eq!(c.to_ascii_lowercase(), raw.to_ascii_lowercase());
+            let again = pin_memo_core::settings::normalize_font_color(c);
+            prop_assert_eq!(again.as_ref(), Some(c));
+        }
+        let well_formed = raw.len() == 7
+            && raw.starts_with('#')
+            && raw[1..].bytes().all(|b| b.is_ascii_hexdigit());
+        prop_assert_eq!(n.is_some(), raw == "theme" || well_formed);
     }
 }
 

@@ -4,6 +4,7 @@ import {
   contrastRatio,
   findTheme,
   hasBothSchemes,
+  isHexColor,
   paletteFor,
   parseHex,
   type Scheme,
@@ -164,6 +165,29 @@ describe('themeVars（透明度）', () => {
     expect(themeVars(mono, 'light', 100)['--bg']).toBe('rgba(255, 255, 255, 1)');
     expect(themeVars(mono, 'light', 30)['--bg']).toBe('rgba(255, 255, 255, 0.3)');
     expect(themeVars(mono, 'dark', Number.NaN)['--bg']).toBe('rgba(0, 0, 0, 1)');
+  });
+
+  it('文字の色（F-016）: #rrggbb なら --fg だけその色、theme や形の違う値ならテーマの色', () => {
+    fc.assert(
+      fc.property(theme, scheme, hex, (t, s, c) => {
+        const p = paletteFor(t, s);
+        const vars = themeVars(t, s, 100, c.toUpperCase());
+        expect(vars['--fg']).toBe(c);
+        expect(vars['--bar-fg']).toBe(p.barFg);
+        expect(vars['--accent']).toBe(p.accent);
+        expect(vars['--bg']).toBe(themeVars(t, s, 100)['--bg']);
+        expect(themeVars(t, s, 100, 'theme')['--fg']).toBe(p.fg);
+        expect(themeVars(t, s, 100, 'red')['--fg']).toBe(p.fg);
+      }),
+    );
+  });
+
+  it('isHexColor: #rrggbb（大文字・小文字）だけを受け付ける', () => {
+    expect(isHexColor('#abcdef')).toBe(true);
+    expect(isHexColor('#ABCDEF')).toBe(true);
+    for (const bad of ['', 'theme', '#abc', 'abcdef', '#abcdeg', ' #abcdef', '#abcdef0']) {
+      expect(isHexColor(bad), bad).toBe(false);
+    }
   });
 
   it('持っていない配色を求めたら、持っている方を使う', () => {

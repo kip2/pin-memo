@@ -1,4 +1,4 @@
-//! 設定の型・既定値・検証（F-006、F-007、F-009、F-013〜F-015）。
+//! 設定の型・既定値・検証（F-006、F-007、F-009、F-013〜F-016）。
 //!
 //! 読み込みは寛容に行う。JSON として読めなければ全部を既定値に、読めれば項目ごとに
 //! 確かめて、外れた項目だけ既定値にする。どんな入力でも落ちない。詳細設計 4.2。
@@ -25,6 +25,8 @@ pub const HEIGHT_RANGE: std::ops::RangeInclusive<u32> = 120..=4000;
 pub const FONT_FAMILY_MAX_CHARS: usize = 64;
 /// OS の標準フォントを表すフォント名。
 pub const SYSTEM_FONT: &str = "system";
+/// 文字の色を「テーマに合わせる」とする値（F-016）。
+pub const FONT_COLOR_THEME: &str = "theme";
 
 /// 表示モード（F-014）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -83,6 +85,8 @@ pub struct Settings {
     pub save_dir: Option<String>,
     pub font_size: u32,
     pub font_family: String,
+    /// 文字の色。`"theme"`（テーマに合わせる）か `#rrggbb`（小文字）。
+    pub font_color: String,
     pub opacity: u32,
     pub autostart: bool,
     pub window_size: WindowSize,
@@ -98,6 +102,7 @@ impl Default for Settings {
             save_dir: None,
             font_size: 14,
             font_family: SYSTEM_FONT.to_string(),
+            font_color: FONT_COLOR_THEME.to_string(),
             opacity: 100,
             autostart: false,
             window_size: WindowSize::DEFAULT,
@@ -106,7 +111,7 @@ impl Default for Settings {
 }
 
 /// 設定の項目の名前（JSON のキー）。
-pub const FIELDS: [&str; 10] = [
+pub const FIELDS: [&str; 11] = [
     "version",
     "theme",
     "appearance",
@@ -114,6 +119,7 @@ pub const FIELDS: [&str; 10] = [
     "saveDir",
     "fontSize",
     "fontFamily",
+    "fontColor",
     "opacity",
     "autostart",
     "windowSize",
@@ -151,6 +157,16 @@ pub fn is_valid_font_family(s: &str) -> bool {
         && !s
             .chars()
             .any(|c| c.is_control() || matches!(c, ';' | '{' | '}' | '<' | '>' | '"' | '\\'))
+}
+
+/// 文字の色として受け付けるなら、持つ形（`"theme"` か小文字の `#rrggbb`）にして返す。
+pub fn normalize_font_color(s: &str) -> Option<String> {
+    if s == FONT_COLOR_THEME {
+        return Some(s.to_string());
+    }
+    let hex = s.strip_prefix('#')?;
+    (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| format!("#{}", hex.to_ascii_lowercase()))
 }
 
 /// 保存先のフォルダとして受け付けるか（絶対パスで、制御文字を含まない）。
@@ -209,6 +225,10 @@ impl Settings {
             Some(f) if is_valid_font_family(f) => s.font_family = f.to_string(),
             _ => warn("fontFamily"),
         }
+        match string("fontColor").and_then(normalize_font_color) {
+            Some(c) => s.font_color = c,
+            None => warn("fontColor"),
+        }
         match uint("opacity") {
             Some(n) if OPACITY_RANGE.contains(&(n.min(u64::from(u32::MAX)) as u32)) => {
                 s.opacity = n as u32
@@ -266,6 +286,12 @@ impl Settings {
                 ),
             );
         }
+        if normalize_font_color(&self.font_color).is_none() {
+            err(
+                "fontColor",
+                "文字の色は「テーマに合わせる」か #rrggbb の形にしてください".into(),
+            );
+        }
         if !OPACITY_RANGE.contains(&self.opacity) {
             err(
                 "opacity",
@@ -299,6 +325,9 @@ impl Settings {
     pub fn normalized(mut self) -> Settings {
         if let Ok(h) = hotkey::normalize(&self.hotkey) {
             self.hotkey = h;
+        }
+        if let Some(c) = normalize_font_color(&self.font_color) {
+            self.font_color = c;
         }
         self
     }
@@ -357,7 +386,7 @@ mod tests {
     fn bad_fields_fall_back_individually() {
         let text = r#"{
             "version": 1, "theme": "nord", "appearance": "neon", "hotkey": "Super+L",
-            "saveDir": "relative/dir", "fontSize": 99, "fontFamily": "x;y",
+            "saveDir": "relative/dir", "fontSize": 99, "fontFamily": "x;y", "fontColor": "red",
             "opacity": 10, "autostart": "yes", "windowSize": {"width": 50, "height": 300}
         }"#;
         let (s, w) = Settings::from_json_lenient(text);
@@ -368,10 +397,11 @@ mod tests {
         assert_eq!(s.save_dir, d.save_dir);
         assert_eq!(s.font_size, d.font_size);
         assert_eq!(s.font_family, d.font_family);
+        assert_eq!(s.font_color, d.font_color);
         assert_eq!(s.opacity, d.opacity);
         assert_eq!(s.autostart, d.autostart);
         assert_eq!(s.window_size, d.window_size);
-        assert_eq!(w.len(), 8, "{w:?}");
+        assert_eq!(w.len(), 9, "{w:?}");
         assert!(!w.contains(&LoadWarning::Field("theme")));
     }
 
@@ -403,6 +433,7 @@ mod tests {
             save_dir: Some("rel".into()),
             font_size: 9,
             font_family: String::new(),
+            font_color: "#12345".into(),
             opacity: 29,
             window_size: WindowSize {
                 width: 199,
@@ -421,6 +452,7 @@ mod tests {
                 "saveDir",
                 "fontSize",
                 "fontFamily",
+                "fontColor",
                 "opacity",
                 "windowSize"
             ]
@@ -475,6 +507,76 @@ mod tests {
                 height: 120
             }
         );
+    }
+
+    #[test]
+    fn default_font_color_follows_theme() {
+        assert_eq!(Settings::default().font_color, "theme");
+    }
+
+    #[test]
+    fn old_settings_without_font_color_follow_theme() {
+        // Q-022 より前の settings.json（fontColor がない）
+        let text = r#"{
+            "version": 1, "theme": "nord", "appearance": "dark", "hotkey": "Super+Shift+E",
+            "saveDir": null, "fontSize": 16, "fontFamily": "system",
+            "opacity": 80, "autostart": false, "windowSize": {"width": 320, "height": 240}
+        }"#;
+        let (s, w) = Settings::from_json_lenient(text);
+        assert_eq!(s.font_color, FONT_COLOR_THEME);
+        assert_eq!(s.theme, "nord");
+        assert_eq!(s.font_size, 16);
+        assert_eq!(s.opacity, 80);
+        assert_eq!(w, vec![LoadWarning::Field("fontColor")]);
+    }
+
+    #[test]
+    fn font_color_is_read_and_normalized() {
+        let mut v: Value = serde_json::from_str(&Settings::default().to_json()).unwrap();
+        v["fontColor"] = Value::String("#AbCdEf".into());
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert_eq!(s.font_color, "#abcdef");
+        assert!(w.is_empty(), "{w:?}");
+        for bad in [
+            serde_json::json!("red"),
+            serde_json::json!("#abc"),
+            serde_json::json!("#abcdeg"),
+            serde_json::json!("abcdef"),
+            serde_json::json!("#abcdef0"),
+            serde_json::json!("Theme"),
+            serde_json::json!(null),
+            serde_json::json!(123),
+        ] {
+            v["fontColor"] = bad.clone();
+            let (s, w) = Settings::from_json_lenient(&v.to_string());
+            assert_eq!(s.font_color, FONT_COLOR_THEME, "{bad}");
+            assert_eq!(w, vec![LoadWarning::Field("fontColor")], "{bad}");
+        }
+    }
+
+    #[test]
+    fn font_color_rules() {
+        assert_eq!(normalize_font_color("theme").as_deref(), Some("theme"));
+        assert_eq!(normalize_font_color("#000000").as_deref(), Some("#000000"));
+        assert_eq!(normalize_font_color("#FFFFFF").as_deref(), Some("#ffffff"));
+        for bad in [
+            "",
+            "#",
+            "#fff",
+            "#gggggg",
+            "ffffff",
+            " #ffffff",
+            "#ffffff ",
+            "#ｆｆｆｆｆｆ",
+        ] {
+            assert_eq!(normalize_font_color(bad), None, "{bad:?}");
+        }
+        let s = Settings {
+            font_color: "#ABCDEF".into(),
+            ..Settings::default()
+        };
+        assert_eq!(s.validate(), Ok(()));
+        assert_eq!(s.normalized().font_color, "#abcdef");
     }
 
     #[test]
