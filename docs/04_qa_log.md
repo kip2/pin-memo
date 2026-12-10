@@ -273,7 +273,8 @@
   - 確認なしにする（`permissions.ask` から外す）: `Bash(git commit *)`、`Bash(git rebase *)`、`Bash(git branch -d *)`、`Bash(git rm *)`。どれも git の履歴から元に戻せる。
     - `git rm` の再帰・強制の形（`-r`・`-rf`・`-f`）は拒否（deny）のまま残す。
   - 確認を残す: `git checkout -- *`、`git restore *`（コミットしていない変更が消える）、`git stash drop *`、`git stash clear *`、`git config *`、push と PR の作成（安全フックの確認も残る）。
-  - 止めたまま（deny と安全フック）: 強制 push、`reset --hard`、`clean`、`branch -D`、`checkout .`、`restore .`、`--no-verify`、認証情報まわり。
+  - 止めたまま（deny と安全フック）: 強制 push、`reset --hard`、`clean`、`branch -D`、`checkout .`、`restore .`、`--no-verify`、認証情報まわり、main / develop での rebase。
   - このリポジトリで扱うのは、プロジェクトの層（`.claude/settings.json`）の `Bash(git commit *)` だけ。全体の設定（`~/.claude/settings.json`）の rebase・branch -d・rm は、claude-dotfiles の別の PR で外す。
-  - main / develop にいるときの commit は、これまでどおり安全フックと `.githooks/` で止める。
+  - main / develop にいるときの commit・rebase は、これまでどおり安全フック（commit は `.githooks/` も）で止める。
+  - ただし、安全フックはセッションの作業フォルダのブランチで main / develop かを判定している。`git -C` や `cd` でほかのチェックアウトを指した commit は、`.githooks/pre-commit` が止める（PR #6 のレビューで確かめた）。`git -C` と `cd` の先も見るように全体の安全フックを直す変更を、claude-dotfiles の PR #3 とテンプレートの PR #5 に入れている（[05_safety.md](05_safety.md) 6 章）。
 - **反映先**: `.claude/settings.json`、[CLAUDE.md](../CLAUDE.md) 3 章、[05_safety.md](05_safety.md)
