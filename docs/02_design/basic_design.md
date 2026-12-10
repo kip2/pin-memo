@@ -195,6 +195,7 @@ flowchart LR
 
 - **ci-ok** を、develop と main の ruleset の「必須のチェック」にする。仕事の名前が増えても、ruleset を直さずに済む。
 - インストーラーは署名しない。実機で開くと SmartScreen の警告が出る（個人用なので受け入れる）。
+- インストーラー（NSIS）の画面は日本語と英語（`bundle.windows.nsis.languages`。Windows の表示言語に合わせ、どちらでもなければ日本語）。インストーラーには `LICENSE`（ライセンスの画面）と `THIRD_PARTY_NOTICES.md`（`bundle.resources`）を入れる（Q-021）。
 
 ### 8.3 CI の安全の決まり
 

@@ -303,4 +303,9 @@
   - 付箋の色で使った外部のテーマの出典・ライセンス・著作権者を `THIRD_PARTY_NOTICES.md` にまとめる。著作権者は各リポジトリの LICENSE の記述どおりに書き、LICENSE に記載がないもの（Tokyo Night は Apache-2.0 のひな形のまま、Gruvbox は LICENSE ファイルがない）は推測で書かない。
   - `CLAUDE.md` の進め方 4・6 を、README は使う人向け・開発向けは `docs/development.md` という分け方に合わせて直す。
   - `deny.toml`（cargo-deny）は変えない。
-- **反映先**: [README.md](../README.md)、[development.md](development.md)、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`package.json`、`src-tauri/tauri.conf.json`、[CLAUDE.md](../CLAUDE.md) 1 章
+  - PR #9 のレビューの指摘で、次を足した（2026-12-10）。
+    - インストーラーを日本語と英語にした（`bundle.windows.nsis.languages` に `["Japanese", "English"]`）。理由: README の手順と画面を合わせるため。`languages` が無いと Tauri は英語だけを使い、README に書いた日本語の文言が画面に出なかった。Windows の表示言語がどちらでもないときは、先頭の日本語で出る。
+    - `THIRD_PARTY_NOTICES.md` を `bundle.resources` で配るものに入れた（インストール先の直下に置く）。配色の値だけの利用でも、MIT の著作権表示と Apache-2.0 の 4(a) を慎重に満たすため。
+    - Osaka Jade は 2026-10-25 に上流から外れた（Jade Horse に置き換え）ので、出典を外れる直前のコミット b987526c に固定した（THIRD_PARTY_NOTICES.md・[06_themes.md](06_themes.md)・`themes.json`。配色の値は変えていない）。
+    - README の SHA256 の確かめ方を、Release の Assets にある `SHA256SUMS.txt`（Q-020）と比べる書き方にした。アンインストールでデータを消すと WebView2 のデータ（`%LOCALAPPDATA%\com.pinmemo.app`）も消えることを添えた。
+- **反映先**: [README.md](../README.md)、[development.md](development.md)、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`package.json`、`src-tauri/tauri.conf.json`、[CLAUDE.md](../CLAUDE.md) 1 章、[basic_design.md](02_design/basic_design.md) 8 章、[06_themes.md](06_themes.md)、`themes.json`

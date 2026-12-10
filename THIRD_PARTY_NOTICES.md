@@ -11,11 +11,11 @@ pin-memo 本体のライセンスは MIT（[LICENSE](LICENSE)）。
 | Tokyo Night | https://github.com/folke/tokyonight.nvim | Apache-2.0 | LICENSE は Apache License 2.0 の本文のままで、著作権者の記載はない。出典のリポジトリの LICENSE を参照 |
 | Catppuccin | https://github.com/catppuccin/catppuccin（値は https://github.com/catppuccin/palette） | MIT | Copyright (c) 2021 Catppuccin |
 | Gruvbox | https://github.com/morhetz/gruvbox | MIT（README に「MIT/X11」） | リポジトリに LICENSE ファイルはない。出典のリポジトリの README を参照（`package.json` の author は Pavel Pertsev） |
-| Nord | https://github.com/nordtheme/nord | MIT | Copyright (c) 2016-present Sven Greb |
+| Nord | https://github.com/nordtheme/nord | MIT（既定のブランチ `develop` の `license`） | Copyright (c) 2016-present Sven Greb |
 | Rosé Pine | https://github.com/rose-pine/rose-pine-theme（値は https://github.com/rose-pine/neovim） | MIT | Copyright (c) 2023 Rosé Pine |
 | Everforest | https://github.com/sainnhe/everforest | MIT | Copyright (c) 2019 sainnhe |
 | Kanagawa | https://github.com/rebelot/kanagawa.nvim | MIT | Copyright (c) 2021 Tommaso Laurenzi |
-| Osaka Jade | https://github.com/omacom/omarchy（`themes/osaka-jade`） | MIT | Copyright (c) David Heinemeier Hansson |
+| Osaka Jade | https://github.com/omacom/omarchy/tree/b987526c1e049480c91fc52025aaa20611de513f/themes/osaka-jade（2026-10-25 に上流から外れた（Jade Horse に置き換え）ため、外れる直前のコミットで固定） | MIT | Copyright (c) David Heinemeier Hansson |
 | Flexoki | https://github.com/kepano/flexoki | MIT | Copyright (c) 2023 Steph Ango |
 
 ## Apache-2.0 のもの（Tokyo Night）

@@ -35,7 +35,7 @@ pnpm tauri build --debug --no-bundle --features e2e   # E2E 用の組み立て�
 ```
 
 - ワークスペースなので、成果物は直下の `target/` にできる（インストーラーは `target/release/bundle/nsis/`）。
-- インストーラーには `LICENSE` が入り、ライセンスの画面が出る（`src-tauri/tauri.conf.json` の `bundle.licenseFile`）。
+- インストーラーには `LICENSE` が入り、ライセンスの画面が出る（`src-tauri/tauri.conf.json` の `bundle.licenseFile`）。`THIRD_PARTY_NOTICES.md` もインストール先に入る（`bundle.resources`）。画面は日本語と英語（`bundle.windows.nsis.languages`）。
 - サンドボックスの中で cargo や pnpm が書き込みに失敗するときの対処は [03_usage.md](03_usage.md) 4 章。
 - アプリは秘密情報を使わないので、`.env` は要らない。
 - リリース（GitHub Release へのインストーラーの公開）の出し方は [03_usage.md](03_usage.md) を参照。

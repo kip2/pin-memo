@@ -31,6 +31,7 @@
 ### 変更
 
 - 2026-12-10: README.md を使う人向けに書き直した（主な機能・動作環境・インストール・使い方・設定とデータの保存先・アンインストール・ライセンス）。ビルド・テスト・CI・ドキュメント一覧・ブランチ運用・Claude Code の起動方法は `docs/development.md` に移した。`CLAUDE.md` の進め方 4・6 を、README は使う人向け・開発向けは `docs/development.md` という分け方に合わせて直した（Q-021）。
+- 2026-12-10: PR #9 のレビューの指摘で、インストーラーの画面を日本語と英語にし（`bundle.windows.nsis.languages`）、`THIRD_PARTY_NOTICES.md` をインストーラーに入れた（`bundle.resources`）。上流から外れた Osaka Jade の出典をコミット b987526c に固定した（`THIRD_PARTY_NOTICES.md`・`docs/06_themes.md`・`themes.json`。配色の値は変えていない）。README の SHA256 の確かめ方を `SHA256SUMS.txt` と比べる形にした（Q-021）。
 - 2026-12-10: README.md を雛形から、今の実装に合わせて書き直した（概要・主な機能・動作環境・セットアップとビルド・使い方・テストと CI を追加、ドキュメント一覧に `docs/06_themes.md` を追加）。`CLAUDE.md` の進め方に、使い方・機能・セットアップ・テストの方法が変わったら README も更新すること、作業の終わりに README の「主な機能」「動作環境」「セットアップとビルド」「使い方」「テスト」が実装と合っているかを見ることを足した（Q-019）。PR #7 のレビューの指摘で、`docs/03_usage.md` 5.3 に core のカバレッジの行を足し、README の clippy の行を 03_usage に揃えた。
 - 2026-12-10: PR は Orca のレビュー役がレビューし、ユーザーはレビューのコメントと CI がそろってからマージする決まりを、`CLAUDE.md` 2 章、基本設計 8.5・10 章、`docs/03_usage.md` に追加（Q-016）。
 - 2026-12-10: 速度とメモリの改善（Q-014）。
