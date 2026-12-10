@@ -6,7 +6,7 @@ use pin_memo_core::storage;
 use serde::Serialize;
 use tauri::{AppHandle, Runtime, State};
 
-use crate::state::{lock, AppState};
+use crate::state::AppState;
 use crate::window;
 
 #[derive(Debug, Serialize)]
@@ -95,8 +95,6 @@ pub fn e2e_set_size<R: Runtime>(app: AppHandle<R>, width: u32, height: u32) -> R
         .map_err(|e| e.to_string())?;
     // 待たずに覚えさせる（Resized が来ない環境でも確かめられるように）
     window::remember_size(&app, WindowSize { width, height }.clamped());
-    let state = tauri::Manager::state::<AppState>(&app);
-    let settings = lock(&state.settings).clone();
-    state.persist_settings(&settings);
+    tauri::Manager::state::<AppState>(&app).persist_settings();
     Ok(())
 }

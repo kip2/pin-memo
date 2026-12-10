@@ -113,8 +113,12 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
             registered: false,
         }),
         load_notice: Mutex::new(load_notice),
-        resize_gen: AtomicU64::new(0),
+        deferred_save: Default::default(),
+        settings_write: Mutex::new(()),
         fullscreen: AtomicBool::new(false),
+        fullscreen_gen: AtomicU64::new(0),
+        shortcuts_reveal: Default::default(),
+        shortcuts_open: Mutex::new(()),
     });
 
     let handle = app.handle();

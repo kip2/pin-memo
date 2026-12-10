@@ -120,7 +120,7 @@ pub async fn open_shortcuts<R: Runtime>(app: AppHandle<R>) -> Result<(), String>
 /// ショートカットキーのウィンドウの画面が最初の描画を終えた。隠して作ったウィンドウを見せる。
 #[tauri::command]
 pub fn shortcuts_ready<R: Runtime>(app: AppHandle<R>) {
-    window::show_window(&app, window::SHORTCUTS);
+    window::reveal_shortcuts(&app, None);
 }
 
 /// メモを隠す（メモの中の Esc。Q-030）。表示・非表示のキーと同じ処理（設定などのウィンドウも閉じる）。
@@ -130,7 +130,9 @@ pub fn hide_memo<R: Runtime>(app: AppHandle<R>) -> bool {
 }
 
 /// メモの中のキーで、文字の大きさ・透明度・表示モードを一歩変える（Q-030）。
-/// 鍵の中で今の値から計算し、変わったら保存して `settings-changed` で知らせる。変えたあとの設定を返す。
+/// 鍵の中で今の値から計算し、変わったら `settings-changed` ですぐ知らせる。変えたあとの設定を返す。
+/// 保存は間引く（押しっぱなしのたびに fsync つきでメインスレッドで書かない。最後の変更から少し後に
+/// 別のスレッドで 1 度だけ書き、終了時には必ず書く。Q-030）。
 #[tauri::command]
 pub fn step_setting<R: Runtime>(
     app: AppHandle<R>,
@@ -145,7 +147,7 @@ pub fn step_setting<R: Runtime>(
         (cur.clone(), changed)
     };
     if changed {
-        state.persist_settings(&next);
+        window::save_settings_later(&app);
         let _ = app.emit("settings-changed", &next);
     }
     Ok(next)
@@ -170,7 +172,7 @@ fn change_shortcuts<R: Runtime>(
     let mut hotkey_registered = lock(&state.hotkey).registered;
     match result {
         Ok(keys) => {
-            state.persist_settings(&next);
+            state.persist_settings();
             if next.hotkey != prev_hotkey {
                 hotkey_registered = shortcut::register(app, &next.hotkey).registered;
             }
@@ -271,7 +273,7 @@ pub fn update_settings<R: Runtime>(
         let prev = std::mem::replace(&mut *cur, next.clone());
         (next, errors, prev)
     };
-    state.persist_settings(&next);
+    state.persist_settings();
 
     let hotkey_registered = if next.hotkey != prev.hotkey {
         shortcut::register(&app, &next.hotkey).registered
@@ -333,7 +335,7 @@ pub fn apply_save_dir<R: Runtime>(
         };
         s.clone()
     };
-    state.persist_settings(&next);
+    state.persist_settings();
     let _ = app.emit("settings-changed", &next);
     Ok(text)
 }

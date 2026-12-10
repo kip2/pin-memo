@@ -110,9 +110,9 @@ pin-memo/
 | `commands.rs` | 3.1 の IPC コマンド |
 | `autostart.rs` | 自動起動の OS への読み書きを 1 つの鍵（`AutostartLock`）で囲む。欲しい値は鍵を取ったあとに読む。OS への読み書きは `Launcher` で渡すので、Tauri なしでテストできる（8.1） |
 | `saver.rs` | `Mutex<AutoSave>` を持ち、専用のスレッドが書き込みを 1 本ずつ流す（同時に 2 つ書かない）。失敗したら 5 秒後か次の要求で書き直す。知らせは関数で外へ出すので、Tauri なしでテストできる |
-| `state.rs` | `AppState`（設定のフォルダ、既定の保存先、設定、自動起動の鍵、`Saver`、表示の状態、キーの状態、起動時の知らせ） |
+| `state.rs` | `AppState`（設定のフォルダ、既定の保存先、設定、自動起動の鍵、`Saver`、表示の状態、キーの状態、起動時の知らせ、設定の保存の間引き（`DeferredSave`。世代と「書いていない変更がある」の印）と書き込みの鍵、全画面の印と切り替えの世代、ショートカットキーのウィンドウをいつ見せるか（`window::ShortcutsReveal`。世代と見せた印）と開く処理の鍵）。`persist_settings` は書き込みの鍵の中で、書く直前の今の設定を書く（重なっても古い値が後に残らない）。`persist_pending_settings` は間引き中の変更があれば書く（終了時） |
 | `quit.rs` | 終了の手順（3.2 末尾） |
-| `window.rs` | ウィンドウの作成（属性は `tauri.conf.json` の `app.windows` に `create: false` で書き、`from_config` で作る。メモも設定も同じ）、表示・非表示（表示し直すときに設定の `alwaysOnTop` で最前面を付け直す。隠すときは設定ウィンドウを閉じる）、常に最前面の切り替え（`set_always_on_top`・`toggle_always_on_top`。設定に保存し、トレイのチェックを合わせ、`always-on-top-changed`・`settings-changed` を出す）、全画面の切り替え（`toggle_fullscreen`。全画面の間は `AppState.fullscreen` を立て、`Resized` で大きさを覚えない）、メモを隠す（`hide`。Esc。隠すときは設定・ショートカットキーのウィンドウを閉じる）、ショートカットキーのウィンドウを開く（`open_shortcuts`。隠したまま作り、`shortcuts_ready` か 2 秒後に `show_window` で見せる。Q-030）、起動時の配置（Windows の見えない枠の分を引いて、見える部分を中央に置く）、大きさの変更を間引いて保存（止まって 500 ミリ秒）、設定ウィンドウを開く。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
+| `window.rs` | ウィンドウの作成（属性は `tauri.conf.json` の `app.windows` に `create: false` で書き、`from_config` で作る。メモも設定も同じ）、表示・非表示（表示し直すときに設定の `alwaysOnTop` で最前面を付け直す。隠すときは設定ウィンドウを閉じる）、常に最前面の切り替え（`set_always_on_top`・`toggle_always_on_top`。設定に保存し、トレイのチェックを合わせ、`always-on-top-changed`・`settings-changed` を出す）、全画面の切り替え（`toggle_fullscreen`。向きは OS の `is_fullscreen()` ではなく自分の印 `AppState.fullscreen` で決める（Linux では OS の値が遅れて変わるため）。全画面の間は印を立て、`Resized` で大きさを覚えない。印が立っているのに `Resized` で OS が全画面でないと言うときは、1 秒待ってもそのままで、その間に切り替えていなければ印を下ろす（F11 以外で全画面が解けたとき。Q-030））、メモを隠す（`hide`。Esc。隠すときは設定・ショートカットキーのウィンドウを閉じる）、ショートカットキーのウィンドウを開く（`open_shortcuts`。開く処理は鍵で 1 本ずつ通す。隠したまま作り、`shortcuts_ready` で見せる。届かなければ 2 秒後に見せる保険がある。見せ方は設定ウィンドウの `SettingsReveal`（#27・Q-029）と同じ形の `ShortcutsReveal`: 作るたびに世代を進め、見せるのはその世代で一度だけ（`shortcuts_ready` か保険の先のほう）。保険は自分の世代のときだけ見せる（作り直したウィンドウを前の回の保険が早く見せない）。まだ見せていない（描画中の）ウィンドウは開き直しでも見せない。Q-030）、起動時の配置（Windows の見えない枠の分を引いて、見える部分を中央に置く）、設定の保存の間引き（`save_settings_later`。大きさの変更とメモのキーの文字の大きさ・透明度などが使う。最後の変更から 500 ミリ秒で 1 度だけ、メインスレッドではないスレッドで書く。終わる前に終了したら終了の手順で書く）、設定ウィンドウを開く。メモの `CloseRequested`（Alt+F4 など）は閉じずに隠す |
 | `tray.rs` | トレイのアイコンとメニュー（表示／隠す、常に最前面（`CheckMenuItem`。状態として持ち、`show_always_on_top` でチェックを合わせる）、設定を開く、終了） |
 | `shortcut.rs` | core の `Hotkey` を Tauri の `Shortcut` に変えて登録。失敗したら知らせを出す |
 | `browser_args.rs` | feature `e2e` のときだけ。環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`（msedgedriver が渡す）を wry の既定の引数につなげて `additional_browser_args` に、`--user-data-dir` は `data_directory` に渡す。WebView2 はアプリが引数を明示すると環境変数を無視するため（Q&A Q-015） |
@@ -168,7 +168,9 @@ pin-memo/
 
 - まとまりは「どこからでも効くキー」（表示・非表示。`toggleVisibility`）と「メモを選んでいるときに効くキー」（`MEMO_SHORTCUTS` の順）。各行は名前・キーの欄 `#keys-<ID>`（`なし` もある）・「変更」`#change-<ID>`・「既定に戻す」`#reset-<ID>`（既定のままなら押せない。`title` に既定のキー）。下に「すべて既定に戻す」`#reset-all` と結果 `#status`。
 - 入力モード: 「変更」を押すと行に `shortcut--capturing` を付け、欄の枠を強調色に、欄に「キーを押してください」、行の下に「Esc でやめる（ほかの場所を押してもやめます）」`#hint-<ID>` を出し、ボタンを「やめる」にする。`document` の `keydown`（捕捉の段階）で `captureStep` に渡し、`done` なら `set_shortcut(ID, keys)` を呼ぶ。修飾キーだけの間は `Ctrl+Alt+…` と出す。Esc・行の外を押す・行からフォーカスが外れる・ウィンドウからフォーカスが外れる、でやめる（元のキーを出し直す）。
+- 決めたとき: 先に入力モードを抜けてから、押したキーを欄に出す（逆の順だと、抜けるときに前のキーで書き戻してしまう）。結果が返ったら、変えたときは結果のキー、変えられなかったときは今のキーで欄を合わせる（`settings-changed` が結果より後に届いても前のキーに戻さないため）。
 - 結果: 変えられなかったら行の下に理由 `#error-<ID>`（`role="alert"`）を出し、ぶつかった相手の行に `shortcut--conflict`（左に赤い線）を付ける。変えたら `settings-changed` で全部の行を出し直す。
+- 読み上げ: 「変更」ボタンに `aria-describedby="keys-<ID>"` を付け、ボタンの名前（「『…』のキーを変更」）のあとに今のキーが読まれるようにする（ロールのない `kbd` の名前は読まれないことが多いため）。
 - 開くときのちらつき対策: `<html data-loading>` で作り、`startHiddenWindow` で描いてから `data-loading` を外し、`shortcuts_ready` を呼ぶ（それまで CSS の動きを止める）。
 
 ## 3. 処理フロー
@@ -188,7 +190,7 @@ pin-memo/
 | `open_shortcuts` | なし | `void` | ショートカットキーのウィンドウを開く（1 つだけ。隠したまま作る。Q-030） |
 | `shortcuts_ready` | なし | `void` | ショートカットキーのウィンドウの最初の描画が終わった（見せる） |
 | `hide_memo` | なし | `bool`（隠したか） | メモの Esc。表示・非表示のキーと同じ隠す処理（設定などのウィンドウも閉じる） |
-| `step_setting` | `{ action: "fontLarger" \| "fontSmaller" \| "fontReset" \| "opacityUp" \| "opacityDown" \| "toggleScheme", osDark: bool }` | `Settings`（変えたあと） | メモのキーで一歩変える（core の `Settings::apply_step`）。鍵の中で今の値から計算し、変わったら保存して `settings-changed` |
+| `step_setting` | `{ action: "fontLarger" \| "fontSmaller" \| "fontReset" \| "opacityUp" \| "opacityDown" \| "toggleScheme", osDark: bool }` | `Settings`（変えたあと） | メモのキーで一歩変える（core の `Settings::apply_step`）。鍵の中で今の値から計算し、変わったらすぐ `settings-changed`。保存は間引く（押しっぱなしのたびに fsync つきで書かない。最後の変更から 500 ミリ秒で別のスレッドが 1 度書き、終了時には必ず書く） |
 | `set_shortcut` | `{ target: string, keys: string }` | `ShortcutResult`（`{ keys: string \| null, error: string \| null, conflictWith: string \| null, hotkeyRegistered: bool }`） | キーを変える（core の `assign_shortcut`）。`target` は操作の ID か `toggleVisibility`。使えない・ぶつかるキーなら変えずに理由を返す。表示・非表示のキーを変えたら登録し直す |
 | `reset_shortcuts` | `{ target: string \| null }` | `ShortcutResult` | 既定のキーに戻す。`null` なら全部（表示・非表示のキーも） |
 | `hotkey_status` | なし | `{ hotkey: string, registered: bool }` | バーの表示と知らせ |
@@ -309,7 +311,7 @@ sequenceDiagram
 
 終了のときに画面が応答しない場合（固まった等）は、接続層が 2 秒待ってから、受け取っている最新の中身を書いて終わる。
 
-終了の手順（`quit.rs`）: トレイの「終了」または OS からの終了の求め（`RunEvent::ExitRequested` で、`app.exit` から来たものでないとき）→ `request_quit` → `flush-request(quit)` → `flush_done` を最大 2 秒待つ（来なければ `flush_received` で先へ進む）→ 書き終えるのを最大 10 秒待つ（失敗の待ち時間は飛ばしてすぐ書き直す）→ `mark_done` → `app.exit(0)`。書き込みが失敗し続けると終われないので、10 秒の上限を設けた。上限を過ぎたら、書けていない中身があってもログに残して終わる。
+終了の手順（`quit.rs`）: トレイの「終了」または OS からの終了の求め（`RunEvent::ExitRequested` で、`app.exit` から来たものでないとき）→ `request_quit` → `flush-request(quit)` → `flush_done` を最大 2 秒待つ（来なければ `flush_received` で先へ進む）→ 書き終えるのを最大 10 秒待つ（失敗の待ち時間は飛ばしてすぐ書き直す）→ 間引きでまだ書いていない設定を書く（`persist_pending_settings`）→ `mark_done` → `app.exit(0)`。書き込みが失敗し続けると終われないので、10 秒の上限を設けた。上限を過ぎたら、書けていない中身があってもログに残して終わる。
 
 ### 3.3 表示・非表示
 

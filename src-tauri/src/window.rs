@@ -24,8 +24,12 @@ pub const SHORTCUTS: &str = "shortcuts";
 /// 隠したまま作ったウィンドウの画面から「描き終えた」が届かないときに、それでも見せるまでの待ち（Q-030）。
 const SHOW_FALLBACK: Duration = Duration::from_secs(2);
 
-/// 大きさを変えてから保存するまでの待ち（ドラッグ中に何度も書かない）。
-const RESIZE_SAVE_DELAY: Duration = Duration::from_millis(500);
+/// 設定を変えてから保存するまでの待ち（大きさのドラッグ中・キーの押しっぱなしの間に何度も書かない）。
+const SETTINGS_SAVE_DELAY: Duration = Duration::from_millis(500);
+
+/// 全画面の印が立っているのに OS が全画面でないと言うとき、印を下ろすまでに待つ時間。
+/// Linux では OS の値がウィンドウマネージャーの知らせのあとで変わるので、落ち着くのを待つ（Q-030）。
+const FULLSCREEN_SETTLE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FlushRequest {
@@ -173,7 +177,7 @@ pub fn set_always_on_top<R: Runtime>(app: &AppHandle<R>, on: bool) -> bool {
             eprintln!("pin-memo: 最前面を切り替えられませんでした: {e}");
         }
     }
-    state.persist_settings(&next);
+    state.persist_settings();
     tray::show_always_on_top(app, on);
     let _ = app.emit("always-on-top-changed", on);
     let _ = app.emit("settings-changed", &next);
@@ -188,19 +192,24 @@ pub fn toggle_always_on_top<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// 全画面にする・戻す（F-017。Q-028）。全画面かどうかは覚えない（起動し直すと戻る）。
 /// 切り替えたあとの状態を返す。
+///
+/// 向きは OS の値（`is_fullscreen()`）ではなく自分の印で決める。Linux では OS の値が
+/// ウィンドウマネージャーの知らせのあとで変わるので、速く 2 回押すと読み違えるため（Q-030）。
+/// F11 以外で全画面が解けたときは、`Resized` で気づいて印を下ろす（`watch_fullscreen_exit`）。
 pub fn toggle_fullscreen<R: Runtime>(app: &AppHandle<R>) -> Option<bool> {
     let w = memo(app)?;
     let state = app.state::<AppState>();
-    let next = !w.is_fullscreen().unwrap_or(false);
+    let prev = state.fullscreen.load(Ordering::SeqCst);
+    let next = !prev;
+    // 解けたかの確かめが途中なら捨てる（切り替えたので）
+    state.fullscreen_gen.fetch_add(1, Ordering::SeqCst);
     // 全画面の間の大きさは覚えない（Resized より先に印を立てる）
     if next {
         state.fullscreen.store(true, Ordering::SeqCst);
     }
     if let Err(e) = w.set_fullscreen(next) {
         eprintln!("pin-memo: 全画面を切り替えられませんでした: {e}");
-        state
-            .fullscreen
-            .store(w.is_fullscreen().unwrap_or(false), Ordering::SeqCst);
+        state.fullscreen.store(prev, Ordering::SeqCst);
         return None;
     }
     if !next {
@@ -240,27 +249,76 @@ pub fn build_from_config<R: Runtime>(
     builder.build()
 }
 
+/// 隠して作ったショートカットキーのウィンドウを、いつ見せるか（Q-030）。
+///
+/// 設定ウィンドウの `SettingsReveal`（#27・Q-029）と同じ形。作るたびに世代を進める。
+/// 見せるのは、その世代で一度だけ（画面の `shortcuts_ready` か、2 秒の保険のどちらか先のほう）。
+/// 保険のスレッドは自分の世代のときだけ見せるので、閉じて開き直した別のウィンドウを早く見せない。
+/// まだ見せていない（描画中の）ウィンドウは、「変更…」をもう一度押しても見せない。
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ShortcutsReveal {
+    generation: u64,
+    revealed: bool,
+}
+
+impl ShortcutsReveal {
+    /// ウィンドウを作った。新しい世代を返す。
+    pub fn created(&mut self) -> u64 {
+        self.generation += 1;
+        self.revealed = false;
+        self.generation
+    }
+
+    /// 見せてよいか（よければ見せた印を付ける）。`generation` が `Some` なら、その世代のときだけ。
+    pub fn reveal(&mut self, generation: Option<u64>) -> bool {
+        if generation.is_some_and(|g| g != self.generation) || self.revealed {
+            return false;
+        }
+        self.revealed = true;
+        true
+    }
+
+    /// 開き直したとき（ウィンドウがあるとき）に前に出してよいか。描画中なら出さない。
+    pub fn can_bring_forward(&self) -> bool {
+        self.revealed
+    }
+}
+
 /// ショートカットキーのウィンドウを開く（1 つだけ。Q-030）。
 ///
 /// 隠したまま作り（tauri.conf.json の `visible: false`）、画面の最初の描画が終わったら
 /// `shortcuts_ready` で見せる（ちらつき対策。設定ウィンドウの Q-029 と同じ作り）。
-/// 画面が知らせてこないときに備え、`SHOW_FALLBACK` のあとで隠れたままなら見せる。
+/// 画面が知らせてこないときに備え、`SHOW_FALLBACK` のあとでまだ見せていなければ見せる
+/// （`ShortcutsReveal`）。開く処理は 1 本ずつ通す（`open_shortcuts` は async のコマンドで
+/// スレッドプールで動くので、「変更…」を速く 2 回押すと 2 回作ろうとして失敗するため）。
 pub fn open_shortcuts<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let state = app.state::<AppState>();
+    let _opening = lock(&state.shortcuts_open);
     if app.get_webview_window(SHORTCUTS).is_some() {
-        show_window(app, SHORTCUTS);
+        // 描画中（まだ見せていない）なら、shortcuts_ready か保険に任せる
+        if lock(&state.shortcuts_reveal).can_bring_forward() {
+            show_window(app, SHORTCUTS);
+        }
         return Ok(());
     }
+    let generation = lock(&state.shortcuts_reveal).created();
     build_from_config(app, SHORTCUTS)?;
     let bg = app.clone();
     thread::spawn(move || {
         thread::sleep(SHOW_FALLBACK);
-        if let Some(w) = bg.get_webview_window(SHORTCUTS) {
-            if !w.is_visible().unwrap_or(true) {
-                show_window(&bg, SHORTCUTS);
-            }
-        }
+        reveal_shortcuts(&bg, Some(generation));
     });
     Ok(())
+}
+
+/// 隠して作ったショートカットキーのウィンドウを見せる（その世代で一度だけ）。
+/// `shortcuts_ready`（`None`）と保険（自分の世代）が呼ぶ。
+pub fn reveal_shortcuts<R: Runtime>(app: &AppHandle<R>, generation: Option<u64>) {
+    let state = app.state::<AppState>();
+    let ok = lock(&state.shortcuts_reveal).reveal(generation);
+    if ok {
+        show_window(app, SHORTCUTS);
+    }
 }
 
 /// ウィンドウを見せて前に出す（あれば）。
@@ -304,9 +362,14 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 return;
             }
             // 全画面の大きさは覚えない（戻したときの大きさを覚えておく。Q-028）
-            if app.state::<AppState>().fullscreen.load(Ordering::SeqCst)
-                || window.is_fullscreen().unwrap_or(false)
-            {
+            if app.state::<AppState>().fullscreen.load(Ordering::SeqCst) {
+                // F11 以外（OS の操作など）で全画面が解けたかもしれない。落ち着いてから確かめる
+                if !window.is_fullscreen().unwrap_or(true) {
+                    watch_fullscreen_exit(app);
+                }
+                return;
+            }
+            if window.is_fullscreen().unwrap_or(false) {
                 return;
             }
             let scale = window.scale_factor().unwrap_or(1.0);
@@ -322,6 +385,34 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     }
 }
 
+/// 全画面の印が立っているのに OS が全画面でないと言うとき、`FULLSCREEN_SETTLE` のあとも
+/// そのままで、その間に切り替えていなければ印を下ろす（F11 以外で全画面が解けた。Q-030）。
+/// 下ろしたあとは、大きさを変えれば覚える。
+fn watch_fullscreen_exit<R: Runtime>(app: &AppHandle<R>) {
+    let gen = app
+        .state::<AppState>()
+        .fullscreen_gen
+        .load(Ordering::SeqCst);
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(FULLSCREEN_SETTLE);
+        let state = app.state::<AppState>();
+        if state.fullscreen_gen.load(Ordering::SeqCst) != gen
+            || !state.fullscreen.load(Ordering::SeqCst)
+        {
+            return;
+        }
+        let Some(w) = memo(&app) else { return };
+        if !w.is_fullscreen().unwrap_or(true) {
+            // 確かめている間に F11 が押されていたら下ろさない
+            let _ =
+                state
+                    .fullscreen
+                    .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst);
+        }
+    });
+}
+
 /// 大きさを覚える。続けて変わっている間は書かず、止まってから 1 度だけ書く。
 pub fn remember_size<R: Runtime>(app: &AppHandle<R>, size: WindowSize) {
     let state = app.state::<AppState>();
@@ -332,15 +423,47 @@ pub fn remember_size<R: Runtime>(app: &AppHandle<R>, size: WindowSize) {
         }
         s.window_size = size;
     }
-    let gen = state.next_resize_gen();
+    save_settings_later(app);
+}
+
+/// 設定を少し後で書く（間引き）。続けて変わっている間は書かず、最後の変更から
+/// `SETTINGS_SAVE_DELAY` たったら 1 度だけ書く。書く前に終了したときは、終了の手順で書く。
+/// 書き込み（fsync つき）はメインスレッドではなく、このスレッドで行う。
+pub fn save_settings_later<R: Runtime>(app: &AppHandle<R>) {
+    let gen = app.state::<AppState>().deferred_save.mark();
     let app = app.clone();
     thread::spawn(move || {
-        thread::sleep(RESIZE_SAVE_DELAY);
+        thread::sleep(SETTINGS_SAVE_DELAY);
         let state = app.state::<AppState>();
-        if state.resize_gen() != gen {
-            return;
+        if state.deferred_save.is_latest(gen) {
+            state.persist_pending_settings();
         }
-        let settings = lock(&state.settings).clone();
-        state.persist_settings(&settings);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ShortcutsReveal;
+
+    #[test]
+    fn reveals_shortcuts_once_per_generation() {
+        let mut r = ShortcutsReveal::default();
+        let g = r.created();
+        assert!(!r.can_bring_forward()); // 描画中は開き直しで見せない
+        assert!(r.reveal(None)); // shortcuts_ready
+        assert!(!r.reveal(Some(g))); // 保険は二重に見せない
+        assert!(r.can_bring_forward());
+    }
+
+    #[test]
+    fn fallback_of_an_old_shortcuts_window_does_not_reveal_a_new_one() {
+        let mut r = ShortcutsReveal::default();
+        let old = r.created();
+        // 閉じて作り直した
+        let new = r.created();
+        assert!(!r.reveal(Some(old)));
+        assert!(!r.can_bring_forward());
+        assert!(r.reveal(Some(new))); // 自分の世代の保険は見せる
+        assert!(!r.reveal(None)); // あとから届いた shortcuts_ready で見せ直さない
+    }
 }

@@ -42,6 +42,8 @@ function makeRow(id: string, label: string, defaultKeys: string, extra: HTMLElem
     '変更',
   ) as HTMLButtonElement;
   change.setAttribute('aria-label', `「${label}」のキーを変更`);
+  // 読み上げ: 「変更」ボタンで今のキーも聞こえるようにする（ロールのない kbd の名前は読まれないことが多い）
+  change.setAttribute('aria-describedby', `keys-${id}`);
   const reset = el(
     'button',
     { type: 'button', className: 'btn btn--quiet', id: `reset-${id}` },
@@ -112,8 +114,7 @@ function keysOf(s: Settings, id: string): string {
   return s.shortcuts[id as keyof Settings['shortcuts']] ?? '';
 }
 
-function showKeys(r: Row) {
-  const k = keysOf(current, r.id);
+function showKeys(r: Row, k = keysOf(current, r.id)) {
   r.keys.textContent = k === '' ? 'なし' : hotkeyLabel(k, platform);
   r.keys.classList.toggle('keys--none', k === '');
   r.reset.disabled = k === r.defaultKeys;
@@ -178,18 +179,25 @@ function stopCapture() {
 }
 
 async function decide(r: Row, keys: string) {
-  r.keys.textContent = hotkeyLabel(keys, platform);
+  // 先に入力モードを抜けてから押したキーを出す（逆だと、抜けるときに前のキーで書き戻してしまう）
   stopCapture();
+  r.keys.textContent = hotkeyLabel(keys, platform);
+  r.keys.classList.remove('keys--none');
+  let res: ShortcutResult;
   try {
-    showResult(r, await backend.setShortcut(r.id, keys));
+    res = await backend.setShortcut(r.id, keys);
   } catch (e) {
-    showResult(r, {
+    res = {
       keys: null,
       error: `保存できませんでした: ${String(e)}`,
       conflictWith: null,
       hotkeyRegistered: true,
-    });
+    };
   }
+  // 結果に合わせる（変えられなかったときは今のキーに戻す）。もう一度入力モードに入っていれば触らない。
+  // 決めたキーは結果から出す（settings-changed が結果より後に届いても、前のキーに戻さない）
+  if (capturing !== r) showKeys(r, res.keys ?? undefined);
+  showResult(r, res);
 }
 
 document.addEventListener(
