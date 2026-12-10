@@ -288,3 +288,24 @@
   - 中身は docs・`package.json`・`Cargo.toml`・`.github/workflows/` から読んだ事実だけを書く。詳しい手順は [03_usage.md](03_usage.md) へのリンクで済ませる。
   - README が古いまま残らないよう、`CLAUDE.md` の進め方に「使い方・機能・セットアップ・テストの方法が変わったら README も更新する」と「作業の終わりに、README の『主な機能』『動作環境』『セットアップとビルド』『使い方』『テスト』が今の実装と合っているかを見る」を足す。
 - **反映先**: [README.md](../README.md)、[CLAUDE.md](../CLAUDE.md) 1 章
+
+## Q-020: タグを push したら Windows のインストーラーを作り、GitHub Release に載せる（2026-12-10）
+
+- **相談**（ユーザーの要望。まとめ役からの依頼）: 作ったものを別の環境（Windows の実機）で確かめたい。CI にビルドの設定を入れ、タグで管理してほしい。
+- **前の状態**: `ci.yml` の `build-windows` が PR と push のたびにインストーラー（NSIS、署名なし）を作り、Actions の成果物（30 日）に残すだけで、リリースの仕組みはなかった。版は `package.json`・`src-tauri/tauri.conf.json`・ルートの `Cargo.toml`（workspace）でどれも `0.1.0`。
+- **決定**:
+  - 新しいワークフロー `.github/workflows/release.yml` を作る。きっかけはタグ `v*` の push だけ。`ci.yml` は変えない（共通化せず、重複は許す）。
+  - タグの決まり: `vMAJOR.MINOR.PATCH`（例 `v0.1.0`）は正式リリースで、タグのコミットが `origin/main` に含まれていなければ失敗させる。`-` 付き（例 `v0.1.0-rc.1`）はプレリリースで、どのブランチのコミットでもよい（develop で試すため）。
+  - 仕事は 3 つ。verify（タグの形、タグの版と 3 つのファイルの版の一致、正式リリースなら main に含まれるか）→ build-windows（`ci.yml` と同じ手順・同じ Action の SHA でインストーラーを作り、`SHA256SUMS.txt` も作る）→ release（このジョブだけ `contents: write`。外部の Action は使わず、ランナーの `gh` に `--verify-tag` を付けて Release を作る。`-` 付きは `--prerelease`）。
+  - 本文は、CHANGELOG にその版の節があればそれ、なければ `[Unreleased]` の内容。署名していないので初回は SmartScreen の警告が出ること（「詳細情報」→「実行」）と、SHA256 の確かめ方を必ず書く。
+  - 安全の決まりは基本設計 8.3 と同じ（`pull_request_target` を使わない、Action は SHA で固定、`persist-credentials: false`、secrets は `GITHUB_TOKEN` だけ、タグ名などは `env:` で渡し `run:` に直接埋め込まない）。
+  - 検査と本文づくりは `scripts/check-release-version.sh` と `scripts/release-notes.sh` に分け、ローカルでも試せるようにした。
+  - 成果物の受け渡しには `actions/download-artifact`（v8.0.2、SHA で固定）を新しく使う。
+  - タグを作って push するのはユーザー（外への操作なので Claude はしない）。タグ `v*` を消せない・書き換えられないようにする ruleset は、任意の設定としてユーザーが行う。
+- **PR #8 のレビューの指摘への対応**（まとめ役の決定）:
+  - rc でも、インストーラーのファイル名とアプリの中の版は `0.1.0`（タグの `-` 以降は版のファイルに書かない）。設計として受け入れ、どの rc かは Release のページと `SHA256SUMS.txt` で見分ける。
+  - Release ができたあとのやり直し（同じタグの Release があると `gh` が「already exists」で失敗する）は、ワークフローを変えず文書で済ませる。Release だけを消して（タグは残す）release の仕事を再実行する。出してしまった版は付け直さず、次の番号で出す。
+  - 配るものの組み立てではキャッシュ（rust-cache、setup-node の `cache: pnpm`）を使わない。キャッシュの汚染を避けるため（遅くなるのは受け入れる）。
+  - 使っていない verify の `outputs.version` を消した。使い方 8.2 の手順を、上から流せる順（切り替え → 検査 → タグ）に並べ替えた。
+  - README にリリースの入口を書く件は、README を書き直している別の作業（Q-021）で扱う。Git Bash の `sha256sum` が付けることのある `*` は直さない（最初のリリースで形を見る）。
+- **反映先**: `.github/workflows/release.yml`、`scripts/check-release-version.sh`・`scripts/release-notes.sh`、[basic_design.md](02_design/basic_design.md) 8.1・8.3・8.6、[detailed_design.md](02_design/detailed_design.md) 1 章、[03_usage.md](03_usage.md) 8 章
