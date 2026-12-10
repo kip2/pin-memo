@@ -1,4 +1,5 @@
 // 画面と接続層のやり取り（詳細設計 3.1）。名前はここにまとめ、ほかのモジュールは Backend を通して呼ぶ。
+import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { Settings } from './settings';
@@ -54,6 +55,8 @@ export interface Backend {
   flushDone(): Promise<void>;
   /** 計測の印。計測が有効なら true */
   perfMark(name: 'ready' | 'shown'): Promise<boolean>;
+  /** アプリの版（tauri.conf.json の version。ステータスバーに出す。Q-027） */
+  appVersion(): Promise<string>;
   on<E extends keyof BackendEvents>(
     event: E,
     handler: (payload: BackendEvents[E]) => void | Promise<void>,
@@ -72,6 +75,7 @@ export function tauriBackend(): Backend {
     hotkeyStatus: () => invoke<HotkeyStatus>(COMMANDS.hotkeyStatus),
     flushDone: () => invoke<void>(COMMANDS.flushDone),
     perfMark: (name) => invoke<boolean>(COMMANDS.perfMark, { name }),
+    appVersion: () => getVersion(),
     on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
   };
 }

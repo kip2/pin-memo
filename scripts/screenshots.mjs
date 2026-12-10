@@ -34,7 +34,8 @@ const BUILD = join(ROOT, 'screenshots', 'build');
 const MEMO = { page: 'index.html', width: 320, height: 240 };
 const SETTINGS = { page: 'settings.html', width: 560, height: 600 };
 
-/** @type {{name: string, description: string, page: string, width: number, height: number, params?: Record<string, string>, dark?: boolean}[]} */
+// scrollbars: true の場面はスクロールバーを隠さずに撮る（長い本文のスクロール。Q-027）
+/** @type {{name: string, description: string, page: string, width: number, height: number, params?: Record<string, string>, dark?: boolean, scrollbars?: boolean}[]} */
 const SCENES = [
   ...[
     ['mono', '白黒'],
@@ -73,13 +74,38 @@ const SCENES = [
   },
   {
     name: 'memo-notice-hotkey',
-    description: 'メモ: 知らせあり（キーを登録できなかった・イエロー・ライト）',
+    description:
+      'メモ: 知らせあり（キーを登録できなかった。保存の状態「保存済み」と並べる・イエロー・ライト）',
     ...MEMO,
     params: { theme: 'yellow', appearance: 'light', focus: '0', notice: 'hotkey' },
   },
   {
+    name: 'memo-notice-hotkey-saving',
+    description:
+      'メモ: キーを登録できなかった知らせと「保存中…」を並べて出す（入力の直後・ティール・ダーク）',
+    ...MEMO,
+    params: {
+      theme: 'teal',
+      appearance: 'dark',
+      focus: '0',
+      notice: 'hotkey',
+      type: '1',
+      save: 'hang',
+    },
+  },
+  {
+    name: 'memo-notice-hotkey-narrow',
+    description:
+      'メモ: いちばん狭い幅（200px）でキーの知らせ。保存の状態と文字数は残り、知らせが「…」で省略される（イエロー・ライト）',
+    ...MEMO,
+    width: 200,
+    height: 160,
+    params: { theme: 'yellow', appearance: 'light', focus: '0', notice: 'hotkey' },
+  },
+  {
     name: 'memo-notice-save',
-    description: 'メモ: 知らせあり（保存できなかった・白黒・ダーク）',
+    description:
+      'メモ: 知らせあり（保存できなかった。知らせが保存の状態の代わりに出る・白黒・ダーク）',
     ...MEMO,
     params: { theme: 'mono', appearance: 'dark', focus: '0', notice: 'save' },
   },
@@ -95,6 +121,49 @@ const SCENES = [
       'メモ: 文字の色をテーマに合わせない（青 #1565c0・ティール・ダーク。暗くて読みにくい例）',
     ...MEMO,
     params: { theme: 'teal', appearance: 'dark', focus: '0', fontColor: '#1565c0' },
+  },
+  // ---- ステータスバーと長い本文（Q-027） ----
+  {
+    name: 'memo-status-saving',
+    description: 'メモ: ステータスバー「保存中…」（入力の直後・イエロー・ライト）',
+    ...MEMO,
+    params: { theme: 'yellow', appearance: 'light', focus: '0', type: '1', save: 'hang' },
+  },
+  {
+    name: 'memo-notice-load',
+    description:
+      'メモ: 知らせあり（メモを読み込めなかった。知らせが保存の状態の代わりに出る・ローズ・ライト）',
+    ...MEMO,
+    params: { theme: 'rose', appearance: 'light', focus: '0', notice: 'load' },
+  },
+  {
+    name: 'memo-narrow',
+    description: 'メモ: いちばん狭い幅（200px）。キーの説明は省略され、札は残る（白黒・ライト）',
+    ...MEMO,
+    width: 200,
+    height: 160,
+    params: { theme: 'mono', appearance: 'light', focus: '0' },
+  },
+  {
+    name: 'memo-long-top',
+    description: 'メモ: 長い本文（100 行）・先頭。スクロールバーあり（白黒・ライト）',
+    ...MEMO,
+    scrollbars: true,
+    params: { theme: 'mono', appearance: 'light', focus: '0', lines: '100' },
+  },
+  {
+    name: 'memo-long-end-light',
+    description: 'メモ: 長い本文（100 行）・最後までスクロール（ティール・ライト）',
+    ...MEMO,
+    scrollbars: true,
+    params: { theme: 'teal', appearance: 'light', focus: '0', lines: '100', scroll: 'end' },
+  },
+  {
+    name: 'memo-long-end-dark',
+    description: 'メモ: 長い本文（100 行）・最後までスクロール・入力中（Tokyo Night・ダーク）',
+    ...MEMO,
+    scrollbars: true,
+    params: { theme: 'tokyo-night', appearance: 'dark', focus: '1', lines: '100', scroll: 'end' },
   },
   {
     name: 'settings-light',
@@ -194,7 +263,7 @@ async function shoot(chromium, baseUrl, scene, outDir, profile) {
     '--no-sandbox',
     '--no-zygote',
     '--disable-gpu',
-    '--hide-scrollbars',
+    ...(scene.scrollbars ? [] : ['--hide-scrollbars']),
     '--no-first-run',
     `--user-data-dir=${profile}`,
     // スマホでも読めるよう 2 倍で撮る。ウィンドウの外（角丸の外）は透明にする

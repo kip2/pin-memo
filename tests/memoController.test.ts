@@ -4,6 +4,7 @@ import { resolveScheme } from '../src/lib/appearance';
 import { AUTOSAVE_DELAY_MS } from '../src/lib/autosave';
 import { hotkeyLabel } from '../src/lib/hotkeyLabel';
 import { DEFAULT_SETTINGS, type Settings } from '../src/lib/settings';
+import { countChars, type SaveState } from '../src/lib/status';
 import { findTheme, THEMES, themeVars } from '../src/lib/themes';
 import {
   createMemoController,
@@ -20,10 +21,15 @@ interface RecordedView extends MemoView {
   text: string | null;
   label: string;
   notice: string | null;
+  /** 知らせが保存の状態を隠すか */
+  stateHidden: boolean;
   vars: Record<string, string>;
   fontSize: number;
   fontFamily: string;
   readOnly: boolean;
+  saveState: SaveState | null;
+  charCount: number | null;
+  version: string | null;
 }
 
 function recordedView(): RecordedView {
@@ -31,18 +37,23 @@ function recordedView(): RecordedView {
     text: null,
     label: '',
     notice: null,
+    stateHidden: false,
     vars: {},
     fontSize: 0,
     fontFamily: '',
     readOnly: false,
+    saveState: null,
+    charCount: null,
+    version: null,
     setText: (t) => {
       v.text = t;
     },
     setHotkeyLabel: (l) => {
       v.label = l;
     },
-    setNotice: (n) => {
+    setNotice: (n, hide) => {
       v.notice = n;
+      v.stateHidden = hide;
     },
     applyStyle: (vars, size, family) => {
       v.vars = vars;
@@ -51,6 +62,15 @@ function recordedView(): RecordedView {
     },
     setReadOnly: (r) => {
       v.readOnly = r;
+    },
+    setSaveState: (s) => {
+      v.saveState = s;
+    },
+    setCharCount: (n) => {
+      v.charCount = n;
+    },
+    setVersion: (ver) => {
+      v.version = ver;
     },
   };
   return v;
@@ -264,8 +284,20 @@ function expectedNotice(m: Model): string | null {
   return null;
 }
 
+// ステータスバー（Q-027）: 失敗 → 送っていない入力 → 保存済み の順
+function expectedSaveState(m: Model): SaveState {
+  if (m.saveError !== null) return 'failed';
+  if (m.dirty) return 'saving';
+  return 'saved';
+}
+
 function checkCommon(m: Model, r: Real) {
   expect(r.view.notice).toBe(expectedNotice(m));
+  expect(r.view.saveState).toBe(expectedSaveState(m));
+  // 保存の状態を隠すのは保存の失敗のときだけ。キーの知らせのときは並べて出す（Q-027）
+  expect(r.view.stateHidden).toBe(m.saveError !== null);
+  // 文字数は送った（または送らずに済んだ）中身のもの
+  expect(r.view.charCount).toBe(countChars(m.lastSent));
   expect(r.view.label).toBe(hotkeyLabel(m.hotkey, 'windows'));
   expect(r.view.readOnly).toBe(m.frozen);
   expect(r.backend.saved.length).toBe(m.savedCount);

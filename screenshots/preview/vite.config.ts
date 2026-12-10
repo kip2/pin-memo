@@ -29,6 +29,7 @@ export default defineConfig({
   plugins: [sceneHooks()],
   resolve: {
     alias: {
+      '@tauri-apps/api/app': here('./fakeApp.ts'),
       '@tauri-apps/api/core': here('./fakeCore.ts'),
       '@tauri-apps/api/event': here('./fakeEvent.ts'),
     },
