@@ -26,7 +26,7 @@ git push -u origin feature/<内容>
 gh pr create --base develop --fill
 ```
 
-- PR のマージは GitHub の画面で自分が行う。
+- PR のマージは、レビュー役のコメントと CI（ci-ok）の両方がそろってから、GitHub の画面で自分が行う（[基本設計 8.5](02_design/basic_design.md)）。
 - `main` / `develop` に直接 push・commit しようとすると、git のフック（`.githooks/`）が止める。
 
 ## 3. 前提ソフトウェア

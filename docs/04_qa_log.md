@@ -249,6 +249,6 @@
   - **ユーザーは、レビューのコメントと CI の両方がそろってからマージする。**
   - 直すかどうかは、まとめ役とユーザーで決める。直すときは、別の作業ブランチから PR を出す。その PR にも、同じくレビュー役を付ける。
 - **採らなかった方式**:
-  - B: GitHub Actions で Claude を動かす。CI に API キーの secrets を置くことになり、基本設計 8.3 の「secrets を使わない」に反するため。
+  - B: GitHub Actions で Claude を動かす。CI に API キーの secrets を置くことになり、基本設計 8.3 の「秘密情報（secrets）は使わない」に反するため。
   - C: 外部の GitHub アプリ（Copilot や CodeRabbit）に任せる。外のサービスにリポジトリを読ませることになるため。
-- **反映先**: [CLAUDE.md](../CLAUDE.md) 2 章、[basic_design.md](02_design/basic_design.md) 8.5
+- **反映先**: [CLAUDE.md](../CLAUDE.md) 2 章、[basic_design.md](02_design/basic_design.md) 8.5・10 章、[03_usage.md](03_usage.md)
