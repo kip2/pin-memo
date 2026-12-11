@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 配る物に入る第三者のライセンスの一覧（THIRD_PARTY_LICENSES.md）を作る（Q-033、基本設計 8.6）。
+# 配る物に入る第三者のライセンスの一覧（THIRD_PARTY_LICENSES.md）を作る（Q-033。作り方とコミットの考え方は基本設計 8.2、リリースでの確かめは 8.6）。
 # インストーラーは THIRD_PARTY_LICENSES.md をインストール先に入れる（src-tauri/tauri.conf.json の bundle.resources）。
 #
 #   - Rust の crate: cargo-about（about.toml ＋ about.hbs）で作る
@@ -14,6 +14,9 @@
 # 依存（Cargo.lock・pnpm-lock.yaml）を変えたら、作り直してコミットする。
 
 set -euo pipefail
+
+# 並び（sort・glob）と sed の文字の扱いを、手元（ja_JP.UTF-8 など）と CI でそろえる
+export LC_ALL=C
 
 CARGO_ABOUT_VERSION="0.9.3"
 
@@ -46,10 +49,12 @@ npm_section() {
 開発のときだけ使うもの（devDependencies）は配らないので載せない。
 
 HEAD
-  # 名前の順に並べる
-  jq -r '[.[][] | {name, version: (.versions | join(", ")), license, homepage, path: .paths[0]}]
-         | sort_by(.name) | .[] | [.name, .version, .license, (.homepage // ""), .path] | @tsv' <<<"$json" |
-    while IFS=$'\t' read -r name ver license homepage path; do
+  # 名前の順に並べる。同じパッケージが複数の版で入っていれば、版ごとに 1 件にする。
+  # 区切りはタブでなく \x1f（US）にする。タブは read が空白として扱い、空の欄（homepage が無いなど）が詰まってずれるため
+  jq -r '[.[][] | . as $p | range(0; $p.versions | length) as $i
+          | {name: $p.name, version: $p.versions[$i], license: $p.license, homepage: ($p.homepage // ""), path: $p.paths[$i]}]
+         | sort_by(.name, .version) | .[] | [.name, .version, .license, .homepage, .path] | join("\u001f")' <<<"$json" |
+    while IFS=$'\x1f' read -r name ver license homepage path; do
       echo "### ${name} ${ver}"
       echo
       echo "- ライセンス: ${license}"
@@ -58,6 +63,8 @@ HEAD
         echo "- ホームページ: ${homepage}"
       fi
       echo
+      # LICENSE・License.md・license なども拾えるよう、大文字・小文字を区別しない（while はパイプの中のサブシェルなので外には響かない）
+      shopt -s nocaseglob
       local found=false f
       for f in "$path"/LICEN[CS]E* "$path"/COPYING*; do
         [ -f "$f" ] || continue
@@ -74,16 +81,23 @@ HEAD
         exit 1
       fi
       # パッケージの中に同梱された別のプログラム（external/ の下。例: @tauri-apps/api の tslib）の著作権表示
-      local dir first
+      local dir file header
       for dir in "$path"/external/*/; do
         [ -d "$dir" ] || continue
-        first="$(find "$dir" -maxdepth 1 -type f -name '*.js' | sort | head -n 1)"
-        [ -n "$first" ] || continue
+        # 先頭がコメント（/* から */ まで）の .js ファイルのうち、名前の順で最初のものから表示を取り出す
+        header=""
+        while IFS= read -r file; do
+          header="$(awk 'NR==1 && !/^\/\*/ {exit} {print} /\*\// {exit}' "$file")"
+          [ -n "$header" ] && break
+        done < <(find "$dir" -maxdepth 1 -type f -name '*.js' | sort)
+        if [ -z "$header" ]; then
+          echo "同梱のプログラムの著作権表示が見つからない: ${dir}（先頭がコメントの .js ファイルが無い）" >&2
+          exit 1
+        fi
         echo "#### 同梱: $(basename "$dir")（${name} の external/ の中。ファイルの先頭の表示）"
         echo
         echo '````text'
-        # 先頭のコメント（/* から */ まで）を取り出す
-        awk 'NR==1 && !/^\/\*/ {exit} {print} /\*\// {exit}' "$first"
+        printf '%s\n' "$header"
         echo '````'
         echo
       done
@@ -107,7 +121,8 @@ HEAD
 
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
-# 行末の空白をそろえ、空行の連続を 1 つにする（テンプレートの空白の出方に左右されないように）
+# 行末の空白をそろえ、空行の連続を 1 つにする（テンプレートの空白の出方に左右されないように）。
+# ライセンスの本文の中の空行の連続も 1 つになるが、文の中身（語句・改行の位置）は変えない
 generate | sed -e 's/[[:space:]]*$//' | cat -s >"$tmp"
 
 if [ "$check" = true ]; then

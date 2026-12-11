@@ -49,7 +49,8 @@ bash scripts/gen-third-party-licenses.sh --check      # 最新かを確かめる
 ```
 
 - Rust の側は cargo-about（設定 `about.toml`、テンプレート `about.hbs`）で作る。許可するライセンスは `deny.toml` の許可リストと同じにする（片方だけ変えない）。数えるのは Windows（`x86_64-pc-windows-msvc`）に入る crate だけで、dev-dependencies は外す。各 crate の crates.io の URL を載せる（MPL-2.0 の crate のソースの入手先を示すため）。
-- npm の側は `pnpm licenses list --prod --json` と、各パッケージの LICENSE ファイルから作る。パッケージの `external/` に同梱された別のプログラム（`@tauri-apps/api` の tslib）の先頭の著作権表示も載せる。
+- npm の側は `pnpm licenses list --prod --json` と、各パッケージの LICENSE ファイルから作る。パッケージの `external/` に同梱された別のプログラム（`@tauri-apps/api` の tslib）の先頭の著作権表示も載せる。同じパッケージが複数の版で入っていれば版ごとに 1 件にする。LICENSE のファイル名は大文字・小文字を問わない（LICENSE・License.md など）。LICENSE か同梱のプログラムの表示が見つからなければ失敗する。
+- 並びと文字の扱いを手元と CI でそろえるため、スクリプトは `LC_ALL=C` で動く。行末の空白と空行の連続はそろえる（ライセンスの本文の中の空行の連続も 1 つになる）。
 - **依存（`Cargo.lock`・`pnpm-lock.yaml`）を変えたら、作り直してコミットする。** 古いままだと CI の `audit` が落ち、タグを打っても `release.yml` の `verify` で止まる。
 - cargo-about は版 0.9.3 に固定する（版が違うと出力が変わりうるため。スクリプトが版を確かめる）。手元に入れるなら `cargo install --locked cargo-about@0.9.3`、または CI と同じく公式のリリースのバイナリ（`cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz`）を SHA-256 を確かめて使う。手元に無ければ、CI の `audit` の結果で確かめてもよい。
 - サンドボックスの中で cargo や pnpm が書き込みに失敗するときの対処は [03_usage.md](03_usage.md) 4 章。
