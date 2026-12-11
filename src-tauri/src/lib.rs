@@ -15,7 +15,7 @@ mod tray;
 mod window;
 
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Mutex;
 
 use pin_memo_core::storage::{self, ReadMemoError};
@@ -113,8 +113,13 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
             registered: false,
         }),
         load_notice: Mutex::new(load_notice),
-        resize_gen: AtomicU64::new(0),
-        settings_reveal: Mutex::new(window::SettingsReveal::default()),
+        deferred_save: Default::default(),
+        settings_write: Mutex::new(()),
+        fullscreen: AtomicBool::new(false),
+        fullscreen_gen: AtomicU64::new(0),
+        settings_reveal: Default::default(),
+        shortcuts_reveal: Default::default(),
+        window_open: Mutex::new(()),
     });
 
     let handle = app.handle();
@@ -122,11 +127,11 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     window::place_at_startup(handle, settings.window_size);
     if let Some(w) = window::memo(handle) {
         w.show()?;
-        let _ = w.set_always_on_top(true);
+        let _ = w.set_always_on_top(settings.always_on_top);
         let _ = w.set_focus();
     }
     shortcut::register(handle, &settings.hotkey);
-    tray::create(handle)?;
+    tray::create(handle, settings.always_on_top)?;
 
     // 自動起動の設定を OS に合わせる。Windows ではレジストリを読み書きするので、
     // 起動の流れを待たせないよう別スレッドで行う（詳細設計 3.4・8.1）。
@@ -161,6 +166,15 @@ macro_rules! handlers {
             commands::hotkey_status,
             commands::flush_done,
             commands::perf_mark,
+            commands::get_always_on_top,
+            commands::toggle_always_on_top,
+            commands::toggle_fullscreen,
+            commands::open_shortcuts,
+            commands::shortcuts_ready,
+            commands::hide_memo,
+            commands::step_setting,
+            commands::set_shortcut,
+            commands::reset_shortcuts,
             commands::settings_ready,
             $($extra),*
         ]

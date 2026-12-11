@@ -15,6 +15,7 @@ export default defineConfig({
       input: {
         memo: 'index.html',
         settings: 'settings.html',
+        shortcuts: 'shortcuts.html',
       },
     },
   },

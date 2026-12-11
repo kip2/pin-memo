@@ -33,6 +33,8 @@ const BUILD = join(ROOT, 'screenshots', 'build');
 // 大きさは src-tauri/tauri.conf.json の初期の大きさ（論理 px）に合わせる
 const MEMO = { page: 'index.html', width: 320, height: 240 };
 const SETTINGS = { page: 'settings.html', width: 560, height: 600 };
+// ショートカットキーのウィンドウ（Q-030）。一覧の全部が入るよう縦に伸ばして撮る（初期は 560×640）
+const SHORTCUTS = { page: 'shortcuts.html', width: 560, height: 800 };
 
 // scrollbars: true の場面はスクロールバーを隠さずに撮る（長い本文のスクロール。Q-027）
 /** @type {{name: string, description: string, page: string, width: number, height: number, params?: Record<string, string>, dark?: boolean, scrollbars?: boolean}[]} */
@@ -71,6 +73,18 @@ const SCENES = [
     description: 'メモ: 入力中（本文にフォーカスあり・ティール・ダーク）',
     ...MEMO,
     params: { theme: 'teal', appearance: 'dark', focus: '1' },
+  },
+  {
+    name: 'memo-ontop-off-light',
+    description: 'メモ: 常に最前面がオフ（ステータスバーのピンが薄い線。白黒・ライト。Q-028）',
+    ...MEMO,
+    params: { theme: 'mono', appearance: 'light', focus: '0', onTop: '0' },
+  },
+  {
+    name: 'memo-ontop-off-dark',
+    description: 'メモ: 常に最前面がオフ（ステータスバーのピンが薄い線。ティール・ダーク。Q-028）',
+    ...MEMO,
+    params: { theme: 'teal', appearance: 'dark', focus: '0', onTop: '0' },
   },
   {
     name: 'memo-notice-hotkey',
@@ -196,9 +210,42 @@ const SCENES = [
     name: 'settings-light-full',
     description: '設定: ライト・下まで（ウィンドウを縦に伸ばして全体を撮る）',
     ...SETTINGS,
-    height: 640,
+    height: 860,
     params: { theme: 'teal', appearance: 'light' },
   },
+  ...[false, true].flatMap((dark) => {
+    const mode = dark ? 'dark' : 'light';
+    const label = dark ? 'ダーク' : 'ライト';
+    return [
+      {
+        name: `shortcuts-${mode}`,
+        description: `ショートカットキーのウィンドウ: ふつう（${label}）`,
+        ...SHORTCUTS,
+        dark,
+      },
+      {
+        name: `shortcuts-capture-${mode}`,
+        description: `ショートカットキーのウィンドウ: 入力モード（「文字を大きく」の「変更」を押したところ・${label}）`,
+        ...SHORTCUTS,
+        params: { capture: 'fontLarger' },
+        dark,
+      },
+      {
+        name: `shortcuts-holding-${mode}`,
+        description: `ショートカットキーのウィンドウ: 入力モードで Ctrl+Alt を押している途中（${label}）`,
+        ...SHORTCUTS,
+        params: { capture: 'insertTime', press: 'Ctrl+Alt+' },
+        dark,
+      },
+      {
+        name: `shortcuts-conflict-${mode}`,
+        description: `ショートカットキーのウィンドウ: ぶつかったときの注意（「文字を大きく」に Ctrl+Alt+T を押した・${label}）`,
+        ...SHORTCUTS,
+        params: { capture: 'fontLarger', press: 'Ctrl+Alt+T' },
+        dark,
+      },
+    ];
+  }),
 ];
 
 // ---- 引数 ----

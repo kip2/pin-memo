@@ -1,10 +1,12 @@
 //! プロパティベーステスト（基本設計 7.2 の core の性質）。
 
-use pin_memo_core::hotkey::{Hotkey, HotkeyError, Key, Modifiers};
+use pin_memo_core::hotkey::{Arrow, Hotkey, HotkeyError, Key, Modifiers, SYMBOLS};
 use pin_memo_core::placement::{place_window, Monitor, Rect};
 use pin_memo_core::settings::{
-    Appearance, Settings, WindowSize, FONT_SIZE_RANGE, HEIGHT_RANGE, OPACITY_RANGE, WIDTH_RANGE,
+    Appearance, Settings, Step, WindowSize, FONT_SIZE_RANGE, HEIGHT_RANGE, OPACITY_RANGE,
+    WIDTH_RANGE,
 };
+use pin_memo_core::shortcuts::{Action, Shortcuts, Target};
 use pin_memo_core::storage::{read_memo, write_memo};
 use pin_memo_core::theme::{self, resolve_scheme, Availability, Scheme};
 use proptest::prelude::*;
@@ -39,6 +41,53 @@ fn arb_key() -> impl Strategy<Value = Key> {
     ]
 }
 
+/// メモの中のキーにだけ使える主キーも含めた主キー。
+fn arb_any_key() -> impl Strategy<Value = Key> {
+    prop_oneof![
+        arb_key(),
+        Just(Key::Escape),
+        proptest::sample::select(vec![Arrow::Up, Arrow::Down, Arrow::Left, Arrow::Right])
+            .prop_map(Key::Arrow),
+        proptest::sample::select(SYMBOLS.to_vec()).prop_map(Key::Symbol),
+    ]
+}
+
+/// メモの中のキーとして使ってよい組み合わせ。
+fn allowed_memo_hotkey() -> impl Strategy<Value = Hotkey> {
+    (arb_modifiers(), arb_any_key())
+        .prop_map(|(mods, key)| Hotkey { mods, key })
+        .prop_filter("メモの中で使ってよい組み合わせ", |h| {
+            Hotkey::parse_memo(&h.to_string()).is_ok()
+        })
+}
+
+/// ショートカットキーの表（ぶつからない形）。`hotkey` は表示・非表示のキー。
+fn arb_shortcuts(hotkey: String) -> impl Strategy<Value = Shortcuts> {
+    prop::collection::vec(
+        prop_oneof![
+            2 => allowed_memo_hotkey().prop_map(|h| h.to_string()),
+            1 => Just(String::new()),
+            1 => Just("default".to_string()),
+        ],
+        Action::ALL.len(),
+    )
+    .prop_map(move |keys| {
+        let map: serde_json::Map<String, serde_json::Value> = Action::ALL
+            .iter()
+            .zip(keys)
+            .map(|(a, k)| {
+                let k = if k == "default" {
+                    a.default_keys().to_string()
+                } else {
+                    k
+                };
+                (a.id().to_string(), serde_json::Value::String(k))
+            })
+            .collect();
+        Shortcuts::from_value_lenient(Some(&serde_json::Value::Object(map)), &hotkey).0
+    })
+}
+
 fn arb_hotkey() -> impl Strategy<Value = Hotkey> {
     (arb_modifiers(), arb_key()).prop_map(|(mods, key)| Hotkey { mods, key })
 }
@@ -46,6 +95,15 @@ fn arb_hotkey() -> impl Strategy<Value = Hotkey> {
 fn allowed_hotkey() -> impl Strategy<Value = Hotkey> {
     arb_hotkey().prop_filter("使ってよい組み合わせ", |h| {
         h.mods.has_non_shift() && !h.is_reserved()
+    })
+}
+
+/// 表示・非表示のキーのうち、メモの中の既定のキーとぶつからないもの（既定の表と組める）。
+fn allowed_hotkey_apart_from_defaults() -> impl Strategy<Value = Hotkey> {
+    allowed_hotkey().prop_filter("メモの既定のキーとぶつからない", |h| {
+        Action::ALL
+            .iter()
+            .all(|a| Hotkey::parse_syntax(a.default_keys()).ok() != Some(*h))
     })
 }
 
@@ -68,24 +126,25 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
     (
         proptest::sample::select(theme::theme_ids().collect::<Vec<_>>()),
         arb_appearance(),
-        allowed_hotkey(),
+        allowed_hotkey_apart_from_defaults()
+            .prop_flat_map(|h| (Just(h), arb_shortcuts(h.to_string()))),
         proptest::option::of("[a-z]{1,8}"),
         FONT_SIZE_RANGE,
         arb_font_family(),
         OPACITY_RANGE,
-        any::<bool>(),
+        (any::<bool>(), any::<bool>()),
         (WIDTH_RANGE, HEIGHT_RANGE, arb_font_color()),
     )
         .prop_map(
             |(
                 theme,
                 appearance,
-                hk,
+                (hk, shortcuts),
                 dir,
                 font_size,
                 font_family,
                 opacity,
-                autostart,
+                (autostart, always_on_top),
                 (w, h, font_color),
             )| {
                 Settings {
@@ -99,10 +158,12 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
                     font_color,
                     opacity,
                     autostart,
+                    always_on_top,
                     window_size: WindowSize {
                         width: w,
                         height: h,
                     },
+                    shortcuts,
                     ..Settings::default()
                 }
             },
@@ -127,6 +188,12 @@ fn junk_json() -> impl Strategy<Value = String> {
             "system",
             "theme",
             "#A0b1C2",
+            "Ctrl+Alt+T",
+            "Ctrl+=",
+            "ctrl+alt+up",
+            "Esc",
+            "Ctrl+C",
+            "",
         ])
         .prop_map(serde_json::Value::from),
     ];
@@ -145,7 +212,13 @@ fn junk_json() -> impl Strategy<Value = String> {
                     "fontColor",
                     "opacity",
                     "autostart",
+                    "alwaysOnTop",
                     "windowSize",
+                    "shortcuts",
+                    "alwaysOnTop",
+                    "fontLarger",
+                    "hideMemo",
+                    "insertDate",
                     "width",
                     "height",
                     "extra"
@@ -291,6 +364,125 @@ proptest! {
     #[test]
     fn hotkey_parse_never_panics(s in ".{0,40}") {
         let _ = Hotkey::parse(&s);
+    }
+}
+
+// ---- ショートカットキー（Q-030） ----
+
+fn arb_target() -> impl Strategy<Value = Target> {
+    prop_oneof![
+        1 => Just(Target::Visibility),
+        6 => proptest::sample::select(Action::ALL.to_vec()).prop_map(Target::Memo),
+    ]
+}
+
+fn arb_step() -> impl Strategy<Value = Step> {
+    proptest::sample::select(vec![
+        Step::FontLarger,
+        Step::FontSmaller,
+        Step::FontReset,
+        Step::OpacityUp,
+        Step::OpacityDown,
+        Step::ToggleScheme,
+    ])
+}
+
+/// キーの文字列らしいもの（使えるもの・使えないもの・壊れたもの）。
+fn arb_keys_text() -> impl Strategy<Value = String> {
+    prop_oneof![
+        allowed_memo_hotkey().prop_map(|h| h.to_string()),
+        allowed_hotkey().prop_map(|h| h.to_string()),
+        (arb_modifiers(), arb_any_key()).prop_map(|(mods, key)| Hotkey { mods, key }.to_string()),
+        ".{0,12}",
+    ]
+}
+
+proptest! {
+    /// どんな `shortcuts` を読んでも落ちず、結果は検証を通る（ぶつからない・全部の操作がある）。
+    #[test]
+    fn shortcuts_lenient_load_is_always_valid(
+        hk in allowed_hotkey(),
+        entries in prop::collection::vec(
+            (
+                prop_oneof![
+                    proptest::sample::select(Action::ALL.to_vec()).prop_map(|a| a.id().to_string()),
+                    "[a-zA-Z]{0,12}",
+                ],
+                prop_oneof![
+                    arb_keys_text().prop_map(serde_json::Value::from),
+                    Just(serde_json::Value::Null),
+                    any::<i64>().prop_map(serde_json::Value::from),
+                ],
+            ),
+            0..20,
+        ),
+    ) {
+        let map: serde_json::Map<String, serde_json::Value> = entries.into_iter().collect();
+        let (s, _) = Shortcuts::from_value_lenient(Some(&serde_json::Value::Object(map)), &hk.to_string());
+        prop_assert_eq!(s.validate(&hk.to_string()), Ok(()));
+        prop_assert_eq!(s.iter().count(), Action::ALL.len());
+    }
+
+    /// キーを割り当てても設定は検証を通る。割り当てられなければ何も変わらない。
+    #[test]
+    fn assigning_keys_keeps_settings_valid(
+        s in arb_settings(),
+        ops in prop::collection::vec((arb_target(), arb_keys_text(), any::<bool>()), 1..12),
+    ) {
+        let mut s = s;
+        for (target, keys, reset) in ops {
+            let before = s.clone();
+            let r = if reset { s.reset_shortcut(target) } else { s.assign_shortcut(target, &keys) };
+            match r {
+                Ok(n) => {
+                    let now = match target {
+                        Target::Visibility => s.hotkey.clone(),
+                        Target::Memo(a) => s.shortcuts.get(a).to_string(),
+                    };
+                    prop_assert_eq!(now, n);
+                }
+                Err(_) => prop_assert_eq!(&s, &before),
+            }
+            prop_assert_eq!(s.validate(), Ok(()));
+        }
+        s.reset_all_shortcuts();
+        prop_assert_eq!(s.validate(), Ok(()));
+    }
+
+    /// 文字の大きさ・透明度・表示モードの一歩は、どんな並びでも範囲に収まる。
+    #[test]
+    fn steps_keep_settings_valid(
+        s in arb_settings(),
+        steps in prop::collection::vec((arb_step(), any::<bool>()), 0..60),
+    ) {
+        let mut s = s;
+        for (step, os_dark) in steps {
+            let before = s.clone();
+            let changed = s.apply_step(step, os_dark);
+            prop_assert_eq!(changed, before != s);
+            prop_assert_eq!(s.validate(), Ok(()));
+            // 一歩で変わるのは 1 つの項目だけ、幅も決まっている
+            prop_assert!(s.font_size.abs_diff(before.font_size) <= 1 || step == Step::FontReset);
+            prop_assert!(s.opacity.abs_diff(before.opacity) <= 10);
+        }
+    }
+
+    /// メモの中のキー: 正規化した文字列を読み直すと同じキーになる。
+    #[test]
+    fn memo_hotkey_roundtrip(h in allowed_memo_hotkey()) {
+        let text = h.to_string();
+        prop_assert_eq!(Hotkey::parse_memo(&text), Ok(h));
+    }
+
+    /// メモの中のキーは Win キーを含まず、文字入力の基本の操作でもない。
+    #[test]
+    fn memo_hotkey_rules(mods in arb_modifiers(), key in arb_any_key()) {
+        let h = Hotkey { mods, key };
+        if Hotkey::parse_memo(&h.to_string()).is_ok() {
+            prop_assert!(!mods.super_key);
+            prop_assert!(!h.is_text_editing());
+            prop_assert!(mods.ctrl || mods.alt || matches!(key, Key::F(_) | Key::Escape));
+        }
     }
 }
 

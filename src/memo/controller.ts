@@ -4,6 +4,7 @@ import { resolveScheme } from '../lib/appearance';
 import { type Autosaver, createAutosaver, type TextSource, type Timers } from '../lib/autosave';
 import { hotkeyLabel, type Platform } from '../lib/hotkeyLabel';
 import type { Backend, HotkeyStatus, Unlisten } from '../lib/ipc';
+import { dateStamp, type MemoShortcut, type ShortcutMap, timeStamp } from '../lib/memoShortcuts';
 import { DEFAULT_SETTINGS, fontStack, type Settings } from '../lib/settings';
 import { countChars, type SaveState } from '../lib/status';
 import { findTheme, themeVars } from '../lib/themes';
@@ -27,6 +28,13 @@ export interface MemoView {
   /** CSS 変数（--bg など）と文字の大きさ・フォントを当てる */
   applyStyle(vars: Record<string, string>, fontSizePx: number, fontFamily: string): void;
   setReadOnly(readOnly: boolean): void;
+  /** カーソルの位置に文字を入れる（選んでいれば置き換え。元に戻せる形で。Q-030） */
+  insertText(text: string): void;
+  /**
+   * 「常に最前面」の印（ステータスバーのピン。Q-028・Q-030）。keys は切り替えのキーの表示
+   * （キーが無ければ空の文字）
+   */
+  setAlwaysOnTop(on: boolean, keys: string): void;
 }
 
 export interface MemoControllerDeps {
@@ -39,6 +47,8 @@ export interface MemoControllerDeps {
   delayMs?: number;
   /** 次の描画で呼ぶ（計測用。既定は requestAnimationFrame） */
   requestFrame?: (fn: () => void) => void;
+  /** 今の時刻（日付・時刻を入れるキー。テストで差し替える） */
+  now?: () => Date;
 }
 
 export const HOTKEY_FAILED_NOTICE = 'キーを登録できませんでした。設定で別のキーを選んでください';
@@ -52,6 +62,12 @@ export interface MemoController {
   input(text: TextSource): void;
   /** 歯車（ステータスバーの左下）が押された */
   openSettings(): Promise<void>;
+  /** ステータスバーのピンが押された（「常に最前面」を切り替える）。失敗しても知らせは出さない */
+  toggleAlwaysOnTop(): Promise<void>;
+  /** メモの中だけで効くキーが押された（Q-028・Q-030）。失敗しても知らせは出さない */
+  shortcut(action: MemoShortcut): Promise<void>;
+  /** 今のメモの中のキーの表（keydown の判定に使う） */
+  shortcuts(): ShortcutMap;
   /** OS のライト・ダークが変わった（F-014） */
   setOsDark(dark: boolean): void;
   /** 終了の Flush を終え、入力を止めたか */
@@ -61,6 +77,7 @@ export interface MemoController {
 
 export function createMemoController(deps: MemoControllerDeps): MemoController {
   const { view, backend, platform } = deps;
+  const now = deps.now ?? (() => new Date());
   let osDark = deps.osDark;
   let settings: Settings = DEFAULT_SETTINGS;
   let hotkeyFailed = false;
@@ -74,6 +91,8 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
   /** 送ったが、まだ返事のない保存の要求の数 */
   let inflight = 0;
   let saveState: SaveState | null = null;
+  /** ピンに最後に渡した状態（変わったときだけ画面に渡す） */
+  let pin: { on: boolean; keys: string } | null = null;
   const unlistens: Unlisten[] = [];
   const requestFrame =
     deps.requestFrame ??
@@ -112,8 +131,17 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     else setState('saved');
   };
 
+  const showPin = (on: boolean) => {
+    const raw = (settings.shortcuts ?? DEFAULT_SETTINGS.shortcuts).alwaysOnTop ?? '';
+    const keys = raw.trim() === '' ? '' : hotkeyLabel(raw, platform);
+    if (pin !== null && pin.on === on && pin.keys === keys) return;
+    pin = { on, keys };
+    view.setAlwaysOnTop(on, keys);
+  };
+
   const applySettings = (next: Settings) => {
     settings = next;
+    showPin(next.alwaysOnTop);
     const theme = findTheme(next.theme);
     const { scheme } = resolveScheme(next.appearance, osDark, theme);
     view.applyStyle(
@@ -197,6 +225,8 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
         ...(await Promise.all([
           backend.on('settings-changed', applySettings),
           backend.on('hotkey-status', applyHotkey),
+          // トレイ・キー・ピンのどれで切り替えても届く（settings-changed より先に届くこともある）
+          backend.on('always-on-top-changed', showPin),
           backend.on('flush-request', (p) => onFlushRequest(p.reason)),
           backend.on('save-error', (p) => {
             saveError = p.message;
@@ -234,6 +264,38 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
       refreshState();
     },
     openSettings: () => backend.openSettings(),
+    async toggleAlwaysOnTop() {
+      // 状態は知らせ（always-on-top-changed）で伝わるので、ここでは待つだけ
+      await backend.toggleAlwaysOnTop().catch(() => undefined);
+    },
+    async shortcut(action) {
+      // 状態は知らせ（always-on-top-changed・settings-changed）で伝わるので、ここでは待つだけ
+      const quiet = (p: Promise<unknown>) => p.then(() => undefined).catch(() => undefined);
+      switch (action) {
+        case 'alwaysOnTop':
+          return quiet(backend.toggleAlwaysOnTop());
+        case 'fullscreen':
+          return quiet(backend.toggleFullscreen());
+        case 'fontLarger':
+        case 'fontSmaller':
+        case 'fontReset':
+        case 'opacityUp':
+        case 'opacityDown':
+        case 'toggleScheme':
+          return quiet(backend.stepSetting(action, osDark));
+        case 'insertDate':
+        case 'insertTime':
+          // 編集できないとき（読み込み前・読み込めなかった・終了の保存のあと）は入れない
+          if (autosaver === null || frozen || loadFailed) return;
+          view.insertText(action === 'insertDate' ? dateStamp(now()) : timeStamp(now()));
+          return;
+        case 'openSettings':
+          return quiet(backend.openSettings());
+        case 'hideMemo':
+          return quiet(backend.hideMemo());
+      }
+    },
+    shortcuts: () => settings.shortcuts ?? DEFAULT_SETTINGS.shortcuts,
     setOsDark(dark) {
       osDark = dark;
       applySettings(settings);

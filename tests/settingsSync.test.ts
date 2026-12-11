@@ -15,13 +15,26 @@ type Step =
   | { kind: 'user'; key: Key }
   | { kind: 'external'; key: Key }
   | { kind: 'event' }
-  | { kind: 'reply' };
+  | { kind: 'reply' }
+  | { kind: 'relative'; key: 'fontSize' | 'opacity' };
 
 const step: fc.Arbitrary<Step> = fc.oneof(
   fc.constantFrom(...KEYS).map((key) => ({ kind: 'user' as const, key })),
   fc.constantFrom(...KEYS).map((key) => ({ kind: 'external' as const, key })),
   fc.constant({ kind: 'event' as const }),
   fc.constant({ kind: 'reply' as const }),
+);
+
+/**
+ * メモの側のキー（step_setting。PR #28）も混ぜた手順。step_setting は送られた値ではなく、
+ * 接続層の今の値から一歩変える（文字の大きさ +1・透明度 -5 など）。
+ */
+const stepWithRelative: fc.Arbitrary<Step> = fc.oneof(
+  step,
+  fc.constantFrom('fontSize' as const, 'opacity' as const).map((key) => ({
+    kind: 'relative' as const,
+    key,
+  })),
 );
 
 /** 毎回ちがう値（同じ値が別の時点の知らせに出て紛れないように） */
@@ -115,6 +128,13 @@ function run(make: (w: World) => Window, steps: Step[]): World {
       w.intent = { ...w.intent, [s.key]: v };
       w.srv = { ...w.srv, [s.key]: v };
       w.events.push({ ...w.srv });
+    } else if (s.kind === 'relative') {
+      // step_setting: 接続層の鍵の中で、今の値から一歩変えて知らせる
+      const cur = w.srv[s.key];
+      const v = s.key === 'fontSize' ? cur + 1 : cur - 5;
+      w.intent = { ...w.intent, [s.key]: v };
+      w.srv = { ...w.srv, [s.key]: v };
+      w.events.push({ ...w.srv });
     } else if (s.kind === 'event') {
       const e = w.events.shift();
       if (e) win.receive(e);
@@ -131,8 +151,8 @@ function run(make: (w: World) => Window, steps: Step[]): World {
 const pick = (s: Settings) => Object.fromEntries(KEYS.map((k) => [k, s[k]]));
 
 /** 性質: 最後に入れた値が残り、画面もそれを出す */
-function converges(make: (w: World) => Window) {
-  return fc.property(fc.array(step, { maxLength: 30 }), (steps) => {
+function converges(make: (w: World) => Window, steps_: fc.Arbitrary<Step> = step) {
+  return fc.property(fc.array(steps_, { maxLength: 30 }), (steps) => {
     const w = run(make, steps);
     expect(pick(w.srv)).toEqual(pick(w.intent));
     expect(pick(w.form)).toEqual(pick(w.intent));
@@ -142,6 +162,10 @@ function converges(make: (w: World) => Window) {
 describe('settingsSync（古い知らせで欄を巻き戻さない。Q-029）', () => {
   it('性質: 知らせがどれだけ遅れても、利用者・外が最後に入れた値が保存され、画面にも出る', () => {
     fc.assert(converges(syncedWindow), { numRuns: 500 });
+  });
+
+  it('性質: メモの側のキー（step_setting）が設定画面の保存と入り混じっても、最後の値が残り、画面にも出る', () => {
+    fc.assert(converges(syncedWindow, stepWithRelative), { numRuns: 500 });
   });
 
   it('直す前の手順では、この性質が破れる（テストが不具合を捕まえられることの確かめ）', () => {

@@ -177,6 +177,32 @@ body {
   outline-offset: -2px;
 }
 
+/* 「常に最前面」のピン（Q-028）。歯車と同じ大きさのボタン。最前面のときは塗りつぶし、
+   そうでないときは薄い線だけにする（押せば切り替わる）。ボタンなのでドラッグの場所にはしない */
+.status__pin {
+  width: 22px;
+  margin-left: -6px;
+}
+
+.status__pin svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+}
+
+.status__pin[aria-pressed="false"] {
+  opacity: 0.4;
+}
+
+.status__pin[aria-pressed="false"]:hover,
+.status__pin[aria-pressed="false"]:focus-visible {
+  opacity: 0.85;
+}
+
+.status__pin[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
 /* 保存の状態の後ろに知らせを並べる。保存の状態を隠すのは保存の失敗・読み込みの失敗のときだけ
    （controller.ts）。幅が足りないときは、まず版を隠し（知らせがある間）、次に知らせを「…」で省略する。
    保存の状態・文字数・歯車は縮めない */

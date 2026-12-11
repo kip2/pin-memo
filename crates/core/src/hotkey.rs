@@ -1,7 +1,8 @@
-//! 表示・非表示のキー（グローバルホットキー）の解釈・正規化・禁止の判定（F-009）。
+//! キーの文字列の解釈・正規化・禁止の判定。表示・非表示のキー（グローバルホットキー。F-009）と、
+//! メモの中で効くキー（F-018。Q-030）の両方に使う。
 //!
 //! 文字列の形は `Super+Shift+E`。修飾キーは Super・Ctrl・Alt・Shift の順。
-//! 詳しくは詳細設計 4.3。
+//! 主キーの名前は英語配列の刻印（`=`・`;` など）。詳しくは詳細設計 4.3。
 
 use std::fmt;
 
@@ -51,7 +52,25 @@ pub enum Key {
     F(u8),
     /// スペース
     Space,
+    /// Esc（メモの中のキーだけ）
+    Escape,
+    /// 矢印キー（メモの中のキーだけ）
+    Arrow(Arrow),
+    /// 記号のキー（英語配列の刻印。`SYMBOLS` のどれか。メモの中のキーだけ）
+    Symbol(char),
 }
+
+/// 矢印キーの向き。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Arrow {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// 主キーに使える記号（英語配列の刻印）。
+pub const SYMBOLS: [char; 11] = ['=', '-', ';', ',', '.', '/', '\'', '[', ']', '\\', '`'];
 
 impl Key {
     fn parse(token: &str) -> Option<Key> {
@@ -62,8 +81,20 @@ impl Key {
             (Some(c), None) if c.is_ascii_digit() => return Some(Key::Digit(c as u8 - b'0')),
             _ => {}
         }
-        if upper == "SPACE" {
-            return Some(Key::Space);
+        match upper.as_str() {
+            "SPACE" => return Some(Key::Space),
+            "ESC" | "ESCAPE" => return Some(Key::Escape),
+            "UP" | "ARROWUP" => return Some(Key::Arrow(Arrow::Up)),
+            "DOWN" | "ARROWDOWN" => return Some(Key::Arrow(Arrow::Down)),
+            "LEFT" | "ARROWLEFT" => return Some(Key::Arrow(Arrow::Left)),
+            "RIGHT" | "ARROWRIGHT" => return Some(Key::Arrow(Arrow::Right)),
+            _ => {}
+        }
+        let mut cs = token.chars();
+        if let (Some(c), None) = (cs.next(), cs.next()) {
+            if SYMBOLS.contains(&c) {
+                return Some(Key::Symbol(c));
+            }
         }
         let n = upper.strip_prefix('F')?;
         if n.is_empty()
@@ -80,6 +111,14 @@ impl Key {
     fn is_letter_or_digit(self) -> bool {
         matches!(self, Key::Letter(_) | Key::Digit(_))
     }
+
+    /// 表示・非表示のキー（グローバルホットキー）に使えるキーか（文字・数字・F キー・スペース）。
+    pub fn is_global_capable(self) -> bool {
+        matches!(
+            self,
+            Key::Letter(_) | Key::Digit(_) | Key::F(_) | Key::Space
+        )
+    }
 }
 
 impl fmt::Display for Key {
@@ -89,6 +128,12 @@ impl fmt::Display for Key {
             Key::Digit(d) => write!(f, "{d}"),
             Key::F(n) => write!(f, "F{n}"),
             Key::Space => write!(f, "Space"),
+            Key::Escape => write!(f, "Esc"),
+            Key::Arrow(Arrow::Up) => write!(f, "Up"),
+            Key::Arrow(Arrow::Down) => write!(f, "Down"),
+            Key::Arrow(Arrow::Left) => write!(f, "Left"),
+            Key::Arrow(Arrow::Right) => write!(f, "Right"),
+            Key::Symbol(c) => write!(f, "{c}"),
         }
     }
 }
@@ -117,6 +162,14 @@ pub enum HotkeyError {
     NoModifier,
     /// Windows が使う組み合わせ
     Reserved,
+    /// 表示・非表示のキーには使えない主キー（Esc・矢印・記号）
+    NotForGlobal(String),
+    /// メモの中のキー: Ctrl・Alt のどちらも含まない（F キーと Esc を除く）
+    NeedsCtrlOrAlt,
+    /// メモの中のキー: Win キーを含む（OS が先に使うことが多い）
+    WinKeyInMemo,
+    /// メモの中のキー: 文字入力の基本の操作（Ctrl+C など）
+    TextEditing,
 }
 
 impl fmt::Display for HotkeyError {
@@ -131,6 +184,26 @@ impl fmt::Display for HotkeyError {
                 write!(f, "Ctrl・Alt・Win のどれかと組み合わせてください")
             }
             HotkeyError::Reserved => write!(f, "Windows が使っている組み合わせです"),
+            HotkeyError::NotForGlobal(k) => {
+                write!(
+                    f,
+                    "{k} は表示・非表示のキーには使えません（文字・数字・F キー・Space）"
+                )
+            }
+            HotkeyError::NeedsCtrlOrAlt => write!(
+                f,
+                "Ctrl か Alt と組み合わせてください（F キーと Esc はそのままでも使えます）"
+            ),
+            HotkeyError::WinKeyInMemo => {
+                write!(
+                    f,
+                    "Win キーを含む組み合わせは、メモの中のキーには使えません"
+                )
+            }
+            HotkeyError::TextEditing => write!(
+                f,
+                "文字の入力に使う操作（コピー・貼り付け・元に戻す・カーソルの移動など）です"
+            ),
         }
     }
 }
@@ -143,6 +216,9 @@ impl Hotkey {
     /// 大文字・小文字は区別せず、別名（`Control`、`Win`、`Cmd`、`Meta`、`Option`）も受け付ける。
     pub fn parse(s: &str) -> Result<Hotkey, HotkeyError> {
         let hk = Self::parse_syntax(s)?;
+        if !hk.key.is_global_capable() {
+            return Err(HotkeyError::NotForGlobal(hk.key.to_string()));
+        }
         if !hk.mods.has_non_shift() {
             return Err(HotkeyError::NoModifier);
         }
@@ -150,6 +226,50 @@ impl Hotkey {
             return Err(HotkeyError::Reserved);
         }
         Ok(hk)
+    }
+
+    /// メモの中で効くキー（F-018）として解釈し、使ってよい組み合わせかまで確かめる（Q-030）。
+    ///
+    /// - Win キーを含む組み合わせは使えない。
+    /// - Ctrl か Alt が要る。ただし F キー（Shift と組み合わせてもよい）と Esc（修飾キーなし）はそのままで使える。
+    /// - 文字入力の基本の操作（`is_text_editing`）と、Windows が使う組み合わせ（Alt+F4 など）は使えない。
+    pub fn parse_memo(s: &str) -> Result<Hotkey, HotkeyError> {
+        let hk = Self::parse_syntax(s)?;
+        let m = hk.mods;
+        if m.super_key {
+            return Err(HotkeyError::WinKeyInMemo);
+        }
+        if !m.ctrl && !m.alt {
+            let bare_ok = match hk.key {
+                Key::F(_) => true,
+                Key::Escape => !m.shift,
+                _ => false,
+            };
+            if !bare_ok {
+                return Err(HotkeyError::NeedsCtrlOrAlt);
+            }
+        }
+        if hk.is_text_editing() {
+            return Err(HotkeyError::TextEditing);
+        }
+        if hk.is_reserved() {
+            return Err(HotkeyError::Reserved);
+        }
+        Ok(hk)
+    }
+
+    /// 文字入力の基本の操作か（Ctrl+A・C・V・X・Z・Y、Ctrl+Shift+Z・V、Ctrl（+Shift）+矢印）。
+    pub fn is_text_editing(&self) -> bool {
+        let m = self.mods;
+        if !m.ctrl || m.alt || m.super_key {
+            return false;
+        }
+        match self.key {
+            Key::Letter('A' | 'C' | 'V' | 'X' | 'Z' | 'Y') if !m.shift => true,
+            Key::Letter('Z' | 'V') => true,
+            Key::Arrow(_) => true,
+            _ => false,
+        }
     }
 
     /// 書き方だけを確かめる（禁止の組み合わせかは見ない）。
@@ -246,6 +366,11 @@ impl fmt::Display for Hotkey {
 /// 文字列を正規化した形にする（使ってよい組み合わせのときだけ）。
 pub fn normalize(s: &str) -> Result<String, HotkeyError> {
     Hotkey::parse(s).map(|h| h.to_string())
+}
+
+/// メモの中のキーの文字列を正規化した形にする（使ってよい組み合わせのときだけ）。
+pub fn normalize_memo(s: &str) -> Result<String, HotkeyError> {
+    Hotkey::parse_memo(s).map(|h| h.to_string())
 }
 
 #[cfg(test)]
@@ -351,6 +476,89 @@ mod tests {
     }
 
     #[test]
+    fn global_hotkey_rejects_memo_only_keys() {
+        for s in ["Ctrl+Alt+Up", "Ctrl+=", "Ctrl+Esc", "Ctrl+Alt+;"] {
+            assert!(
+                matches!(Hotkey::parse(s), Err(HotkeyError::NotForGlobal(_))),
+                "{s}"
+            );
+        }
+    }
+
+    #[test]
+    fn memo_keys_parse_and_normalize() {
+        for (input, want) in [
+            ("Ctrl+Alt+T", "Ctrl+Alt+T"),
+            ("F11", "F11"),
+            ("shift+f2", "Shift+F2"),
+            ("Ctrl+=", "Ctrl+="),
+            ("ctrl+-", "Ctrl+-"),
+            ("Ctrl+0", "Ctrl+0"),
+            ("alt+ctrl+arrowup", "Ctrl+Alt+Up"),
+            ("Ctrl+Alt+Down", "Ctrl+Alt+Down"),
+            ("Ctrl+Shift+L", "Ctrl+Shift+L"),
+            ("Ctrl+;", "Ctrl+;"),
+            ("Ctrl+Shift+;", "Ctrl+Shift+;"),
+            ("Ctrl+,", "Ctrl+,"),
+            ("Escape", "Esc"),
+            ("esc", "Esc"),
+            ("Alt+Left", "Alt+Left"),
+            ("Ctrl+\\", "Ctrl+\\"),
+            ("Ctrl+Alt+Space", "Ctrl+Alt+Space"),
+        ] {
+            assert_eq!(normalize_memo(input).as_deref(), Ok(want), "{input}");
+        }
+    }
+
+    #[test]
+    fn memo_keys_rules() {
+        for (s, e) in [
+            ("T", HotkeyError::NeedsCtrlOrAlt),
+            ("Shift+T", HotkeyError::NeedsCtrlOrAlt),
+            ("=", HotkeyError::NeedsCtrlOrAlt),
+            ("Up", HotkeyError::NeedsCtrlOrAlt),
+            ("Shift+Esc", HotkeyError::NeedsCtrlOrAlt),
+            ("Space", HotkeyError::NeedsCtrlOrAlt),
+            ("Super+Shift+E", HotkeyError::WinKeyInMemo),
+            ("Super+F5", HotkeyError::WinKeyInMemo),
+            ("Ctrl+C", HotkeyError::TextEditing),
+            ("Ctrl+V", HotkeyError::TextEditing),
+            ("Ctrl+X", HotkeyError::TextEditing),
+            ("Ctrl+Z", HotkeyError::TextEditing),
+            ("Ctrl+Y", HotkeyError::TextEditing),
+            ("Ctrl+A", HotkeyError::TextEditing),
+            ("Ctrl+Shift+Z", HotkeyError::TextEditing),
+            ("Ctrl+Shift+V", HotkeyError::TextEditing),
+            ("Ctrl+Left", HotkeyError::TextEditing),
+            ("Ctrl+Shift+Right", HotkeyError::TextEditing),
+            ("Alt+F4", HotkeyError::Reserved),
+            ("Alt+Space", HotkeyError::Reserved),
+        ] {
+            assert_eq!(Hotkey::parse_memo(s), Err(e), "{s}");
+        }
+        for ok in [
+            "Ctrl+Shift+C",
+            "Ctrl+Alt+C",
+            "Ctrl+Alt+Left",
+            "Alt+Up",
+            "Ctrl+Shift+A",
+            "Ctrl+B",
+            "F1",
+            "Shift+F10",
+        ] {
+            assert!(Hotkey::parse_memo(ok).is_ok(), "{ok}");
+        }
+    }
+
+    #[test]
+    fn plus_is_not_a_symbol_key() {
+        assert_eq!(
+            Hotkey::parse_syntax("Ctrl++"),
+            Err(HotkeyError::UnknownToken(String::new()))
+        );
+    }
+
+    #[test]
     fn error_messages_are_not_empty() {
         let errors = [
             HotkeyError::Empty,
@@ -360,6 +568,10 @@ mod tests {
             HotkeyError::MultipleKeys,
             HotkeyError::NoModifier,
             HotkeyError::Reserved,
+            HotkeyError::NotForGlobal("Esc".into()),
+            HotkeyError::NeedsCtrlOrAlt,
+            HotkeyError::WinKeyInMemo,
+            HotkeyError::TextEditing,
         ];
         for e in errors {
             assert!(!e.to_string().is_empty());

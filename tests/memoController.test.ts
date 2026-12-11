@@ -27,6 +27,8 @@ interface RecordedView extends MemoView {
   fontSize: number;
   fontFamily: string;
   readOnly: boolean;
+  /** insertText で入れた文字 */
+  inserted: string[];
   saveState: SaveState | null;
   charCount: number | null;
   version: string | null;
@@ -42,6 +44,11 @@ function recordedView(): RecordedView {
     fontSize: 0,
     fontFamily: '',
     readOnly: false,
+    inserted: [],
+    insertText: (t) => {
+      v.inserted.push(t);
+    },
+    setAlwaysOnTop: () => {},
     saveState: null,
     charCount: null,
     version: null,
@@ -159,6 +166,89 @@ describe('メモ画面の動き（例）', () => {
     expect(backend.openSettingsCount).toBe(1);
   });
 
+  it('メモの中のキーで、常に最前面・全画面を切り替える（Q-028）', async () => {
+    const { c, backend, view } = await started();
+    await c.shortcut('alwaysOnTop');
+    await c.shortcut('fullscreen');
+    await c.shortcut('alwaysOnTop');
+    expect(backend.toggles).toEqual(['alwaysOnTop', 'fullscreen', 'alwaysOnTop']);
+    expect(backend.alwaysOnTop).toBe(true);
+    expect(backend.fullscreen).toBe(true);
+    // 切り替えに失敗しても落ちず、知らせも出さない
+    backend.toggleFullscreen = () => Promise.reject(new Error('no'));
+    await expect(c.shortcut('fullscreen')).resolves.toBeUndefined();
+    expect(view.notice).toBeNull();
+  });
+
+  it('メモの中のキーで、設定の一歩・設定を開く・隠すを呼ぶ（Q-030）', async () => {
+    const { c, backend, view } = await started('x', true);
+    for (const a of [
+      'fontLarger',
+      'fontSmaller',
+      'fontReset',
+      'opacityUp',
+      'opacityDown',
+      'toggleScheme',
+    ] as const) {
+      await c.shortcut(a);
+    }
+    expect(backend.steps.map((s) => s[0])).toEqual([
+      'fontLarger',
+      'fontSmaller',
+      'fontReset',
+      'opacityUp',
+      'opacityDown',
+      'toggleScheme',
+    ]);
+    // OS がダークかを渡す（「システム」のときのライト・ダークの切り替えに使う）
+    expect(backend.steps.every((s) => s[1])).toBe(true);
+    c.setOsDark(false);
+    await c.shortcut('toggleScheme');
+    expect(backend.steps.at(-1)).toEqual(['toggleScheme', false]);
+    await c.shortcut('openSettings');
+    expect(backend.openSettingsCount).toBe(1);
+    await c.shortcut('hideMemo');
+    expect(backend.toggles).toEqual(['hideMemo']);
+    // 失敗しても落ちず、知らせも出さない
+    backend.stepSetting = () => Promise.reject(new Error('no'));
+    await expect(c.shortcut('fontLarger')).resolves.toBeUndefined();
+    expect(view.notice).toBeNull();
+  });
+
+  it('日付・時刻のキーで、決まった形の文字を入れる（Q-030）', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    const c = createMemoController({
+      view,
+      backend,
+      platform: 'windows',
+      osDark: false,
+      timers: fakeTimers(),
+      now: () => new Date(2026, 11, 1, 9, 5),
+    });
+    // 読み込みの前は入れない
+    await c.shortcut('insertDate');
+    expect(view.inserted).toEqual([]);
+    await c.start();
+    await c.shortcut('insertDate');
+    await c.shortcut('insertTime');
+    expect(view.inserted).toEqual(['2026-12-01', '09:05']);
+  });
+
+  it('読み込めなかったメモには日付を入れない', async () => {
+    const { c, view } = await started(new Error('壊れている'));
+    await c.shortcut('insertDate');
+    expect(view.inserted).toEqual([]);
+  });
+
+  it('キーの表は設定のものを使い、変われば追いかける', async () => {
+    const { c, backend } = await started();
+    expect(c.shortcuts()).toEqual(DEFAULT_SETTINGS.shortcuts);
+    const next = { ...DEFAULT_SETTINGS.shortcuts, fontLarger: 'Ctrl+Alt+=' };
+    await backend.emit('settings-changed', { ...DEFAULT_SETTINGS, shortcuts: next });
+    expect(c.shortcuts().fontLarger).toBe('Ctrl+Alt+=');
+  });
+
   it('保存の要求が失敗したら知らせる', async () => {
     const { c, backend, view, timers } = await started();
     backend.saveMemo = () => Promise.reject(new Error('busy'));
@@ -226,7 +316,7 @@ describe('メモ画面の動き（例）', () => {
     const { backend } = await started();
     await flushMicrotasks();
     expect(backend.perfMarks).toEqual(['ready']);
-    expect(backend.listenerCount()).toBe(4);
+    expect(backend.listenerCount()).toBe(5);
   });
 
   it('計測が有効なら、perf-ping の次の描画で shown を返す', async () => {
@@ -244,7 +334,7 @@ describe('メモ画面の動き（例）', () => {
     });
     await c.start();
     await flushMicrotasks();
-    expect(backend.listenerCount()).toBe(5);
+    expect(backend.listenerCount()).toBe(6);
     await backend.emit('perf-ping', null);
     expect(backend.perfMarks).toEqual(['ready']);
     frames.shift()?.();
@@ -255,7 +345,7 @@ describe('メモ画面の動き（例）', () => {
 
   it('dispose で知らせの待ち受けをやめる', async () => {
     const { c, backend } = await started();
-    expect(backend.listenerCount()).toBe(4);
+    expect(backend.listenerCount()).toBe(5);
     c.dispose();
     expect(backend.listenerCount()).toBe(0);
   });

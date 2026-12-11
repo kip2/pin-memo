@@ -41,6 +41,19 @@
         "center": true,
         "visible": false,
         "create": false
+      },
+      {
+        "label": "shortcuts",
+        "title": "pin-memo のショートカットキー",
+        "url": "shortcuts.html",
+        "width": 560,
+        "height": 640,
+        "minWidth": 400,
+        "minHeight": 360,
+        "resizable": true,
+        "center": true,
+        "visible": false,
+        "create": false
       }
     ],
     "security": {

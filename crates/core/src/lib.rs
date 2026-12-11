@@ -7,6 +7,7 @@ pub mod autosave;
 pub mod hotkey;
 pub mod placement;
 pub mod settings;
+pub mod shortcuts;
 pub mod storage;
 pub mod theme;
 pub mod visibility;

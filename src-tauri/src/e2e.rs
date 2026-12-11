@@ -6,7 +6,7 @@ use pin_memo_core::storage;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, State};
 
-use crate::state::{lock, AppState};
+use crate::state::AppState;
 use crate::window;
 
 #[derive(Debug, Serialize)]
@@ -15,6 +15,11 @@ pub struct WindowState {
     pub visible: bool,
     pub always_on_top: bool,
     pub decorated: bool,
+    pub fullscreen: bool,
+    /// 設定のウィンドウが開いていて見えているか（閉じていれば false。Q-028）
+    pub settings_visible: bool,
+    /// ショートカットキーのウィンドウが開いていて見えているか（Q-030）
+    pub shortcuts_visible: bool,
     /// 論理ピクセル
     pub width: f64,
     pub height: f64,
@@ -41,14 +46,18 @@ pub fn e2e_settings_visible<R: Runtime>(app: AppHandle<R>) -> bool {
         .unwrap_or(false)
 }
 
-/// 設定ウィンドウを閉じる（無ければ何もしない）。次に開くときに「隠して作り、描き終えてから
-/// 見せる」道を通すための確認用（Q-029）。
+/// 設定ウィンドウと、そこから開くショートカットキーのウィンドウを閉じる（無ければ何もしない）。
+/// 次に開くときに「隠して作り、描き終えてから見せる」道を通すための確認用（Q-029）。
+/// ショートカットキーのウィンドウ（Q-030）も閉じるのは、E2E がメモのウィンドウだけになるのを
+/// 待つため（前の場面で開いたままのことがある）。
 #[tauri::command]
 pub fn e2e_close_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    match app.get_webview_window(window::SETTINGS) {
-        Some(w) => w.destroy().map_err(|e| e.to_string()),
-        None => Ok(()),
+    for label in [window::SETTINGS, window::SHORTCUTS] {
+        if let Some(w) = app.get_webview_window(label) {
+            w.destroy().map_err(|e| e.to_string())?;
+        }
     }
+    Ok(())
 }
 
 /// ホットキー・トレイと同じ表示・非表示の処理を呼ぶ。
@@ -76,6 +85,13 @@ pub fn e2e_window_state<R: Runtime>(app: AppHandle<R>) -> Result<WindowState, St
         visible: w.is_visible().map_err(e)?,
         always_on_top: w.is_always_on_top().map_err(e)?,
         decorated: w.is_decorated().map_err(e)?,
+        fullscreen: w.is_fullscreen().map_err(e)?,
+        settings_visible: tauri::Manager::get_webview_window(&app, window::SETTINGS)
+            .and_then(|s| s.is_visible().ok())
+            .unwrap_or(false),
+        shortcuts_visible: tauri::Manager::get_webview_window(&app, window::SHORTCUTS)
+            .and_then(|s| s.is_visible().ok())
+            .unwrap_or(false),
         width: inner.width,
         height: inner.height,
         offset_from_center: (wx - cx, wy - cy),
@@ -101,8 +117,6 @@ pub fn e2e_set_size<R: Runtime>(app: AppHandle<R>, width: u32, height: u32) -> R
         .map_err(|e| e.to_string())?;
     // 待たずに覚えさせる（Resized が来ない環境でも確かめられるように）
     window::remember_size(&app, WindowSize { width, height }.clamped());
-    let state = tauri::Manager::state::<AppState>(&app);
-    let settings = lock(&state.settings).clone();
-    state.persist_settings(&settings);
+    tauri::Manager::state::<AppState>(&app).persist_settings();
     Ok(())
 }

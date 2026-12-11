@@ -1,0 +1,59 @@
+/* ショートカットキーのウィンドウ（F-019。Q-030）。設定ウィンドウ（settings.css）の上に重ねる。 */
+
+.shortcuts__lead {
+  margin: 0 4px 4px;
+}
+
+/* キーの欄: 押したキー・入力モードの案内を出す。幅をそろえて、ボタンの位置が動かないように */
+.keys--slot {
+  display: inline-block;
+  min-width: 11em;
+  padding: 3px 8px;
+  text-align: center;
+}
+
+.keys--none {
+  color: var(--s-mute);
+}
+
+/* 入力モード: 欄の枠を強調色にする */
+.shortcut--capturing .keys--slot {
+  border-color: var(--s-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--s-accent) 28%, transparent);
+  color: var(--s-fg);
+}
+
+.shortcut--capturing {
+  background: color-mix(in srgb, var(--s-accent) 7%, var(--s-card));
+}
+
+/* ぶつかった相手の行に印を付ける */
+.shortcut--conflict {
+  box-shadow: inset 3px 0 0 var(--s-error);
+}
+
+.btn--quiet {
+  color: var(--s-mute);
+}
+
+.btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.btn:disabled:hover {
+  background: var(--s-card);
+}
+
+.shortcuts__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 12px 0 0;
+}
+
+/* 最初の描画が終わるまで（data-loading の間）は動きを止める（開いた瞬間のちらつき対策） */
+:root[data-loading] *,
+:root[data-loading] *::before,
+:root[data-loading] *::after {
+  transition: none;
+}

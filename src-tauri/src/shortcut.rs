@@ -91,6 +91,8 @@ fn key_code(key: Key) -> Option<Code> {
         Key::Digit(d) => DIGITS.get(usize::from(d)).copied(),
         Key::F(n) => FKEYS.get(usize::from(n).checked_sub(1)?).copied(),
         Key::Space => Some(Code::Space),
+        // Esc・矢印・記号はメモの中のキーだけ（表示・非表示のキーには使えない。Q-030）
+        Key::Escape | Key::Arrow(_) | Key::Symbol(_) => None,
     }
 }
 
@@ -148,6 +150,8 @@ mod tests {
         }
         assert_eq!(key_code(Key::F(0)), None);
         assert_eq!(key_code(Key::Letter('a')), None);
+        assert_eq!(key_code(Key::Escape), None);
+        assert_eq!(key_code(Key::Symbol('=')), None);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! 終了（詳細設計 3.2）: request_quit → flush-request(quit) → flush_done（2 秒で打ち切り）→
-//! 書き終える（上限 10 秒）→ 終わった印 → app.exit(0)。
+//! 書き終える（上限 10 秒）→ 間引き中の設定を書く → 終わった印 → app.exit(0)。
 
 use std::thread;
 use std::time::Duration;
@@ -30,6 +30,8 @@ pub fn request<R: Runtime>(app: &AppHandle<R>) {
         if !state.saver.finish_quit(WRITE_TIMEOUT) {
             eprintln!("pin-memo: メモを書き終えられないまま終わります（保存先を確かめてください）");
         }
+        // 間引きでまだ書いていない設定（大きさ・文字の大きさなど）を書く
+        state.persist_pending_settings();
         app.exit(0);
     });
 }

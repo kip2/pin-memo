@@ -118,6 +118,7 @@ fn settings_roundtrip_through_file() {
         font_size: 20,
         opacity: 55,
         autostart: true,
+        always_on_top: false,
         window_size: WindowSize {
             width: 500,
             height: 400,

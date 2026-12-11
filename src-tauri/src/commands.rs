@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use pin_memo_core::settings::{Settings, SettingsError};
+use pin_memo_core::settings::{Settings, SettingsError, Step};
+use pin_memo_core::shortcuts::{AssignError, Target};
 use pin_memo_core::storage;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime, State};
@@ -27,6 +28,20 @@ pub struct UpdateResult {
     pub errors: Vec<String>,
     /// 実際に入れた設定（整形・却下のあと）。画面が知らせと突き合わせるのに使う（Q-029）
     pub settings: Settings,
+}
+
+/// `set_shortcut`・`reset_shortcuts` の結果（Q-030）。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutResult {
+    /// 決まったキー（変えられなかったときは `None`。「すべて既定に戻す」は空の文字列）
+    pub keys: Option<String>,
+    /// 変えられなかった理由（利用者に見せる文）
+    pub error: Option<String>,
+    /// ぶつかった相手の操作の ID
+    pub conflict_with: Option<String>,
+    /// 表示・非表示のキーを登録できているか
+    pub hotkey_registered: bool,
 }
 
 #[tauri::command]
@@ -75,24 +90,168 @@ pub fn perf_mark(name: String) -> bool {
     true
 }
 
+/// 「常に最前面」かどうか（Q-028。画面が状態を出すときに使う）。
+#[tauri::command]
+pub fn get_always_on_top(state: State<'_, AppState>) -> bool {
+    lock(&state.settings).always_on_top
+}
+
+/// 「常に最前面」を切り替える（メモの Ctrl+Alt+T）。切り替えたあとの状態を返す。
+#[tauri::command]
+pub fn toggle_always_on_top<R: Runtime>(app: AppHandle<R>) -> bool {
+    window::toggle_always_on_top(&app)
+}
+
+/// 全画面にする・戻す（メモの F11）。切り替えたあとの状態を返す。
+#[tauri::command]
+pub fn toggle_fullscreen<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
+    window::toggle_fullscreen(&app).ok_or_else(|| "全画面を切り替えられませんでした".to_string())
+}
+
 #[tauri::command]
 pub async fn open_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     window::open_settings(&app).map_err(|e| e.to_string())
+}
+
+/// ショートカットキーのウィンドウを開く（設定画面の「変更…」。Q-030）。
+#[tauri::command]
+pub async fn open_shortcuts<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    window::open_shortcuts(&app).map_err(|e| e.to_string())
+}
+
+/// ショートカットキーのウィンドウの画面が最初の描画を終えた。隠して作ったウィンドウを見せる。
+#[tauri::command]
+pub fn shortcuts_ready<R: Runtime>(app: AppHandle<R>) {
+    window::reveal(&app, window::SHORTCUTS, None);
+}
+
+/// メモを隠す（メモの中の Esc。Q-030）。表示・非表示のキーと同じ処理（設定などのウィンドウも閉じる）。
+#[tauri::command]
+pub fn hide_memo<R: Runtime>(app: AppHandle<R>) -> bool {
+    window::hide(&app)
+}
+
+/// メモの中のキーで、文字の大きさ・透明度・表示モードを一歩変える（Q-030）。
+/// 鍵の中で今の値から計算し、変わったら `settings-changed` ですぐ知らせる。変えたあとの設定を返す。
+/// 保存は間引く（押しっぱなしのたびに fsync つきでメインスレッドで書かない。最後の変更から少し後に
+/// 別のスレッドで 1 度だけ書き、終了時には必ず書く。Q-030）。
+#[tauri::command]
+pub fn step_setting<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    action: String,
+    os_dark: bool,
+) -> Result<Settings, String> {
+    let step = Step::from_id(&action).ok_or_else(|| format!("知らない操作です: {action}"))?;
+    let (next, changed) = {
+        let mut cur = lock(&state.settings);
+        let changed = cur.apply_step(step, os_dark);
+        (cur.clone(), changed)
+    };
+    if changed {
+        window::save_settings_later(&app);
+        let _ = app.emit("settings-changed", &next);
+    }
+    Ok(next)
+}
+
+/// 設定を変えて（失敗なら変えずに）、保存・キーの登録・知らせまで行う（ショートカットキーの変更）。
+fn change_shortcuts<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+    f: impl FnOnce(&mut Settings) -> Result<String, AssignError>,
+) -> ShortcutResult {
+    let (result, next, prev_hotkey) = {
+        let mut cur = lock(&state.settings);
+        let mut next = cur.clone();
+        let result = f(&mut next);
+        let prev_hotkey = cur.hotkey.clone();
+        if result.is_ok() {
+            *cur = next.clone();
+        }
+        (result, next, prev_hotkey)
+    };
+    let mut hotkey_registered = lock(&state.hotkey).registered;
+    match result {
+        Ok(keys) => {
+            state.persist_settings();
+            if next.hotkey != prev_hotkey {
+                hotkey_registered = shortcut::register(app, &next.hotkey).registered;
+            }
+            let _ = app.emit("settings-changed", &next);
+            ShortcutResult {
+                keys: Some(keys),
+                error: None,
+                conflict_with: None,
+                hotkey_registered,
+            }
+        }
+        Err(e) => ShortcutResult {
+            keys: None,
+            conflict_with: match &e {
+                AssignError::Conflict { with, .. } => Some(with.id().to_string()),
+                AssignError::Invalid(_) => None,
+            },
+            error: Some(e.to_string()),
+            hotkey_registered,
+        },
+    }
+}
+
+fn target_of(id: &str) -> Result<Target, String> {
+    Target::from_id(id).ok_or_else(|| format!("知らない操作です: {id}"))
+}
+
+/// キーを変える（ショートカットキーのウィンドウ。Q-030）。`target` は操作の ID か `toggleVisibility`。
+/// 使えない・ほかの操作とぶつかるキーなら変えずに理由を返す。
+#[tauri::command]
+pub fn set_shortcut<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    target: String,
+    keys: String,
+) -> Result<ShortcutResult, String> {
+    let target = target_of(&target)?;
+    Ok(change_shortcuts(&app, &state, |s| {
+        s.assign_shortcut(target, &keys)
+    }))
+}
+
+/// 既定のキーに戻す。`target` が無ければ全部（表示・非表示のキーも）を戻す。
+#[tauri::command]
+pub fn reset_shortcuts<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    target: Option<String>,
+) -> Result<ShortcutResult, String> {
+    let target = target.as_deref().map(target_of).transpose()?;
+    Ok(change_shortcuts(&app, &state, |s| match target {
+        Some(t) => s.reset_shortcut(t),
+        None => {
+            s.reset_all_shortcuts();
+            Ok(String::new())
+        }
+    }))
 }
 
 /// 設定ウィンドウの画面が最初の描画を終えた。隠して作ったウィンドウを見せる（Q-029）。
 /// 予備（2 秒）ですでに見せていれば何もしない（前に出し直さない）。
 #[tauri::command]
 pub fn settings_ready<R: Runtime>(app: AppHandle<R>) {
-    window::reveal_settings(&app, None);
+    window::reveal(&app, window::SETTINGS, None);
 }
 
 /// 検証で問題のあった項目は今の値に戻し、ほかの項目は受け付ける。
-/// 保存先と大きさはここでは変えない（`choose_save_dir`・ウィンドウの大きさで変える）。
+/// 保存先・大きさ・最前面・キー（表示・非表示とメモの中）はここでは変えない（`choose_save_dir`・
+/// ウィンドウの大きさ・`toggle_always_on_top`・`set_shortcut` で変える。設定画面が古い値を送っても、
+/// ほかの場所で変えた値を戻さないため。Q-028・Q-030）。
 pub fn merge_settings(current: &Settings, requested: Settings) -> (Settings, Vec<SettingsError>) {
     let mut next = Settings {
         save_dir: current.save_dir.clone(),
         window_size: current.window_size,
+        always_on_top: current.always_on_top,
+        hotkey: current.hotkey.clone(),
+        shortcuts: current.shortcuts.clone(),
         ..requested
     };
     let errors = next.validate().err().unwrap_or_default();
@@ -101,7 +260,6 @@ pub fn merge_settings(current: &Settings, requested: Settings) -> (Settings, Vec
             "version" => next.version = current.version,
             "theme" => next.theme.clone_from(&current.theme),
             "appearance" => next.appearance = current.appearance,
-            "hotkey" => next.hotkey.clone_from(&current.hotkey),
             "fontSize" => next.font_size = current.font_size,
             "fontFamily" => next.font_family.clone_from(&current.font_family),
             "fontColor" => next.font_color.clone_from(&current.font_color),
@@ -163,7 +321,7 @@ pub fn update_settings<R: Runtime>(
         let prev = std::mem::replace(&mut *cur, next.clone());
         (next, errors, prev)
     };
-    state.persist_settings(&next);
+    state.persist_settings();
 
     let hotkey_registered = if next.hotkey != prev.hotkey {
         shortcut::register(&app, &next.hotkey).registered
@@ -226,7 +384,7 @@ pub fn apply_save_dir<R: Runtime>(
         };
         s.clone()
     };
-    state.persist_settings(&next);
+    state.persist_settings();
     let _ = app.emit("settings-changed", &next);
     Ok(text)
 }
@@ -249,19 +407,61 @@ mod tests {
         let requested = Settings {
             font_size: 99,
             opacity: 50,
-            hotkey: "Super+L".into(),
+            font_color: "red".into(),
             save_dir: None,
             ..Settings::default()
         };
         let (next, errors) = merge_settings(&current, requested);
         assert_eq!(next.font_size, current.font_size);
-        assert_eq!(next.hotkey, current.hotkey);
+        assert_eq!(next.font_color, current.font_color);
         assert_eq!(next.opacity, 50);
         assert_eq!(next.save_dir.as_deref(), Some(dir.as_str()));
         let fields: Vec<_> = errors.iter().map(|e| e.field).collect();
         assert!(fields.contains(&"fontSize"));
-        assert!(fields.contains(&"hotkey"));
+        assert!(fields.contains(&"fontColor"));
         assert!(next.validate().is_ok());
+    }
+
+    #[test]
+    fn always_on_top_is_not_changed_by_the_settings_form() {
+        let current = Settings {
+            always_on_top: false,
+            ..Settings::default()
+        };
+        let requested = Settings {
+            always_on_top: true,
+            opacity: 60,
+            ..Settings::default()
+        };
+        let (next, errors) = merge_settings(&current, requested);
+        assert!(errors.is_empty());
+        assert!(!next.always_on_top);
+        assert_eq!(next.opacity, 60);
+    }
+
+    #[test]
+    fn keys_are_not_changed_by_the_settings_form() {
+        // 設定画面が古いキーを送っても、ショートカットキーのウィンドウで変えたキーを戻さない（Q-030）
+        let mut current = Settings::default();
+        current
+            .assign_shortcut(Target::Visibility, "Ctrl+Alt+M")
+            .unwrap();
+        current
+            .assign_shortcut(
+                Target::Memo(pin_memo_core::shortcuts::Action::FontLarger),
+                "Ctrl+Alt+=",
+            )
+            .unwrap();
+        let requested = Settings {
+            hotkey: "Super+L".into(),
+            font_size: 20,
+            ..Settings::default()
+        };
+        let (next, errors) = merge_settings(&current, requested);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(next.hotkey, "Ctrl+Alt+M");
+        assert_eq!(next.shortcuts, current.shortcuts);
+        assert_eq!(next.font_size, 20);
     }
 
     #[test]

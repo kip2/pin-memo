@@ -101,7 +101,14 @@ describe('メモの画面の組み立て（Q-027）', () => {
     expect(notice?.hasAttribute('hidden')).toBe(false);
     // 保存の状態 → 知らせ → 文字数 → 版 の順に並べる
     const ids = [...(doc.querySelector('footer.status')?.children ?? [])].map((e) => e.id);
-    expect(ids).toEqual(['open-settings', 'save-state', 'notice', 'char-count', 'app-version']);
+    expect(ids).toEqual([
+      'open-settings',
+      'always-on-top',
+      'save-state',
+      'notice',
+      'char-count',
+      'app-version',
+    ]);
     expect(rulesFor('.status__notice')).toMatch(/flex:\s*1 1 auto/);
     expect(rulesFor('.status__notice')).toMatch(/text-overflow:\s*ellipsis/);
     expect(rulesFor('.status__state')).toMatch(/flex:\s*0 0 auto/);
@@ -143,6 +150,8 @@ interface StatusView extends MemoView {
   notice: string | null;
   /** 知らせが保存の状態を隠すか */
   stateHidden: boolean;
+  /** 最前面のピンに渡した状態（渡した順） */
+  pins: { on: boolean; keys: string }[];
 }
 
 function statusView(): StatusView {
@@ -152,6 +161,8 @@ function statusView(): StatusView {
     version: undefined,
     notice: null,
     stateHidden: false,
+    pins: [],
+    setAlwaysOnTop: (on, keys) => void v.pins.push({ on, keys }),
     setText: () => {},
     setHotkeyLabel: () => {},
     setNotice: (n, hide) => {
@@ -160,6 +171,7 @@ function statusView(): StatusView {
     },
     applyStyle: () => {},
     setReadOnly: () => {},
+    insertText: () => {},
     setSaveState: (s) => void v.states.push(s),
     setCharCount: (n) => {
       v.count = n;
@@ -336,5 +348,66 @@ describe('ステータスバーの動き（Q-027）', () => {
     await flushMicrotasks();
     expect(unchanged).toBe(1);
     expect(sent).toEqual(['b']);
+  });
+});
+
+describe('最前面のピン（Q-028）', () => {
+  it('ピンは歯車のすぐ右のボタンで、ドラッグの領域にせず、説明（title・aria-label）と押した状態を持つ', () => {
+    const doc = memoDom();
+    const pin = doc.getElementById('always-on-top');
+    expect(pin?.tagName).toBe('BUTTON');
+    expect(pin?.closest('footer.status')).not.toBeNull();
+    expect(pin?.previousElementSibling?.id).toBe('open-settings');
+    expect(pin?.hasAttribute('data-tauri-drag-region')).toBe(false);
+    expect(pin?.getAttribute('aria-label')).toMatch(/常に最前面/);
+    expect(pin?.getAttribute('title')).toMatch(/常に最前面/);
+    expect(pin?.getAttribute('aria-pressed')).toBe('false');
+    expect(pin?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    // ステータスバーそのものはドラッグできるまま
+    expect(doc.querySelector('footer.status')?.hasAttribute('data-tauri-drag-region')).toBe(true);
+  });
+
+  it('最前面のときは塗りつぶし、そうでないときは薄くする', () => {
+    expect(rulesFor('.status__pin[aria-pressed="true"] svg')).toMatch(/fill:\s*currentColor/);
+    expect(rulesFor('.status__pin svg')).toMatch(/fill:\s*none/);
+    expect(rulesFor('.status__pin[aria-pressed="false"]')).toMatch(/opacity:\s*0\.4/);
+  });
+
+  it('起動: 設定の「常に最前面」と切り替えのキーを出す', async () => {
+    const { view } = await startedStatus('あ', (b) => {
+      b.settings = { ...b.settings, alwaysOnTop: false };
+    });
+    expect(view.pins.at(-1)).toEqual({ on: false, keys: 'Ctrl+Alt+T' });
+  });
+
+  it('always-on-top-changed に追随し、同じ状態の知らせでは描き直さない', async () => {
+    const { view, backend } = await startedStatus();
+    expect(view.pins.at(-1)?.on).toBe(true);
+    const n = view.pins.length;
+    await backend.emit('always-on-top-changed', false);
+    expect(view.pins.at(-1)?.on).toBe(false);
+    expect(view.pins.length).toBe(n + 1);
+    // 同じ値の settings-changed が後から届いても描き直さない
+    await backend.emit('settings-changed', { ...backend.settings, alwaysOnTop: false });
+    expect(view.pins.length).toBe(n + 1);
+    await backend.emit('always-on-top-changed', true);
+    expect(view.pins.at(-1)?.on).toBe(true);
+  });
+
+  it('ピンを押すと切り替えを頼む。失敗しても投げない', async () => {
+    const { c, backend } = await startedStatus();
+    await c.toggleAlwaysOnTop();
+    expect(backend.toggles).toEqual(['alwaysOnTop']);
+    backend.toggleAlwaysOnTop = () => Promise.reject(new Error('だめ'));
+    await expect(c.toggleAlwaysOnTop()).resolves.toBeUndefined();
+  });
+
+  it('切り替えのキーを変えると、ピンの説明のキーも変わる', async () => {
+    const { view, backend } = await startedStatus();
+    await backend.emit('settings-changed', {
+      ...backend.settings,
+      shortcuts: { ...backend.settings.shortcuts, alwaysOnTop: 'Ctrl+Alt+P' },
+    });
+    expect(view.pins.at(-1)).toEqual({ on: true, keys: 'Ctrl+Alt+P' });
   });
 });

@@ -1,4 +1,4 @@
-//! 設定の型・既定値・検証（F-006、F-007、F-009、F-013〜F-016）。
+//! 設定の型・既定値・検証（F-006、F-007、F-009、F-013〜F-016、F-018・F-019）。
 //!
 //! 読み込みは寛容に行う。JSON として読めなければ全部を既定値に、読めれば項目ごとに
 //! 確かめて、外れた項目だけ既定値にする。どんな入力でも落ちない。詳細設計 4.2。
@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::shortcuts::{AssignError, Shortcuts, Target};
 use crate::{hotkey, theme};
 
 /// 設定ファイルの形の版。
@@ -27,6 +28,10 @@ pub const FONT_FAMILY_MAX_CHARS: usize = 64;
 pub const SYSTEM_FONT: &str = "system";
 /// 文字の色を「テーマに合わせる」とする値（F-016）。
 pub const FONT_COLOR_THEME: &str = "theme";
+/// 文字の大きさの既定（「元の大きさ」のキーで戻す大きさ。Q-030）。
+pub const DEFAULT_FONT_SIZE: u32 = 14;
+/// 透明度のキーで変える幅（%。Q-030）。
+pub const OPACITY_STEP: u32 = 10;
 
 /// 表示モード（F-014）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -89,7 +94,11 @@ pub struct Settings {
     pub font_color: String,
     pub opacity: u32,
     pub autostart: bool,
+    /// メモのウィンドウを常に最前面に置くか（F-002。Q-028）
+    pub always_on_top: bool,
     pub window_size: WindowSize,
+    /// メモの中で効くキー（F-018・F-019。Q-030）
+    pub shortcuts: Shortcuts,
 }
 
 impl Default for Settings {
@@ -100,18 +109,47 @@ impl Default for Settings {
             appearance: Appearance::System,
             hotkey: hotkey::DEFAULT_HOTKEY.to_string(),
             save_dir: None,
-            font_size: 14,
+            font_size: DEFAULT_FONT_SIZE,
             font_family: SYSTEM_FONT.to_string(),
             font_color: FONT_COLOR_THEME.to_string(),
             opacity: 100,
             autostart: false,
+            always_on_top: true,
             window_size: WindowSize::DEFAULT,
+            shortcuts: Shortcuts::default(),
         }
     }
 }
 
+/// メモの中のキーで設定を一歩変える操作（Q-030）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Step {
+    FontLarger,
+    FontSmaller,
+    FontReset,
+    OpacityUp,
+    OpacityDown,
+    /// 今メモに出ている配色の反対（ライトかダーク）にする
+    ToggleScheme,
+}
+
+impl Step {
+    /// IPC の名前（操作の ID と同じ）から。
+    pub fn from_id(id: &str) -> Option<Step> {
+        Some(match id {
+            "fontLarger" => Step::FontLarger,
+            "fontSmaller" => Step::FontSmaller,
+            "fontReset" => Step::FontReset,
+            "opacityUp" => Step::OpacityUp,
+            "opacityDown" => Step::OpacityDown,
+            "toggleScheme" => Step::ToggleScheme,
+            _ => return None,
+        })
+    }
+}
+
 /// 設定の項目の名前（JSON のキー）。
-pub const FIELDS: [&str; 11] = [
+pub const FIELDS: [&str; 13] = [
     "version",
     "theme",
     "appearance",
@@ -122,7 +160,9 @@ pub const FIELDS: [&str; 11] = [
     "fontColor",
     "opacity",
     "autostart",
+    "alwaysOnTop",
     "windowSize",
+    "shortcuts",
 ];
 
 /// 検証で見つかった問題。
@@ -239,12 +279,23 @@ impl Settings {
             Some(b) => s.autostart = b,
             None => warn("autostart"),
         }
+        // Q-028 より前の settings.json にはない（既定の「最前面」に落ちる。今までと同じ動き）
+        match map.get("alwaysOnTop").and_then(Value::as_bool) {
+            Some(b) => s.always_on_top = b,
+            None => warn("alwaysOnTop"),
+        }
         match map
             .get("windowSize")
             .and_then(|v| serde_json::from_value::<WindowSize>(v.clone()).ok())
         {
             Some(ws) if ws.is_valid() => s.window_size = ws,
             _ => warn("windowSize"),
+        }
+        // Q-030 より前の settings.json にはない（全部を既定のキーにする）。表示・非表示のキーを先に読んでおく
+        let (shortcuts, changed) = Shortcuts::from_value_lenient(map.get("shortcuts"), &s.hotkey);
+        s.shortcuts = shortcuts;
+        if changed {
+            warn("shortcuts");
         }
         (s, warnings)
     }
@@ -314,11 +365,77 @@ impl Settings {
                 ),
             );
         }
+        if let Err(m) = self.shortcuts.validate(&self.hotkey) {
+            err("shortcuts", m);
+        }
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
         }
+    }
+
+    /// メモの中のキーで設定を一歩変える（Q-030）。範囲の端では変えない。変わったら `true`。
+    /// `os_dark` は OS がダークか（表示モードが「システム」のときの今の配色を決める）。
+    pub fn apply_step(&mut self, step: Step, os_dark: bool) -> bool {
+        let before = (self.font_size, self.opacity, self.appearance);
+        let (lo, hi) = (*FONT_SIZE_RANGE.start(), *FONT_SIZE_RANGE.end());
+        let (olo, ohi) = (*OPACITY_RANGE.start(), *OPACITY_RANGE.end());
+        match step {
+            Step::FontLarger => self.font_size = (self.font_size.saturating_add(1)).clamp(lo, hi),
+            Step::FontSmaller => self.font_size = (self.font_size.saturating_sub(1)).clamp(lo, hi),
+            Step::FontReset => self.font_size = DEFAULT_FONT_SIZE,
+            Step::OpacityUp => {
+                self.opacity = (self.opacity.saturating_add(OPACITY_STEP)).clamp(olo, ohi)
+            }
+            Step::OpacityDown => {
+                self.opacity = (self.opacity.saturating_sub(OPACITY_STEP)).clamp(olo, ohi)
+            }
+            Step::ToggleScheme => {
+                let dark_now = match self.appearance {
+                    Appearance::System => os_dark,
+                    Appearance::Light => false,
+                    Appearance::Dark => true,
+                };
+                self.appearance = if dark_now {
+                    Appearance::Light
+                } else {
+                    Appearance::Dark
+                };
+            }
+        }
+        before != (self.font_size, self.opacity, self.appearance)
+    }
+
+    /// ショートカットキーのウィンドウでキーを変える（Q-030）。ぶつかる・使えないキーなら変えない。
+    /// 表示・非表示のキーは `hotkey` に、メモの中のキーは `shortcuts` に入れる。正規化したキーを返す。
+    pub fn assign_shortcut(&mut self, target: Target, keys: &str) -> Result<String, AssignError> {
+        match target {
+            Target::Visibility => {
+                let n = hotkey::normalize(keys).map_err(AssignError::Invalid)?;
+                if let Some(with) = self.shortcuts.user_of(&n, "", Target::Visibility) {
+                    return Err(AssignError::Conflict { keys: n, with });
+                }
+                self.hotkey = n.clone();
+                Ok(n)
+            }
+            Target::Memo(a) => self.shortcuts.assign(a, keys, &self.hotkey),
+        }
+    }
+
+    /// 1 つを既定のキーに戻す（ぶつかれば戻さない）。
+    pub fn reset_shortcut(&mut self, target: Target) -> Result<String, AssignError> {
+        let keys = match target {
+            Target::Visibility => hotkey::DEFAULT_HOTKEY,
+            Target::Memo(a) => a.default_keys(),
+        };
+        self.assign_shortcut(target, keys)
+    }
+
+    /// 表示・非表示のキーとメモの中のキーを、全部既定に戻す。
+    pub fn reset_all_shortcuts(&mut self) {
+        self.hotkey = hotkey::DEFAULT_HOTKEY.to_string();
+        self.shortcuts = Shortcuts::default();
     }
 
     /// キーの文字列を正規化した形にする（解釈できなければそのまま）。
@@ -352,6 +469,7 @@ mod tests {
         assert_eq!(s.save_dir, None);
         assert_eq!(s.opacity, 100);
         assert!(!s.autostart);
+        assert!(s.always_on_top);
         assert_eq!(s.validate(), Ok(()));
     }
 
@@ -387,7 +505,8 @@ mod tests {
         let text = r#"{
             "version": 1, "theme": "nord", "appearance": "neon", "hotkey": "Super+L",
             "saveDir": "relative/dir", "fontSize": 99, "fontFamily": "x;y", "fontColor": "red",
-            "opacity": 10, "autostart": "yes", "windowSize": {"width": 50, "height": 300}
+            "opacity": 10, "autostart": "yes", "alwaysOnTop": "no",
+            "windowSize": {"width": 50, "height": 300}
         }"#;
         let (s, w) = Settings::from_json_lenient(text);
         assert_eq!(s.theme, "nord");
@@ -400,8 +519,9 @@ mod tests {
         assert_eq!(s.font_color, d.font_color);
         assert_eq!(s.opacity, d.opacity);
         assert_eq!(s.autostart, d.autostart);
+        assert_eq!(s.always_on_top, d.always_on_top);
         assert_eq!(s.window_size, d.window_size);
-        assert_eq!(w.len(), 9, "{w:?}");
+        assert_eq!(w.len(), 11, "{w:?}");
         assert!(!w.contains(&LoadWarning::Field("theme")));
     }
 
@@ -527,7 +647,45 @@ mod tests {
         assert_eq!(s.theme, "nord");
         assert_eq!(s.font_size, 16);
         assert_eq!(s.opacity, 80);
-        assert_eq!(w, vec![LoadWarning::Field("fontColor")]);
+        assert_eq!(
+            w,
+            vec![
+                LoadWarning::Field("fontColor"),
+                LoadWarning::Field("alwaysOnTop"),
+                LoadWarning::Field("shortcuts")
+            ]
+        );
+    }
+
+    #[test]
+    fn old_settings_without_always_on_top_stay_on_top() {
+        // Q-028 より前の settings.json（alwaysOnTop がない）は、今までどおり最前面にする
+        let mut v: Value = serde_json::from_str(&Settings::default().to_json()).unwrap();
+        v["opacity"] = serde_json::json!(70);
+        v.as_object_mut().unwrap().remove("alwaysOnTop");
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert!(s.always_on_top);
+        assert_eq!(s.opacity, 70);
+        assert_eq!(w, vec![LoadWarning::Field("alwaysOnTop")]);
+    }
+
+    #[test]
+    fn always_on_top_is_read() {
+        let mut v: Value = serde_json::from_str(&Settings::default().to_json()).unwrap();
+        v["alwaysOnTop"] = Value::Bool(false);
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert!(!s.always_on_top);
+        assert!(w.is_empty(), "{w:?}");
+        for bad in [
+            serde_json::json!("false"),
+            serde_json::json!(0),
+            serde_json::json!(null),
+        ] {
+            v["alwaysOnTop"] = bad.clone();
+            let (s, w) = Settings::from_json_lenient(&v.to_string());
+            assert!(s.always_on_top, "{bad}");
+            assert_eq!(w, vec![LoadWarning::Field("alwaysOnTop")], "{bad}");
+        }
     }
 
     #[test]
@@ -577,6 +735,133 @@ mod tests {
         };
         assert_eq!(s.validate(), Ok(()));
         assert_eq!(s.normalized().font_color, "#abcdef");
+    }
+
+    #[test]
+    fn old_settings_without_shortcuts_get_default_keys() {
+        // Q-030 より前の settings.json（shortcuts がない）
+        let mut v: Value = serde_json::from_str(&Settings::default().to_json()).unwrap();
+        v.as_object_mut().unwrap().remove("shortcuts");
+        v["fontSize"] = serde_json::json!(20);
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert_eq!(s.shortcuts, Shortcuts::default());
+        assert_eq!(s.font_size, 20);
+        assert_eq!(w, vec![LoadWarning::Field("shortcuts")]);
+    }
+
+    #[test]
+    fn shortcuts_that_hit_the_global_hotkey_become_none() {
+        // 前の版では表示・非表示のキーに Ctrl+Alt+T を選べた
+        let mut v: Value = serde_json::from_str(&Settings::default().to_json()).unwrap();
+        v["hotkey"] = Value::String("Ctrl+Alt+T".into());
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert_eq!(s.hotkey, "Ctrl+Alt+T");
+        assert_eq!(s.shortcuts.get(crate::shortcuts::Action::AlwaysOnTop), "");
+        assert_eq!(w, vec![LoadWarning::Field("shortcuts")]);
+        assert_eq!(s.validate(), Ok(()));
+    }
+
+    #[test]
+    fn steps_stay_in_range() {
+        let mut s = Settings::default();
+        assert!(s.apply_step(Step::FontLarger, false));
+        assert_eq!(s.font_size, 15);
+        assert!(s.apply_step(Step::FontReset, false));
+        assert_eq!(s.font_size, DEFAULT_FONT_SIZE);
+        assert!(!s.apply_step(Step::FontReset, false));
+        s.font_size = 32;
+        assert!(!s.apply_step(Step::FontLarger, false));
+        s.font_size = 10;
+        assert!(!s.apply_step(Step::FontSmaller, false));
+        assert_eq!(s.font_size, 10);
+
+        s.opacity = 95;
+        assert!(s.apply_step(Step::OpacityUp, false));
+        assert_eq!(s.opacity, 100);
+        assert!(!s.apply_step(Step::OpacityUp, false));
+        s.opacity = 35;
+        assert!(s.apply_step(Step::OpacityDown, false));
+        assert_eq!(s.opacity, 30);
+        assert!(!s.apply_step(Step::OpacityDown, false));
+        s.opacity = 80;
+        s.apply_step(Step::OpacityDown, false);
+        assert_eq!(s.opacity, 70);
+        assert_eq!(s.validate(), Ok(()));
+    }
+
+    #[test]
+    fn toggle_scheme_flips_what_is_shown() {
+        let mut s = Settings::default();
+        s.apply_step(Step::ToggleScheme, true);
+        assert_eq!(s.appearance, Appearance::Light);
+        s.apply_step(Step::ToggleScheme, true);
+        assert_eq!(s.appearance, Appearance::Dark);
+        s.appearance = Appearance::System;
+        s.apply_step(Step::ToggleScheme, false);
+        assert_eq!(s.appearance, Appearance::Dark);
+    }
+
+    #[test]
+    fn step_ids() {
+        for (id, st) in [
+            ("fontLarger", Step::FontLarger),
+            ("fontSmaller", Step::FontSmaller),
+            ("fontReset", Step::FontReset),
+            ("opacityUp", Step::OpacityUp),
+            ("opacityDown", Step::OpacityDown),
+            ("toggleScheme", Step::ToggleScheme),
+        ] {
+            assert_eq!(Step::from_id(id), Some(st));
+        }
+        assert_eq!(Step::from_id("insertDate"), None);
+    }
+
+    #[test]
+    fn assign_and_reset_shortcuts() {
+        use crate::shortcuts::{Action, Target};
+        let mut s = Settings::default();
+        // 表示・非表示のキーは、メモの中のキーとぶつかれば変えない
+        let e = s
+            .assign_shortcut(Target::Visibility, "Ctrl+Alt+T")
+            .unwrap_err();
+        assert!(matches!(e, AssignError::Conflict { .. }));
+        assert_eq!(s.hotkey, hotkey::DEFAULT_HOTKEY);
+        // 表示・非表示のキーに記号は使えない
+        assert!(matches!(
+            s.assign_shortcut(Target::Visibility, "Ctrl+="),
+            Err(AssignError::Invalid(_))
+        ));
+        assert_eq!(
+            s.assign_shortcut(Target::Visibility, "ctrl+alt+m")
+                .as_deref(),
+            Ok("Ctrl+Alt+M")
+        );
+        assert_eq!(s.hotkey, "Ctrl+Alt+M");
+        // メモの中のキーは、表示・非表示のキーとぶつかれば変えない
+        let e = s
+            .assign_shortcut(Target::Memo(Action::FontLarger), "Ctrl+Alt+M")
+            .unwrap_err();
+        assert_eq!(
+            e,
+            AssignError::Conflict {
+                keys: "Ctrl+Alt+M".into(),
+                with: Target::Visibility
+            }
+        );
+        s.assign_shortcut(Target::Memo(Action::AlwaysOnTop), "Ctrl+Alt+P")
+            .unwrap();
+        s.assign_shortcut(Target::Memo(Action::HideMemo), "Ctrl+Alt+T")
+            .unwrap();
+        // 既定に戻そうとしても、既定のキーを使っていればぶつかる
+        assert!(s.reset_shortcut(Target::Memo(Action::AlwaysOnTop)).is_err());
+        assert_eq!(s.validate(), Ok(()));
+        s.reset_all_shortcuts();
+        assert_eq!(s.hotkey, hotkey::DEFAULT_HOTKEY);
+        assert_eq!(s.shortcuts, Shortcuts::default());
+        assert_eq!(
+            s.reset_shortcut(Target::Visibility).as_deref(),
+            Ok(hotkey::DEFAULT_HOTKEY)
+        );
     }
 
     #[test]

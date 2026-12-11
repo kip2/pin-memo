@@ -27,6 +27,10 @@ export interface Scene {
   /** 本文にフォーカスを残すか（false なら起動のあとで外す） */
   focus: boolean;
   notice: NoticeKind;
+  /** ショートカットキーのウィンドウ: 入力モードにする行の ID（Q-030） */
+  capture: string | null;
+  /** 入力モードで押すキー（`Ctrl+Alt+T` の形。修飾キーだけなら `Ctrl+` のように + で終える） */
+  press: string | null;
   /**
    * 起動のあとで設定画面で行う操作（sceneHooks.ts）。`font:<値>`（文字の色の選択欄）・
    * `theme:<ID>`（メモの色）・`mode:<system|light|dark>`（表示モード）を順に行う。
@@ -47,7 +51,9 @@ const NOTICES: readonly NoticeKind[] = ['none', 'hotkey', 'load', 'save'];
  * 引数: theme（テーマの ID）・appearance（system / light / dark）・fontColor（theme か #rrggbb）・
  * fontSize・text（本文）・lines（本文を n 行の見本にする）・focus（1 / 0）・
  * notice（none / hotkey / load / save）・type（1 なら起動のあと打ったことにする）・
- * save（ok / hang）・scroll（top / end）・steps（設定画面での操作。カンマ区切り）。
+ * save（ok / hang）・scroll（top / end）・steps（設定画面での操作。カンマ区切り）・
+ * onTop（1 / 0。常に最前面か。既定は 1。Q-028）・
+ * capture（ショートカットキーのウィンドウで入力モードにする行の ID）・press（そのとき押すキー）。
  */
 export function readScene(search: string): Scene {
   const p = new URLSearchParams(search);
@@ -60,12 +66,15 @@ export function readScene(search: string): Scene {
     appearance,
     fontColor: p.get('fontColor') ?? DEFAULT_SETTINGS.fontColor,
     fontSize: Number.isFinite(fontSize) ? fontSize : DEFAULT_SETTINGS.fontSize,
+    alwaysOnTop: p.get('onTop') !== '0',
   };
   return {
     settings,
     text: p.get('text') ?? (lines > 0 ? longText(lines) : SAMPLE_TEXT),
     focus: p.get('focus') !== '0',
     notice: NOTICES.find((n) => n === p.get('notice')) ?? 'none',
+    capture: p.get('capture'),
+    press: p.get('press'),
     steps: (p.get('steps') ?? '').split(',').filter((x) => x !== ''),
     type: p.get('type') === '1',
     save: p.get('save') === 'hang' ? 'hang' : 'ok',
