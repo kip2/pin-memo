@@ -45,7 +45,8 @@
       "gh run view *",
       "gh issue view *",
       "orca worktree *",
-      "orca orchestration *"
+      "orca orchestration *",
+      "orca chat rename *"
     ],
     "network": {
       "allowedDomains": [

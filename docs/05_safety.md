@@ -278,6 +278,7 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - `gh issue view *`
 - `orca worktree *`
 - `orca orchestration *`
+- `orca chat rename *`
 
 <!-- END:rules -->
 
