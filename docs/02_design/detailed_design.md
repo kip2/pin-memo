@@ -18,6 +18,10 @@ pin-memo/
 ├── vite.config.ts           # Vite と Vitest の設定
 ├── stryker.config.json      # StrykerJS（ミューテーション、画面側）
 ├── deny.toml                # cargo-deny の設定
+├── about.toml               # cargo-about の設定（許可するライセンスは deny.toml と同じ。Q-033）
+├── about.hbs                # cargo-about のテンプレート（THIRD_PARTY_LICENSES.md の Rust の部分）
+├── THIRD_PARTY_NOTICES.md   # テーマの出典・著作権表示・ライセンスの本文（インストール先に入る）
+├── THIRD_PARTY_LICENSES.md  # 依存のライセンスの本文の一覧（scripts/gen-third-party-licenses.sh で作る。インストール先に入る）
 ├── themes.json              # テーマの配色（画面と core が同じものを読む。唯一の出どころ）
 ├── index.html               # メモウィンドウ
 ├── settings.html            # 設定ウィンドウ
@@ -85,6 +89,7 @@ pin-memo/
 ├── scripts/release-notes.sh # Release の本文を CHANGELOG（なければ changes/）から作る（release.yml の release）
 ├── scripts/gen-qa-index.sh  # Q&A の一覧 docs/04_qa_log.md を docs/qa/ から作る（--check は CI の docs）
 ├── scripts/collect-changes.sh # 変更履歴のかけら changes/*.md をリリースのときに CHANGELOG.md へまとめる
+├── scripts/gen-third-party-licenses.sh # THIRD_PARTY_LICENSES.md を作る（--check は CI の audit と release.yml の verify）
 ├── changes/                 # 未リリースの変更履歴（PR ごとに 1 ファイル）
 ├── .github/workflows/       # ci.yml、mutation.yml、release.yml
 └── docs/                    # ドキュメント（Q&A ログは docs/qa/ に 1 件 1 ファイル、一覧は 04_qa_log.md）

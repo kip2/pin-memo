@@ -65,7 +65,8 @@
     "targets": ["nsis"],
     "licenseFile": "../LICENSE",
     "resources": {
-      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md"
     },
     "icon": [
       "icons/32x32.png",

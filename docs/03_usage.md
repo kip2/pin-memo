@@ -82,7 +82,21 @@ gh pr create --base develop --fill
   - 設定画面を開いたままメモの中のキーで文字の大きさなどを変えても、設定画面の表示が合わせて変わり、設定画面の古い値で戻ることはない（設定画面は変えた項目だけを保存する。Q-029・Q-030）。
   - Nord と Osaka Jade はダークだけのテーマで、表示モードにかかわらずダークで出る。
 - 終了: トレイの右クリック →「終了」。メモウィンドウに閉じるボタンはない。
+- 2 つ目を起動しようとすると、今のメモが手前に出る（メモが 2 枚にならない）。
 - 保存先: 既定はアプリのデータフォルダ（Windows は `%APPDATA%\com.pinmemo.app\memo.txt`）。設定は `%APPDATA%\com.pinmemo.app\settings.json`。
+  - `%APPDATA%` は、ふつう `C:\Users\<ユーザー名>\AppData\Roaming`。エクスプローラーのアドレス欄に `%APPDATA%\com.pinmemo.app` と入れると開ける。
+  - 設定の「保存先」でメモの保存先（OneDrive のフォルダなど）を変えても、設定ファイルの場所は変わらない。
+- 動作環境: Windows 10 / 11（64 ビット）。Microsoft Edge WebView2 ランタイムが要る（Windows 11 には最初から入っている。無いときはインストーラーがインターネットから取得して入れる）。
+- インストールの細かいこと（README の「入れ方」の補足）:
+  - 管理者の権限は要らない（使っている人のアカウントにだけ入る）。途中でライセンス（MIT）の画面が出る。
+  - Releases ページに何も無いときは、まだ配布できる版を出していない。
+  - ファイルが壊れていないか確かめるには、PowerShell で `Get-FileHash .\pin-memo_<版>_x64-setup.exe -Algorithm SHA256` を流し、同じ Release の Assets にある `SHA256SUMS.txt` の、同じファイル名の行の値と比べる（大文字・小文字は問わない）。
+- アンインストールの細かいこと（README の「アンインストール」の補足。Q-021）:
+  - アンインストーラーの確認画面に「アプリケーションデータを削除する」（英語の画面では「Delete the application data」）というチェックがある。画面は Windows の表示言語に合わせて日本語か英語で出る。
+  - チェックを入れない（最初の状態）: メモと設定（`%APPDATA%\com.pinmemo.app`）は残る。
+  - チェックを入れる: `%APPDATA%\com.pinmemo.app` をフォルダごと消す。画面の表示に使う WebView2 のデータ（`%LOCALAPPDATA%\com.pinmemo.app`）も消える。
+  - メモの保存先を別のフォルダに変えていた場合、そのメモはどちらでも残る。
+  - 「Windows の起動時に起動する」の登録は、アンインストールのときに消える。
 
 ### 5.2 開発のしかた
 
@@ -289,6 +303,7 @@ scripts/tlc.sh            # spec/AutoSave.tla を spec/AutoSave.cfg で調べる
    ```
 5. **Actions を確かめる**: GitHub の「Actions」→「Release」で、`verify` → `build-windows` → `release` の順に緑になるのを待つ（組み立てに 15〜30 分ほど）。`gh run list --workflow release.yml` でも見られる。
    - `verify` で落ちたら、ログの「NG:」の行を読む（タグの形・版の食い違い・main に含まれない）。直したらタグを付け直す（次の 8.3）。
+   - `verify` で「THIRD_PARTY_LICENSES.md が古い」と出たら、依存のライセンスの一覧が今の依存と食い違っている。作業ブランチで `bash scripts/gen-third-party-licenses.sh` を流してコミットし、PR で develop に取り込む（正式リリースなら develop → main の PR でも取り込む）。それからタグを付け直す（8.3）。
 6. **ダウンロードする**: GitHub の「Releases」に `v0.1.0-rc.1`（プレリリースの印つき）ができる。`pin-memo_0.1.0_x64-setup.exe` と `SHA256SUMS.txt` を Windows の実機に落とす。
    - rc でも、ファイル名とアプリの中の版（「アプリと機能」の表示も）は `0.1.0` のまま。どの rc かは、Release のページ（タグ名）と `SHA256SUMS.txt` のハッシュで見分ける。
 7. **ハッシュを確かめる**: PowerShell で `Get-FileHash .\pin-memo_0.1.0_x64-setup.exe -Algorithm SHA256` を流し、`SHA256SUMS.txt` の同じファイル名の行と同じか比べる（大文字・小文字は問わない）。
