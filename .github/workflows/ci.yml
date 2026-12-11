@@ -11,7 +11,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [develop, main, "batch/**"] # batch/〜 はまとめ用ブランチ（CLAUDE.md 2 章）
   push:
     branches: [develop, main]
   workflow_dispatch:
@@ -303,6 +303,19 @@ jobs:
           cache: pnpm
       - run: pnpm audit --prod
 
+  # Q&A の一覧（docs/04_qa_log.md）が docs/qa/ の記録と合っているか（Q-031）。
+  # 落ちたら bash scripts/gen-qa-index.sh を流し、docs/04_qa_log.md をコミットする。
+  docs:
+    name: docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Q&A の一覧が最新か
+        run: bash scripts/gen-qa-index.sh --check
+
   secrets:
     name: secrets
     runs-on: ubuntu-24.04
@@ -387,6 +400,7 @@ jobs:
       - secrets
       - tla
       - build-windows
+      - docs
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -4,7 +4,9 @@
 # 使い方: scripts/release-notes.sh <タグ> [CHANGELOG のパス]
 #   例:   scripts/release-notes.sh v0.1.0-rc.1 > notes.md
 #
-# CHANGELOG.md に「## [<版>]」の節があればその中身を使い、なければ「## [Unreleased]」の中身を使う。
+# CHANGELOG.md に「## [<版>]」の節があればその中身を使う。
+# なければ、未リリースの変更のかけら（changes/*.md。scripts/collect-changes.sh --preview でまとめたもの）を使う。
+# かけらもなければ「## [Unreleased]」の中身を使う。
 # そのあとに、SmartScreen の警告と SHA256 の確かめ方を足す。
 set -euo pipefail
 
@@ -31,8 +33,14 @@ section() {
 body="$(section "$version")"
 source_label="CHANGELOG の $version の節"
 if [ -z "$(printf '%s' "$body" | tr -d '[:space:]')" ]; then
-  body="$(section "Unreleased")"
-  source_label="CHANGELOG の [Unreleased] の内容"
+  # rc など、collect-changes.sh でまとめる前のタグ。かけらがあればそれを使う
+  if body="$(bash "$root/scripts/collect-changes.sh" --preview 2>/dev/null)" &&
+    [ -n "$(printf '%s' "$body" | tr -d '[:space:]')" ]; then
+    source_label="changes/ の未リリースの変更"
+  else
+    body="$(section "Unreleased")"
+    source_label="CHANGELOG の [Unreleased] の内容"
+  fi
 fi
 
 cat <<EOF

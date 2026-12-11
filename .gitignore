@@ -42,9 +42,11 @@ spec/states/
 spec/*.tla.out
 e2e/.artifacts/
 
-# 画面のスクリーンショット（scripts/screenshots.mjs。Q-026）
-screenshots/build/
-screenshots/out/
+# 画面のスクリーンショット（scripts/screenshots.mjs。Q-026・Q-031）
+# screenshots/ の中は、仕組みの本体の preview/ のほかは全部無視する
+# （ビルドの build/、既定の出力先 out/、前と後を比べるときの before*/・after*/ など。撮った PNG がワークツリーに残って片付けを止めないように）
+screenshots/*
+!screenshots/preview/
 
 # tauri icon が作るモバイル・ストア用のアイコン（使わない）
 src-tauri/icons/android/

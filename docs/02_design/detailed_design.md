@@ -82,9 +82,12 @@ pin-memo/
 ├── e2e/                     # WebdriverIO + tauri-driver の E2E
 ├── scripts/tlc.sh           # TLC をローカルで流す（tla2tools.jar を版固定・チェックサム確認で取得）
 ├── scripts/check-release-version.sh  # リリースのタグと版の検査（release.yml の verify。ローカルでも流せる）
-├── scripts/release-notes.sh # Release の本文を CHANGELOG から作る（release.yml の release）
+├── scripts/release-notes.sh # Release の本文を CHANGELOG（なければ changes/）から作る（release.yml の release）
+├── scripts/gen-qa-index.sh  # Q&A の一覧 docs/04_qa_log.md を docs/qa/ から作る（--check は CI の docs）
+├── scripts/collect-changes.sh # 変更履歴のかけら changes/*.md をリリースのときに CHANGELOG.md へまとめる
+├── changes/                 # 未リリースの変更履歴（PR ごとに 1 ファイル）
 ├── .github/workflows/       # ci.yml、mutation.yml、release.yml
-└── docs/
+└── docs/                    # ドキュメント（Q&A ログは docs/qa/ に 1 件 1 ファイル、一覧は 04_qa_log.md）
 ```
 
 ビルドの道具（`.cargo-home/`、`.tools/`、`target/`、`node_modules/`、`dist/`）は `.gitignore` に入れる。
@@ -158,7 +161,7 @@ pin-memo/
 - 保存は変えた項目だけ（`settingsSync.ts`。Q-029）: 画面に出している値と違う項目だけを返事待ちにし、`update_settings` の `changed` でその項目だけを変えてもらう。返事待ちの項目は、知らせの値が送った値（返事の `settings` で分かれば、実際に入った値）と同じになるまで、それより前の知らせでは描き直さない。知らせは保存の返事より遅れて届くことがあり（WebView2）、古い知らせで確定済みの欄が巻き戻り、次の保存がその古い値を送っていたため。送るのに失敗したら返事待ちを外し、知らせの値に戻す。 メモの側のキー（`step_setting`）は接続層の鍵の中で今の値から一歩変えて知らせるので、設定画面にとっては外からの変更と同じに扱える。設定画面が同じ項目を保存しても、`changed` に挙げた項目しか変えないので、ほかの項目を古い値で戻さず、同じ項目は後に届いたほうが残る（`tests/settingsSync.test.ts` の性質テストで、設定画面の保存とメモの側のキーを入り混ぜて確かめる。Q-030）。
 - 文字の色の欄: 「テーマに合わせる」・既定の色はすぐ保存する。「自由に選ぶ」は、今メモに出ている文字の色（`displayedFg`）を色の選択欄に入れ、その色をすぐ保存する（今の背景で読める色なので見た目は変わらない。保存しないと、選択欄は「自由に選ぶ」なのに保存は「テーマに合わせる」のままで、メモの色や表示モードを変えると文字の色が追随していた。Q-029）。色の選択欄で色を決めたとき（`change`）にも保存する。フォームに渡す値は、「自由に選ぶ」なら色の選択欄の色（`formFontColor`）。「自由に選ぶ」を選んだあとは、保存後の再描画で既定の色と同じ値になっても選択欄を「自由に選ぶ」のまま保つ（保存が「テーマに合わせる」なら「テーマに合わせる」にする）。表示・非表示のキーは設定画面では変えない（見せるだけ。Q-030）。
 
-メモ画面の見た目（`styles/memo.css`、[Q-023](../04_qa_log.md)・[Q-024](../04_qa_log.md) の案 B「すっきりしたモダン」）:
+メモ画面の見た目（`styles/memo.css`、[Q-023](../qa/Q-023.md)・[Q-024](../qa/Q-024.md) の案 B「すっきりしたモダン」）:
 
 - ウィンドウの縁の枠: `.memo`（ウィンドウ全体の箱）に `border: 1px solid var(--border)` を付ける。`box-sizing: border-box` なので枠は内側に収まり、バー（ドラッグ）と本文の大きさは枠の分だけ縮むだけで、はみ出さない。端のリサイズは OS がウィンドウの外周で判定するので、枠の影響を受けない。
 - 枠の色 `--border` は `borderColor(palette)` = 背景 `bg` を文字色 `fg` の方へ 40%（`BORDER_MIX`）寄せた色。ライトでは背景より暗く、ダークでは背景より明るくなる。全配色で、背景とのコントラスト比 1.5 以上・バーとの 1.4 以上をテストで確かめる。透明度は当てない（背景が透けていても縁が見える）。枠はテーマの `fg` から作り、文字の色（F-016）には従わない（自由に選べる文字の色から作ると、全配色で確かめた枠のコントラストが保てないため。枠はメモの色に属する）。
@@ -463,7 +466,7 @@ sequenceDiagram
 
 ## 8. 性能とメモリ
 
-方針は [基本設計 11 章](basic_design.md)、経緯は [Q-014](../04_qa_log.md)。数値の目標は、実機で計ってから決める（要件の未決事項 2）。
+方針は [基本設計 11 章](basic_design.md)、経緯は [Q-014](../qa/Q-014.md)。数値の目標は、実機で計ってから決める（要件の未決事項 2）。
 
 ### 8.1 入れた削り方
 

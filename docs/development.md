@@ -60,7 +60,7 @@ pnpm tauri build --debug --no-bundle --features e2e   # E2E 用の組み立て�
 
 ### 3.1 CI（GitHub Actions）
 
-- `ci.yml`（develop・main への PR と push）: `lint`、`test-rust`（Linux・Windows）、`test-frontend`、`coverage`、`e2e`（Linux・Windows）、`audit`（cargo-deny、`pnpm audit --prod`）、`secrets`（gitleaks で全履歴）、`tla`、`build-windows`（インストーラーを作って成果物に残す）。すべての結果を `ci-ok` にまとめる。
+- `ci.yml`（develop・main・まとめ用ブランチ `batch/〜` への PR と、develop・main への push）: `lint`、`test-rust`（Linux・Windows）、`test-frontend`、`coverage`、`e2e`（Linux・Windows）、`audit`（cargo-deny、`pnpm audit --prod`）、`secrets`（gitleaks で全履歴）、`tla`、`build-windows`（インストーラーを作って成果物に残す）、`docs`（Q&A の一覧 `docs/04_qa_log.md` が `docs/qa/` と合っているか。`bash scripts/gen-qa-index.sh --check`）。すべての結果を `ci-ok` にまとめる。
 - `mutation.yml`（週 1 回と手動）: cargo-mutants（core）と StrykerJS。結果を成果物に残す。
 - `release.yml`（タグ `v*` の push）: タグと版の検査（`verify`）、Windows のインストーラーと `SHA256SUMS.txt` の組み立て（`build-windows`）、GitHub Release への公開（`release`）。手順は [03_usage.md](03_usage.md) 8 章。
 
@@ -70,14 +70,14 @@ PR を出す前に、画面の見た目を画像で確かめるための仕組�
 
 ```bash
 pnpm screenshots                                      # screenshots/out/ に撮る（node scripts/screenshots.mjs）
-node scripts/screenshots.mjs --out screenshots/before # 出力先を変える（「前と後」を比べるとき）
+node scripts/screenshots.mjs --out screenshots/out/before # 出力先を変える（「前と後」を比べるとき。screenshots/out/ の下にする）
 node scripts/screenshots.mjs --only memo-teal         # 名前に memo-teal を含む場面だけ撮り直す
 node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして撮る
 ```
 
 - 仕組み: プレビュー（`screenshots/preview/`）を、本番とは別の Vite の設定（`screenshots/preview/vite.config.ts`）で `screenshots/build/` に静的にビルドする。この設定は `@tauri-apps/api/core`・`@tauri-apps/api/event`・`@tauri-apps/api/app` を偽物（`fakeCore.ts`・`fakeEvent.ts`・`fakeApp.ts`。版は `package.json` のもの）に差し替え、見本の設定とメモを返す。スクリプトは小さな HTTP サーバーを立て、headless の chromium で場面ごとにページを開いて PNG を撮る。本番のビルド（`pnpm build`・`dist/`）には偽物は入らない。
 - 撮る場面は `scripts/screenshots.mjs` の `SCENES` にある（メモの色 4 つ×ライト・ダーク、人気のテーマ 3 つ、入力中、常に最前面がオフ（ステータスバーのピンが薄い線。ライト・ダーク。Q-028。ほかのメモの場面はオンでピンが塗りつぶし）、知らせ、文字の色、ステータスバーの「保存中…」・読み込めなかったとき・キーの知らせと保存の状態を並べたとき（いちばん狭い幅も）、いちばん狭い幅、長い本文（100 行）の先頭・最後まで、設定のライト・ダーク、設定で文字の色を選んでからメモの色を変えたあと、ショートカットキーのウィンドウ（ふつう・入力モード・修飾キーを押している途中・ぶつかったときの注意 × ライト・ダーク。Q-030））。長い本文の場面（`scrollbars: true`）は、スクロールバーを隠さずに撮る。PNG は 2 倍の解像度で、ウィンドウの外（角丸の外）は透明。大きさは `src-tauri/tauri.conf.json` の初期の大きさ（メモ 320×240、設定 560×600。ショートカットキーのウィンドウは一覧が入るよう 560×800 で撮る。初期は 560×640）。
-- 出力先には `<場面名>.png` と、場面の一覧（名前・説明・ファイル名、撮ったブランチ・コミット）の `index.json` ができる。`screenshots/build/` と `screenshots/out/` は git に入れない。
+- 出力先には `<場面名>.png` と、場面の一覧（名前・説明・ファイル名、撮ったブランチ・コミット）の `index.json` ができる。撮った画像は git に入れない。`.gitignore` で `screenshots/` の中は仕組みの本体の `screenshots/preview/` のほかを全部無視している（`build/`・`out/`、前と後を比べるときの `before*/`・`after*/` など。Q-031）。出力先を変えるときも `screenshots/out/` の下にすると、片付けのときに `screenshots/out/` を 1 つ消せば済む。
 - 場面の引数（プレビューの URL の引数）: `theme`（テーマの ID）、`appearance`（`system`・`light`・`dark`）、`fontColor`（`theme` か `#rrggbb`）、`fontSize`、`text`（本文）、`lines`（本文を n 行の見本にする）、`focus`（`1`・`0`）、`notice`（`none`・`hotkey`・`load`・`save`）、`type`（`1` なら起動のあと打ったことにする）、`save`（`hang` なら保存の要求に返事をせず「保存中…」のまま）、`scroll`（`top`・`end`）、`onTop`（`1`・`0`。常に最前面か。既定は `1`）、`capture`（ショートカットキーのウィンドウで入力モードにする行の ID。例 `fontLarger`）、`press`（そのとき押すキー。例 `Ctrl+Alt+T`。修飾キーだけなら `Ctrl+Alt+`）、`steps`（設定画面で起動のあとに行う操作。カンマ区切りで `font:<値>`・`theme:<ID>`・`mode:<モード>`。偽の `update_settings` は本物と同じく `settings-changed` を送り返すので、保存のあとの再描画まで写る。Q-029）。設定画面のダークは chromium の `--force-dark-mode` で OS のダークの代わりにする。
 - chromium は環境変数 `PIN_MEMO_CHROMIUM` で指定できる。無ければ Playwright の `chrome-headless-shell`、Playwright の chromium、`/usr/bin/chromium` の順に探す。Claude Code のサンドボックスの中では、chromium 本体は起動の仕組み（プロセスのソケット）が止められて落ちるので、`chrome-headless-shell` を使う。
 - **限界**: 本物の WebKitGTK（Linux）・WebView2（Windows）ではなく chromium で描くので、フォント・文字の太さ・角の描き方など細かいところは実機と違うことがある。OS の影やウィンドウの角（Windows 11 の丸め）も写らない。実機での確認は [03_usage.md](03_usage.md) 5.4 の確認リストで行う。
@@ -91,10 +91,12 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 | [02_design/basic_design.md](02_design/basic_design.md) | 基本設計（全体構成・技術選定） |
 | [02_design/detailed_design.md](02_design/detailed_design.md) | 詳細設計（モジュール・データ・処理の流れ） |
 | [03_usage.md](03_usage.md) | 使い方（セットアップ・起動・テストの流し方・運用） |
-| [04_qa_log.md](04_qa_log.md) | Q&A ログ（相談内容と決定事項） |
+| [04_qa_log.md](04_qa_log.md) | Q&A ログの一覧（`scripts/gen-qa-index.sh` で作る。手で編集しない） |
+| [qa/](qa/) | Q&A ログの本体（相談内容と決定事項。1 件 1 ファイル） |
 | [05_safety.md](05_safety.md) | 安全ルールとサンドボックス |
 | [06_themes.md](06_themes.md) | メモの色（テーマ）の配色の出典 |
-| [CHANGELOG.md](../CHANGELOG.md) | 変更履歴 |
+| [CHANGELOG.md](../CHANGELOG.md) | 変更履歴（リリースした版） |
+| [changes/](../changes/) | 未リリースの変更履歴（PR ごとに 1 ファイル。リリースのときに `scripts/collect-changes.sh` で CHANGELOG へまとめる） |
 | [CLAUDE.md](../CLAUDE.md) | Claude Code 向けの作業ルール |
 | [LICENSE](../LICENSE) | pin-memo のライセンス（MIT） |
 | [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | 外部のテーマの出典・ライセンス・著作権者 |
@@ -102,6 +104,24 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 ## 5. ブランチ運用
 
 `main` と `develop` には直接変更せず、`develop` から作業ブランチ（`feature/〜`、`fix/〜`、`docs/〜`）を切って、`develop` への PR で取り込む。PR のレビューとマージの流れは [CLAUDE.md](../CLAUDE.md) 2 章と [03_usage.md](03_usage.md) 2 章。
+
+並行する作業が 2 つ以上あるときは、まとめ用ブランチ `batch/<名前>` を develop から切り、各作業の PR を batch へ向ける。CI が通り、レビューで直すべき指摘がない PR は Claude が batch へマージしてよい。最後に `batch/<名前>` → `develop` の PR を 1 つ作り、それを人がマージする（詳しくは [CLAUDE.md](../CLAUDE.md) の「まとめ用ブランチ」）。
+
+```bash
+git switch -c batch/<名前> origin/develop
+git push -u origin batch/<名前>
+git switch -c feature/<内容> batch/<名前>   # 各作業
+gh pr create --base batch/<名前> --fill
+```
+
+### 記録の書き方（Q&A ログ・変更履歴）
+
+並行する PR が同じファイルに書き足してぶつからないように、記録は 1 件 1 ファイルにする（Q-031）。
+
+| 記録 | 書く場所 | まとめ方 |
+|---|---|---|
+| Q&A ログ | `docs/qa/Q-XXX.md`（1 件 1 ファイル） | `bash scripts/gen-qa-index.sh` で一覧 `docs/04_qa_log.md` を作り直してコミットする。CI（`ci.yml` の `docs`）が `--check` で一覧が最新かを確かめる |
+| 変更履歴 | `changes/<ブランチ名の / を - にしたもの>.md`（PR ごとに 1 ファイル） | リリースのときに `bash scripts/collect-changes.sh <版>` で `CHANGELOG.md` へまとめる（かけらは消える）。`--preview` で未リリースの変更を見られる。まとめる前のタグ（rc など）でも、Release の本文は `scripts/release-notes.sh` が `changes/` から作る |
 
 ## 6. Claude Code の起動方法（安全モード）
 
