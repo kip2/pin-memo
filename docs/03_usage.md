@@ -286,7 +286,7 @@ scripts/tlc.sh            # spec/AutoSave.tla を spec/AutoSave.cfg で調べる
    - `package.json` の `"version"`
    - `src-tauri/tauri.conf.json` の `"version"`
    - ルートの `Cargo.toml` の `[workspace.package]` の `version`（直したあと `cargo build` で `Cargo.lock` も更新して一緒にコミットする）
-   - 正式リリースのときは、`CHANGELOG.md` の `[Unreleased]` を `## [0.1.0] - YYYY-MM-DD` の節に移すと、その節が Release の本文になる（なければ `[Unreleased]` の中身を使う）。
+   - 正式リリースのときは、同じ PR で `bash scripts/collect-changes.sh 0.1.0` を流し、`changes/` のかけらを `CHANGELOG.md` の `## [0.1.0] - YYYY-MM-DD` の節にまとめる（かけらは消える）。その節が Release の本文になる。まとめていないとき（rc など）は `changes/` のかけらをまとめたもの（`bash scripts/collect-changes.sh --preview` と同じ）を、かけらもなければ `[Unreleased]` の中身を使う。
 2. **タグを付けるコミットに切り替える**。
    ```bash
    git switch develop          # 試すとき。正式リリースは main
