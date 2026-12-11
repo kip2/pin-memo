@@ -58,7 +58,7 @@ Windows の「設定」→「アプリ」→「インストールされている
 
 ## ライセンス
 
-[MIT ライセンス](LICENSE)。外部のテーマの出典は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
+[MIT ライセンス](LICENSE)。外部のテーマの出典・ライセンスの本文は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、組み込んでいる依存（Rust の crate・npm のパッケージ）のライセンスは [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)（cargo-about で作成）にあります。どちらもインストール先に入ります。各テーマの配色は元のプロジェクトのライセンスに従って使っており、pin-memo は元のプロジェクトの公式のものではなく、提携もしていません。
 
 ## 開発に参加する人へ
 

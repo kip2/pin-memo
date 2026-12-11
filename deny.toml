@@ -23,6 +23,7 @@ version = 2
 confidence-threshold = 0.93
 # Tauri とその依存（Windows・Linux・macOS の全ターゲット）で実際に使われているもの。
 # 使われなくなったものは cargo deny が license-not-encountered の警告で知らせる。足すときは理由を書く。
+# about.toml（cargo-about。THIRD_PARTY_LICENSES.md を作る）の accepted も同じにする（Q-033）。
 allow = [
     "MIT",
     "MIT-0",
