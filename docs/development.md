@@ -21,6 +21,7 @@ pin-memo の開発者向けの入口。使う人向けの説明は [README.md](.
 | webkit2gtk-4.1 など（Linux だけ） | — | CI の `TAURI_LINUX_DEPS` |
 | Java 11 以上（TLA+ の検査だけ） | CI は 21 | [03_usage.md](03_usage.md) 7 章 |
 | WebKitWebDriver（Linux）・tauri-driver（E2E だけ） | tauri-driver 2.1.0（CI） | CI の `TAURI_DRIVER_VERSION` |
+| cargo-about（第三者のライセンスの一覧を作るときだけ） | 0.9.3 | CI の `CARGO_ABOUT_VERSION`、`scripts/gen-third-party-licenses.sh` |
 
 - 対象 OS は Windows（配布は NSIS のインストーラー）。開発・CI では Linux（`ubuntu-24.04`）でも組み立て・テスト・E2E を流している。
 - 前提ソフトウェアの一覧（Claude Code・サンドボックスまわりを含む）と確認コマンドは [03_usage.md](03_usage.md) 3 章。
@@ -35,7 +36,22 @@ pnpm tauri build --debug --no-bundle --features e2e   # E2E 用の組み立て�
 ```
 
 - ワークスペースなので、成果物は直下の `target/` にできる（インストーラーは `target/release/bundle/nsis/`）。
-- インストーラーには `LICENSE` が入り、ライセンスの画面が出る（`src-tauri/tauri.conf.json` の `bundle.licenseFile`）。`THIRD_PARTY_NOTICES.md` もインストール先に入る（`bundle.resources`）。画面は日本語と英語（`bundle.windows.nsis.languages`）。
+- インストーラーには `LICENSE` が入り、ライセンスの画面が出る（`src-tauri/tauri.conf.json` の `bundle.licenseFile`）。`THIRD_PARTY_NOTICES.md`（テーマの出典とライセンスの本文）と `THIRD_PARTY_LICENSES.md`（依存のライセンスの一覧）もインストール先に入る（`bundle.resources`）。画面は日本語と英語（`bundle.windows.nsis.languages`）。
+
+### 2.1 第三者のライセンスの一覧（THIRD_PARTY_LICENSES.md）
+
+インストーラーで配る物に組み込まれる依存（Rust の crate と、画面に同梱される npm の `dependencies`）のライセンスの本文の一覧。`scripts/gen-third-party-licenses.sh` が作り、git に入れる（手で編集しない。Q-033）。
+
+```bash
+pnpm install                                          # npm の側の一覧に要る
+bash scripts/gen-third-party-licenses.sh              # THIRD_PARTY_LICENSES.md を作り直す
+bash scripts/gen-third-party-licenses.sh --check      # 最新かを確かめるだけ（CI の audit と release.yml の verify）
+```
+
+- Rust の側は cargo-about（設定 `about.toml`、テンプレート `about.hbs`）で作る。許可するライセンスは `deny.toml` の許可リストと同じにする（片方だけ変えない）。数えるのは Windows（`x86_64-pc-windows-msvc`）に入る crate だけで、dev-dependencies は外す。各 crate の crates.io の URL を載せる（MPL-2.0 の crate のソースの入手先を示すため）。
+- npm の側は `pnpm licenses list --prod --json` と、各パッケージの LICENSE ファイルから作る。パッケージの `external/` に同梱された別のプログラム（`@tauri-apps/api` の tslib）の先頭の著作権表示も載せる。
+- **依存（`Cargo.lock`・`pnpm-lock.yaml`）を変えたら、作り直してコミットする。** 古いままだと CI の `audit` が落ち、タグを打っても `release.yml` の `verify` で止まる。
+- cargo-about は版 0.9.3 に固定する（版が違うと出力が変わりうるため。スクリプトが版を確かめる）。手元に入れるなら `cargo install --locked cargo-about@0.9.3`、または CI と同じく公式のリリースのバイナリ（`cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz`）を SHA-256 を確かめて使う。手元に無ければ、CI の `audit` の結果で確かめてもよい。
 - サンドボックスの中で cargo や pnpm が書き込みに失敗するときの対処は [03_usage.md](03_usage.md) 4 章。
 - アプリは秘密情報を使わないので、`.env` は要らない。
 - リリース（タグ `v*` の push で GitHub Release にインストーラーと `SHA256SUMS.txt` を載せる。`.github/workflows/release.yml`）の出し方は [03_usage.md](03_usage.md) 8 章を参照。
@@ -60,9 +76,9 @@ pnpm tauri build --debug --no-bundle --features e2e   # E2E 用の組み立て�
 
 ### 3.1 CI（GitHub Actions）
 
-- `ci.yml`（develop・main・まとめ用ブランチ `batch/〜` への PR と、develop・main への push）: `lint`、`test-rust`（Linux・Windows）、`test-frontend`、`coverage`、`e2e`（Linux・Windows）、`audit`（cargo-deny、`pnpm audit --prod`）、`secrets`（gitleaks で全履歴）、`tla`、`build-windows`（インストーラーを作って成果物に残す）、`docs`（Q&A の一覧 `docs/04_qa_log.md` が `docs/qa/` と合っているか。`bash scripts/gen-qa-index.sh --check`）。すべての結果を `ci-ok` にまとめる。
+- `ci.yml`（develop・main・まとめ用ブランチ `batch/〜` への PR と、develop・main への push）: `lint`、`test-rust`（Linux・Windows）、`test-frontend`、`coverage`、`e2e`（Linux・Windows）、`audit`（cargo-deny、`pnpm audit --prod`、`THIRD_PARTY_LICENSES.md` が最新か）、`secrets`（gitleaks で全履歴）、`tla`、`build-windows`（インストーラーを作って成果物に残す）、`docs`（Q&A の一覧 `docs/04_qa_log.md` が `docs/qa/` と合っているか。`bash scripts/gen-qa-index.sh --check`）。すべての結果を `ci-ok` にまとめる。
 - `mutation.yml`（週 1 回と手動）: cargo-mutants（core）と StrykerJS。結果を成果物に残す。
-- `release.yml`（タグ `v*` の push）: タグと版の検査（`verify`）、Windows のインストーラーと `SHA256SUMS.txt` の組み立て（`build-windows`）、GitHub Release への公開（`release`）。手順は [03_usage.md](03_usage.md) 8 章。
+- `release.yml`（タグ `v*` の push）: タグと版・`THIRD_PARTY_LICENSES.md` が最新かの検査（`verify`）、Windows のインストーラーと `SHA256SUMS.txt` の組み立て（`build-windows`）、GitHub Release への公開（`release`）。手順は [03_usage.md](03_usage.md) 8 章。
 
 ### 3.2 画面のスクリーンショットを撮る
 
@@ -99,7 +115,8 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 | [changes/](../changes/) | 未リリースの変更履歴（PR ごとに 1 ファイル。リリースのときに `scripts/collect-changes.sh` で CHANGELOG へまとめる） |
 | [CLAUDE.md](../CLAUDE.md) | Claude Code 向けの作業ルール |
 | [LICENSE](../LICENSE) | pin-memo のライセンス（MIT） |
-| [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | 外部のテーマの出典・ライセンス・著作権者 |
+| [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | 外部のテーマの出典・ライセンス・著作権者とライセンスの本文（インストール先にも入る） |
+| [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) | 依存（Rust の crate・npm のパッケージ）のライセンスの本文の一覧（`scripts/gen-third-party-licenses.sh` で作る。インストール先にも入る） |
 
 ## 5. ブランチ運用
 

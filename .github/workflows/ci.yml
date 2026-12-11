@@ -46,6 +46,10 @@ env:
   # gitleaks の版と、linux_x64 の tar.gz の SHA-256（公式の checksums.txt より）
   GITLEAKS_VERSION: "8.30.1"
   GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  # cargo-about の版と、x86_64-unknown-linux-musl の tar.gz の SHA-256（公式のリリースの .sha256 より。Q-033）
+  # release.yml と scripts/gen-third-party-licenses.sh の版もそろえる
+  CARGO_ABOUT_VERSION: "0.9.3"
+  CARGO_ABOUT_SHA256: "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4"
 
 jobs:
   lint:
@@ -302,6 +306,26 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm audit --prod
+      # 第三者のライセンスの一覧（THIRD_PARTY_LICENSES.md）が依存と合っているか（Q-033）。
+      # 落ちたら bash scripts/gen-third-party-licenses.sh を流し、THIRD_PARTY_LICENSES.md をコミットする。
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable（2026-11-15）
+        with:
+          toolchain: stable
+      # cargo install で組み立てず、版とチェックサムを固定したバイナリを使う（gitleaks と同じ。速いため）
+      - name: cargo-about を取得する（SHA-256 を確かめる）
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/cargo-about"
+          mkdir -p "$dir"
+          tarball="$dir/cargo-about.tar.gz"
+          curl -fsSL --retry 3 -o "$tarball" \
+            "https://github.com/EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT_VERSION}/cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CARGO_ABOUT_SHA256}  $tarball" | sha256sum --check
+          tar -xzf "$tarball" -C "$dir" --strip-components=1 "cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl/cargo-about"
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: 第三者のライセンスの一覧が最新か
+        run: bash scripts/gen-third-party-licenses.sh --check
 
   # Q&A の一覧（docs/04_qa_log.md）が docs/qa/ の記録と合っているか（Q-031）。
   # 落ちたら bash scripts/gen-qa-index.sh を流し、docs/04_qa_log.md をコミットする。

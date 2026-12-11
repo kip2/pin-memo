@@ -87,7 +87,9 @@ Windows で使える、付箋のようなメモアプリです。メモはいつ
 
 pin-memo は [MIT ライセンス](LICENSE) で公開しています。
 
-メモの色で使っている外部のテーマ（Tokyo Night、Catppuccin など）の出典・ライセンス・著作権者は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。
+メモの色で使っている外部のテーマ（Tokyo Night、Catppuccin など）の出典・ライセンス・著作権者とライセンスの本文は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。各テーマの配色は元のプロジェクトのライセンスに従って使っており、pin-memo は元のプロジェクトの公式のものではなく、提携もしていません。
+
+アプリに組み込まれている依存（Rust の crate・npm のパッケージ）のライセンスは [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) にあります。どちらのファイルもインストール先に入ります。
 
 ## 開発に参加する人へ
 

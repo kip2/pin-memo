@@ -1,0 +1,28 @@
+## Rust の crate
+
+pin-memo の実行ファイルに組み込まれている Rust の crate（Windows 版）と、そのライセンスの本文。
+crate のソースは、各 crate の crates.io のページ（下の URL）から入手できる。
+MPL-2.0 の crate は改変せずに使っており、ソースはその URL から入手できる。
+
+### ライセンスごとの数
+
+{{#each overview}}
+- {{{name}}}（{{{id}}}）: {{count}} 件
+{{/each}}
+
+### ライセンスの本文
+
+{{#each licenses}}
+#### {{{name}}}（{{{id}}}）
+
+使っている crate:
+
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}} — https://crates.io/crates/{{{crate.name}}}/{{{crate.version}}}{{#if crate.repository}}（リポジトリ: {{{crate.repository}}}）{{/if}}
+{{/each}}
+
+````text
+{{{text}}}
+````
+
+{{/each}}
