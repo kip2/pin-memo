@@ -27,5 +27,9 @@ ignore-build-dependencies = false
 # publish = false の自分たちの crate（pin-memo・pin-memo-core）は載せない
 private = { ignore = true }
 
+# ClearlyDefined（clearlydefined.io）からライセンスの情報を引く仕組みは、cargo-about 0.8.0 で
+# 取り除かれた（CHANGELOG の PR#287）。0.9.3 はネットの情報を引かず、手元のソースだけで作るので、
+# no-clearly-defined の設定は要らない（出力は Cargo.lock と npm の依存だけで決まる）
+
 # cargo-about に組み込みの、ライセンスの書き方が特殊な crate の補正
 workarounds = ["ring", "rustls"]

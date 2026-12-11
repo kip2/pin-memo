@@ -3,7 +3,7 @@
 pin-memo 本体のライセンスは MIT（[LICENSE](LICENSE)）。
 アプリに組み込まれている依存（Rust の crate・npm のパッケージ）のライセンスは [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) にある。
 
-**各テーマの配色は、元のプロジェクトのライセンスに従って使っています。pin-memo は各テーマの元のプロジェクトの公式のものではなく、提携もしていません。** テーマの名前は、どの配色かを示すためだけに使っています。
+**各テーマの配色は、元のプロジェクトのライセンスに従って使っている。pin-memo は各テーマの元のプロジェクトの公式のものではなく、提携もしていない。** テーマの名前は、どの配色かを示すためだけに使っている。
 
 メモの色の「人気のテーマ」（9 つ）は、各テーマの上流が公開している配色の値（色のコード）を使っている。テーマのプログラムのコードは使っていない。どの色の名前をどこに使ったかは [docs/06_themes.md](docs/06_themes.md) を参照。
 
@@ -276,7 +276,6 @@ SOFTWARE.
 MIT License
 
 Copyright (c) Pavel Pertsev
-
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

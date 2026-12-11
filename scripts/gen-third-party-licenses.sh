@@ -31,10 +31,10 @@ if ! version="$(cargo about --version 2>/dev/null)"; then
   echo "cargo-about が見つからない。版 ${CARGO_ABOUT_VERSION} を入れる（docs/development.md の「第三者のライセンスの一覧」）" >&2
   exit 1
 fi
-case "$version" in
-  *" ${CARGO_ABOUT_VERSION}"*) ;;
-  *) echo "cargo-about の版が違う（今: ${version}、要るもの: ${CARGO_ABOUT_VERSION}）" >&2; exit 1 ;;
-esac
+if [ "$version" != "cargo-about ${CARGO_ABOUT_VERSION}" ]; then
+  echo "cargo-about の版が違う（今: ${version}、要るもの: ${CARGO_ABOUT_VERSION}）" >&2
+  exit 1
+fi
 
 npm_section() {
   local json
