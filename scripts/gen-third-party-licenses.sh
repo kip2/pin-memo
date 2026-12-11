@@ -55,6 +55,10 @@ HEAD
           | {name: $p.name, version: $p.versions[$i], license: $p.license, homepage: ($p.homepage // ""), path: $p.paths[$i]}]
          | sort_by(.name, .version) | .[] | [.name, .version, .license, .homepage, .path] | join("\u001f")' <<<"$json" |
     while IFS=$'\x1f' read -r name ver license homepage path; do
+      if [ ! -d "$path" ]; then
+        echo "パッケージのフォルダが無い: ${name} ${ver}（${path:-パスが空}）。先に pnpm install を流す" >&2
+        exit 1
+      fi
       echo "### ${name} ${ver}"
       echo
       echo "- ライセンス: ${license}"
@@ -84,14 +88,18 @@ HEAD
       local dir file header
       for dir in "$path"/external/*/; do
         [ -d "$dir" ] || continue
-        # 先頭がコメント（/* から */ まで）の .js ファイルのうち、名前の順で最初のものから表示を取り出す
+        # 先頭がコメント（/* から */ まで）で、Copyright か license を含む .js ファイルのうち、
+        # 名前の順で最初のものから表示を取り出す（/* eslint-disable */ などを表示と取り違えないように）
         header=""
         while IFS= read -r file; do
           header="$(awk 'NR==1 && !/^\/\*/ {exit} {print} /\*\// {exit}' "$file")"
-          [ -n "$header" ] && break
+          if printf '%s' "$header" | grep -qiE 'copyright|license'; then
+            break
+          fi
+          header=""
         done < <(find "$dir" -maxdepth 1 -type f -name '*.js' | sort)
         if [ -z "$header" ]; then
-          echo "同梱のプログラムの著作権表示が見つからない: ${dir}（先頭がコメントの .js ファイルが無い）" >&2
+          echo "同梱のプログラムの著作権表示が見つからない: ${dir}（先頭が Copyright か license を含むコメントの .js ファイルが無い）" >&2
           exit 1
         fi
         echo "#### 同梱: $(basename "$dir")（${name} の external/ の中。ファイルの先頭の表示）"

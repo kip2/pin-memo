@@ -53,7 +53,7 @@ jobs:
           RELEASE_MAIN_REF: origin/main
         run: scripts/check-release-version.sh "$TAG"
       # インストーラーに入れる THIRD_PARTY_LICENSES.md が、このタグの依存と合っているかを確かめる（Q-033）。
-      # 古ければリリースしない（作り直したものを develop に入れてからタグを打ち直す）
+      # 古ければリリースしない（作り直したものを develop に入れ、正式リリースなら main にも入れてからタグを打ち直す）
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable（2026-11-15）
         with:
           toolchain: stable

@@ -303,7 +303,7 @@ scripts/tlc.sh            # spec/AutoSave.tla を spec/AutoSave.cfg で調べる
    ```
 5. **Actions を確かめる**: GitHub の「Actions」→「Release」で、`verify` → `build-windows` → `release` の順に緑になるのを待つ（組み立てに 15〜30 分ほど）。`gh run list --workflow release.yml` でも見られる。
    - `verify` で落ちたら、ログの「NG:」の行を読む（タグの形・版の食い違い・main に含まれない）。直したらタグを付け直す（次の 8.3）。
-   - `verify` で「THIRD_PARTY_LICENSES.md が古い」と出たら、依存のライセンスの一覧が今の依存と食い違っている。作業ブランチで `bash scripts/gen-third-party-licenses.sh` を流してコミットし、PR で取り込んでからタグを付け直す（8.3）。
+   - `verify` で「THIRD_PARTY_LICENSES.md が古い」と出たら、依存のライセンスの一覧が今の依存と食い違っている。作業ブランチで `bash scripts/gen-third-party-licenses.sh` を流してコミットし、PR で develop に取り込む（正式リリースなら develop → main の PR でも取り込む）。それからタグを付け直す（8.3）。
 6. **ダウンロードする**: GitHub の「Releases」に `v0.1.0-rc.1`（プレリリースの印つき）ができる。`pin-memo_0.1.0_x64-setup.exe` と `SHA256SUMS.txt` を Windows の実機に落とす。
    - rc でも、ファイル名とアプリの中の版（「アプリと機能」の表示も）は `0.1.0` のまま。どの rc かは、Release のページ（タグ名）と `SHA256SUMS.txt` のハッシュで見分ける。
 7. **ハッシュを確かめる**: PowerShell で `Get-FileHash .\pin-memo_0.1.0_x64-setup.exe -Algorithm SHA256` を流し、`SHA256SUMS.txt` の同じファイル名の行と同じか比べる（大文字・小文字は問わない）。
