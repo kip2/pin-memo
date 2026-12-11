@@ -84,6 +84,8 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - `Bash(gh workflow enable *)`
 - `Bash(gh workflow disable *)`
 - `Bash(gh repo set-default *)`
+- `Bash(gh issue comment *--delete-last*)`
+- `Bash(gh pr comment *--delete-last*)`
 - `Bash(git remote add *)`
 - `Bash(git remote set-url *)`
 - `Bash(git remote rename *)`
@@ -199,6 +201,7 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - リリースの作成・変更・削除はユーザーが行う
 - ワークフローの実行・有効化・無効化はユーザーが行う
 - gh の既定のリポジトリの変更は禁止
+- コメントの削除（gh issue / pr comment --delete-last）は禁止（消したコメントは戻せないため）
 - push 先（リモート）の追加・変更はユーザーが行う
 - git の認証情報・push 先の URL の設定は禁止
 - キーリングの秘密の読み書き（secret-tool）はユーザーが行う
@@ -213,6 +216,7 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - core.hooksPath の変更（.githooks 以外）
 - main / develop にいるときの push・commit・merge・cherry-pick・revert・am・rebase
 - gh api の書き込み（GET 以外。-f / -F / --input で値を渡すものも含む）
+- gh pr merge（通すのは、向き先が batch/ で始まり、CI がすべて成功した作業ブランチの PR を「gh pr merge <番号> --squash [--delete-branch] --match-head-commit <SHA>」の形でマージするときと、自動化の対象のリポジトリ（~/.claude/hooks/automation-repos.txt）で条件を満たす develop 向けの PR だけ。それ以外の develop・main 向けと --admin・--auto は止める）
 - push / PR 作成の前に GitHub 側の保護を確認し、足りないとき・確認できないときは止める（Private で保護がないときは毎回確認を出す）
 - 判定の前に、引用符・コマンドのパス・git の全体オプション（-C / -c など）を取り除く（/usr/bin/gh、"gh"、git -C . push などのすり抜けを防ぐ）
 - git -c での認証情報・push 先の URL の指定
@@ -265,6 +269,7 @@ Claude Code が危険な操作をしないように、次の仕組みを重ね�
 - `gh pr comment *`
 - `gh pr edit *`
 - `gh pr ready *`
+- `gh pr merge *`
 - `gh issue create *`
 - `gh issue list *`
 - `gh issue comment *`
