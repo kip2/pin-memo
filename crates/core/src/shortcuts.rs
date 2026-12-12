@@ -82,7 +82,7 @@ impl Action {
         }
     }
 
-    /// 既定のキー（Q-030）。
+    /// 既定のキー（Q-030）。空の文字列は「なし」（`HideMemo`。Q-037 で Esc から外した）。
     pub fn default_keys(self) -> &'static str {
         match self {
             Action::AlwaysOnTop => "Ctrl+Alt+T",
@@ -96,7 +96,7 @@ impl Action {
             Action::InsertDate => "Ctrl+;",
             Action::InsertTime => "Ctrl+Shift+;",
             Action::OpenSettings => "Ctrl+,",
-            Action::HideMemo => "Esc",
+            Action::HideMemo => "",
         }
     }
 
@@ -199,6 +199,11 @@ impl Shortcuts {
 
     fn set(&mut self, action: Action, keys: String) {
         self.0.insert(action, keys);
+    }
+
+    /// その操作のキーを「なし」にする（既定が「なし」の操作を既定に戻すとき。Q-037）。
+    pub fn clear(&mut self, action: Action) {
+        self.set(action, String::new());
     }
 
     /// `keys` を使っている、`except` 以外の操作（表示・非表示のキー `hotkey` も見る）。
@@ -326,6 +331,11 @@ mod tests {
         let s = Shortcuts::default();
         assert_eq!(s.validate(HK), Ok(()));
         for a in Action::ALL {
+            if a.default_keys().is_empty() {
+                // 既定が「なし」の操作（Q-037）
+                assert_eq!(a, Action::HideMemo);
+                continue;
+            }
             assert_eq!(
                 hotkey::normalize_memo(a.default_keys()).as_deref(),
                 Ok(a.default_keys()),
@@ -344,7 +354,7 @@ mod tests {
         let v = serde_json::to_value(Shortcuts::default()).unwrap();
         assert_eq!(v["alwaysOnTop"], "Ctrl+Alt+T");
         assert_eq!(v["fontLarger"], "Ctrl+=");
-        assert_eq!(v["hideMemo"], "Esc");
+        assert_eq!(v["hideMemo"], "");
         assert_eq!(v.as_object().unwrap().len(), Action::ALL.len());
         let back: Shortcuts = serde_json::from_value(v).unwrap();
         assert_eq!(back, Shortcuts::default());
@@ -393,6 +403,30 @@ mod tests {
         let (s, _) = Shortcuts::from_value_lenient(Some(&full_default()), "Ctrl+Alt+T");
         assert_eq!(s.get(Action::AlwaysOnTop), "");
         assert_eq!(s.validate("Ctrl+Alt+T"), Ok(()));
+    }
+
+    #[test]
+    fn hide_memo_has_no_default_but_saved_esc_is_kept() {
+        // 既定は「なし」（Q-037）。メモで Esc を押しても何も起きない
+        assert_eq!(Action::HideMemo.default_keys(), "");
+        assert_eq!(Shortcuts::default().get(Action::HideMemo), "");
+        // 前の版で保存された "Esc" は、そのまま読む（書き換えない）
+        let mut v = full_default();
+        v["hideMemo"] = json!("Esc");
+        let (s, changed) = Shortcuts::from_value_lenient(Some(&v), HK);
+        assert!(!changed);
+        assert_eq!(s.get(Action::HideMemo), "Esc");
+        assert_eq!(s.validate(HK), Ok(()));
+        // hideMemo が無い設定は既定（なし）
+        v.as_object_mut().unwrap().remove("hideMemo");
+        let (s, changed) = Shortcuts::from_value_lenient(Some(&v), HK);
+        assert!(changed);
+        assert_eq!(s.get(Action::HideMemo), "");
+        // clear で「なし」に
+        let mut s = Shortcuts::default();
+        s.assign(Action::HideMemo, "Esc", HK).unwrap();
+        s.clear(Action::HideMemo);
+        assert_eq!(s.get(Action::HideMemo), "");
     }
 
     fn full_default() -> Value {

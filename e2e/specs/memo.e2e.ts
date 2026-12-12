@@ -434,22 +434,35 @@ describe('pin-memo', () => {
     );
   });
 
-  it('メモで Esc を押すとメモが隠れ、ショートカットキーのウィンドウと設定のウィンドウも閉じる（Q-030）', async () => {
+  it('メモで Esc を押しても隠れない。「メモを隠す」に割り当てたキーでメモが隠れ、ショートカットキーのウィンドウと設定のウィンドウも閉じる（Q-030・Q-037）', async () => {
     await openSettings();
     await $('#open-shortcuts').click();
     await browser.waitUntil(
       async () => (await invoke<WindowState>('e2e_window_state')).shortcutsVisible,
       { timeoutMsg: 'ショートカットキーのウィンドウが開かない' },
     );
+    // 既定は「なし」（Q-037）。キーを割り当てる
+    await switchToTitle(SHORTCUTS_TITLE);
+    await expect($('#keys-hideMemo')).toHaveText('なし');
+    await $('#change-hideMemo').click();
+    await chord([KEY.ctrl, KEY.alt], 'h');
+    await waitForDisk(
+      (d) => d.settings.shortcuts.hideMemo === 'Ctrl+Alt+H',
+      '「メモを隠す」のキーが設定に書かれない',
+    );
     await switchToTitle(MEMO_TITLE);
     await $('#memo-text').click();
+    // Esc では隠れない
     await browser.keys(KEY.escape);
+    await browser.pause(500);
+    expect((await invoke<WindowState>('e2e_window_state')).visible).toBe(true);
+    await chord([KEY.ctrl, KEY.alt], 'h');
     await browser.waitUntil(
       async () => {
         const w = await invoke<WindowState>('e2e_window_state');
         return !w.visible && !w.settingsVisible && !w.shortcutsVisible;
       },
-      { timeoutMsg: 'Esc でメモが隠れない、またはほかのウィンドウが残る' },
+      { timeoutMsg: '割り当てたキーでメモが隠れない、またはほかのウィンドウが残る' },
     );
     await invoke('e2e_toggle_visibility');
     await browser.waitUntil(async () => (await invoke<WindowState>('e2e_window_state')).visible);

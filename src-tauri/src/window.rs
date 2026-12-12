@@ -148,7 +148,7 @@ pub fn on_hotkey<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// 出ていたら隠す（メモの中の Esc。Q-030）。隠したら `true`。
+/// 出ていたら隠す（メモの中のキー「メモを隠す」。既定はなし。Q-030・Q-037）。隠したら `true`。
 pub fn hide<R: Runtime>(app: &AppHandle<R>) -> bool {
     let shown = lock(&app.state::<AppState>().visibility).is_shown();
     shown && toggle(app) == Some(VisibilityAction::Hide)

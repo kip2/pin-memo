@@ -41,9 +41,16 @@ describe('メモの中だけで効くキー（Q-028・Q-030）', () => {
       [key('Semicolon', { ctrlKey: true, key: ';' }), 'insertDate'],
       [key('Semicolon', { ctrlKey: true, shiftKey: true, key: ':' }), 'insertTime'],
       [key('Comma', { ctrlKey: true, key: ',' }), 'openSettings'],
-      [key('Escape', { key: 'Escape' }), 'hideMemo'],
     ];
     for (const [ev, action] of cases) expect(hit(ev)).toBe(action);
+  });
+
+  it('メモを隠すの既定のキーはなし。Esc では何も起きないが、保存された Esc は効く（Q-037）', () => {
+    expect(DEFAULT_SHORTCUTS.hideMemo).toBe('');
+    expect(hit(key('Escape', { key: 'Escape' }))).toBeNull();
+    const saved: ShortcutMap = { ...DEFAULT_SHORTCUTS, hideMemo: 'Esc' };
+    expect(hit(key('Escape', { key: 'Escape' }), saved)).toBe('hideMemo');
+    expect(hit(key('Escape', { shiftKey: true }), saved)).toBeNull();
   });
 
   it('日本語配列: 刻印の「=」（Shift+-）・「^」の位置でも文字を大きく、Ctrl+Shift+; は時刻', () => {
@@ -87,7 +94,8 @@ describe('メモの中だけで効くキー（Q-028・Q-030）', () => {
   });
 
   it('一覧の既定のキーは、そのキーを押したときの文字列と同じ（表示と判定が食い違わない）', () => {
-    const events: Record<MemoShortcut, KeyLike> = {
+    // 既定が「なし」の操作（hideMemo。Q-037）は除く
+    const events: Partial<Record<MemoShortcut, KeyLike>> = {
       alwaysOnTop: key('KeyT', { ctrlKey: true, altKey: true }),
       fullscreen: key('F11'),
       fontLarger: key('Equal', { ctrlKey: true }),
@@ -99,10 +107,14 @@ describe('メモの中だけで効くキー（Q-028・Q-030）', () => {
       insertDate: key('Semicolon', { ctrlKey: true }),
       insertTime: key('Semicolon', { ctrlKey: true, shiftKey: true }),
       openSettings: key('Comma', { ctrlKey: true }),
-      hideMemo: key('Escape'),
     };
     for (const d of MEMO_SHORTCUTS) {
       const ev = events[d.action];
+      if (d.defaultKeys === '') {
+        expect(ev).toBeUndefined();
+        continue;
+      }
+      if (ev === undefined) throw new Error(`押し方がない: ${d.action}`);
       expect(hotkeyFromEvent(ev)).toBe(d.defaultKeys);
       expect(hit(ev)).toBe(d.action);
     }
@@ -114,7 +126,8 @@ describe('メモの中だけで効くキー（Q-028・Q-030）', () => {
   });
 
   it('既定のキーはどれも違い、表示・非表示のキーとも重ならない', () => {
-    const keys = MEMO_SHORTCUTS.map((d) => d.defaultKeys);
+    const keys = MEMO_SHORTCUTS.map((d) => d.defaultKeys).filter((k) => k !== '');
+    expect(keys).toHaveLength(MEMO_SHORTCUTS.length - 1);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).not.toContain(DEFAULT_HOTKEY);
   });

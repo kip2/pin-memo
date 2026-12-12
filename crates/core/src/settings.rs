@@ -423,10 +423,14 @@ impl Settings {
         }
     }
 
-    /// 1 つを既定のキーに戻す（ぶつかれば戻さない）。
+    /// 1 つを既定のキーに戻す（ぶつかれば戻さない）。既定が「なし」の操作は「なし」にする（Q-037）。
     pub fn reset_shortcut(&mut self, target: Target) -> Result<String, AssignError> {
         let keys = match target {
             Target::Visibility => hotkey::DEFAULT_HOTKEY,
+            Target::Memo(a) if a.default_keys().is_empty() => {
+                self.shortcuts.clear(a);
+                return Ok(String::new());
+            }
             Target::Memo(a) => a.default_keys(),
         };
         self.assign_shortcut(target, keys)
@@ -850,6 +854,14 @@ mod tests {
         );
         s.assign_shortcut(Target::Memo(Action::AlwaysOnTop), "Ctrl+Alt+P")
             .unwrap();
+        s.assign_shortcut(Target::Memo(Action::HideMemo), "Ctrl+Alt+T")
+            .unwrap();
+        // 既定が「なし」の操作は、既定に戻すと「なし」になる（Q-037）
+        assert_eq!(
+            s.reset_shortcut(Target::Memo(Action::HideMemo)).as_deref(),
+            Ok("")
+        );
+        assert_eq!(s.shortcuts.get(Action::HideMemo), "");
         s.assign_shortcut(Target::Memo(Action::HideMemo), "Ctrl+Alt+T")
             .unwrap();
         // 既定に戻そうとしても、既定のキーを使っていればぶつかる
