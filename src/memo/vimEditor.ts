@@ -44,6 +44,27 @@ Vim.defineEx('quit', 'q', () => current?.onQuit());
 Vim.defineEx('wq', 'wq', () => current?.onWriteQuit());
 Vim.defineEx('xit', 'x', () => current?.onWriteQuit());
 
+// ---- vimrc の割り当て（Vim の API は 1 つなので、当てたものをここで覚える） ----
+/** vimrc から足した割り当て（足した順）。当て直すときと mapclear のときに、これだけを外す */
+let applied: { lhs: string; ctx: string | undefined }[] = [];
+/** textwidth の既定（@replit/codemirror-vim の既定の値） */
+const DEFAULT_TEXTWIDTH = 80;
+
+/**
+ * 足した割り当てを外す（ctx が undefined なら全部、そうでなければそのモードのものだけ）。
+ * Vim.mapclear は使わない: unmap で既定のキーを外したあとに呼ぶと、外す範囲を数え違えて
+ * 既定のキーまで消してしまうため（@replit/codemirror-vim の作り）。
+ * Vim.unmap は先頭から探すので、あとから足した割り当て（先頭に入る）が先に外れる。
+ */
+function clearApplied(ctx: string | undefined, all: boolean) {
+  const keep: typeof applied = [];
+  for (const a of [...applied].reverse()) {
+    if (all || a.ctx === ctx) Vim.unmap(a.lhs, a.ctx as string);
+    else keep.unshift(a);
+  }
+  applied = keep;
+}
+
 // ---- OS のクリップボード（set clipboard=unnamed / unnamedplus のときだけ。Q-036 の決定 6） ----
 interface RegisterLike {
   linewise: boolean;
@@ -187,7 +208,12 @@ export function normalCursor(text: string, pos: number): number {
   const p = clamp(pos, text.length);
   const atLineEnd = p === text.length || text[p] === '\n';
   const lineEmpty = p === 0 || text[p - 1] === '\n';
-  return atLineEnd && !lineEmpty ? p - 1 : p;
+  if (!atLineEnd || lineEmpty) return p;
+  // 最後の文字が絵文字など（UTF-16 で 2 つ）なら、その頭に置く
+  const low = text.charCodeAt(p - 1);
+  const high = p >= 2 ? text.charCodeAt(p - 2) : 0;
+  const pair = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff;
+  return pair ? p - 2 : p - 1;
 }
 
 export function createVimEditor(opts: VimEditorOptions): VimEditor {
@@ -287,15 +313,23 @@ export function createVimEditor(opts: VimEditorOptions): VimEditor {
     },
     applyConfig(cfg) {
       // 前の vimrc の割り当てを外してから、書いた順に流す（読めない割り当ては飛ばす）
-      Vim.mapclear();
+      clearApplied(undefined, true);
       for (const c of vimCalls(cfg.result)) {
         try {
           // モードが無いもの（undefined）は map と同じく、ノーマル・ビジュアル・オペレーター待ち
           const ctx = c.ctx as string;
-          if (c.fn === 'map') Vim.map(c.lhs, c.rhs, ctx);
-          else if (c.fn === 'noremap') Vim.noremap(c.lhs, c.rhs, ctx);
-          else if (c.fn === 'unmap') Vim.unmap(c.lhs, ctx);
-          else Vim.mapclear(c.ctx);
+          if (c.fn === 'map' || c.fn === 'noremap') {
+            if (c.fn === 'map') Vim.map(c.lhs, c.rhs, ctx);
+            else Vim.noremap(c.lhs, c.rhs, ctx);
+            applied.push({ lhs: c.lhs, ctx: c.ctx });
+          } else if (c.fn === 'unmap') {
+            const i = applied.findIndex((a) => a.lhs === c.lhs && a.ctx === c.ctx);
+            Vim.unmap(c.lhs, ctx);
+            if (i >= 0) applied.splice(i, 1);
+          } else {
+            // vimrc の mapclear は、vimrc で足した割り当てだけを外す
+            clearApplied(c.ctx, c.ctx === undefined);
+          }
         } catch {
           // Vim が受け付けない割り当て（core で読めても、Vim の側で弾かれるもの）は飛ばす
         }
@@ -307,7 +341,9 @@ export function createVimEditor(opts: VimEditorOptions): VimEditor {
           es.indentUnit === null ? [] : indentUnit.of(es.indentUnit),
         ]),
       });
-      if (es.textwidth !== null) Vim.setOption('textwidth', es.textwidth);
+      // 書かれていなければ既定に戻す（前の vimrc の値を残さない）
+      // textwidth はこの本文ごとの値（cm に当てる）。0・1 は @replit/codemirror-vim が受け付けない
+      if (cm) Vim.setOption('textwidth', es.textwidth ?? DEFAULT_TEXTWIDTH, cm as never);
       setClipboard(es.clipboard);
     },
   };

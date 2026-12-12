@@ -278,7 +278,6 @@ fn leader_keys(leader: &str) -> String {
         .chars()
         .map(|c| match c {
             ' ' => "<Space>".to_string(),
-            '<' => "<lt>".to_string(),
             c => c.to_string(),
         })
         .collect()
@@ -293,19 +292,29 @@ fn split_word(s: &str) -> (&str, &str) {
     }
 }
 
-/// 割り当ての特別な引数（`<silent>` など）。
-enum MapArg {
-    /// 読んで捨てる
-    Ignore,
-    /// この行を飛ばす
-    Reject,
-}
+/// 割り当ての特別な引数。読んで捨てるもの。
+const MAP_ARGS_IGNORED: [&str; 5] = ["<silent>", "<nowait>", "<unique>", "<buffer>", "<special>"];
+/// この行を飛ばす引数。
+const MAP_ARGS_REJECTED: [&str; 2] = ["<expr>", "<script>"];
 
-fn map_arg(word: &str) -> Option<MapArg> {
-    match word.to_ascii_lowercase().as_str() {
-        "<silent>" | "<nowait>" | "<unique>" | "<buffer>" | "<special>" => Some(MapArg::Ignore),
-        "<expr>" | "<script>" => Some(MapArg::Reject),
-        _ => None,
+/// 先頭の特別な引数（`<silent>` など。大文字・小文字を問わない）を取り除く。Vim と同じく、
+/// 間に空白が無くてもよい（`<silent><expr>`）。飛ばす引数があれば `Err`。
+fn strip_map_args(rest: &str) -> Result<&str, ()> {
+    let mut rest = rest.trim_start();
+    'outer: loop {
+        for arg in MAP_ARGS_IGNORED.iter().chain(MAP_ARGS_REJECTED.iter()) {
+            let matched = rest
+                .get(..arg.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(arg));
+            if matched {
+                if MAP_ARGS_REJECTED.contains(arg) {
+                    return Err(());
+                }
+                rest = rest[arg.len()..].trim_start();
+                continue 'outer;
+            }
+        }
+        return Ok(rest);
     }
 }
 
@@ -476,23 +485,10 @@ pub fn parse(text: &str) -> VimrcResult {
                         skip(reason::NO_MODE);
                         continue;
                     };
-                    let mut rest = rest;
-                    let mut rejected = false;
-                    loop {
-                        let (w, after) = split_word(rest);
-                        match map_arg(w) {
-                            Some(MapArg::Ignore) => rest = after,
-                            Some(MapArg::Reject) => {
-                                rejected = true;
-                                break;
-                            }
-                            None => break,
-                        }
-                    }
-                    if rejected {
+                    let Ok(rest) = strip_map_args(rest) else {
                         skip(reason::EXPR);
                         continue;
-                    }
+                    };
                     let (lhs, rhs) = split_word(rest);
                     let rhs = rhs.trim_end();
                     if lhs.is_empty() {
@@ -533,14 +529,8 @@ pub fn parse(text: &str) -> VimrcResult {
                         skip(reason::NO_MODE);
                         continue;
                     };
-                    let mut rest = rest;
-                    loop {
-                        let (w, after) = split_word(rest);
-                        if !matches!(map_arg(w), Some(MapArg::Ignore)) {
-                            break;
-                        }
-                        rest = after;
-                    }
+                    // unmap に <expr> は付かないので、付いていても読んで捨てる
+                    let rest = strip_map_args(rest).unwrap_or(rest);
                     let lhs = rest.trim_end();
                     if lhs.is_empty() {
                         skip(reason::NO_LHS);
@@ -590,6 +580,8 @@ pub fn parse(text: &str) -> VimrcResult {
                 }
             };
             match let_string(value) {
+                // 空の mapleader は、Vim と同じく既定の \\ にする
+                Some(v) if v.is_empty() => *target = DEFAULT_LEADER.to_string(),
                 Some(v) => *target = v,
                 None => skip(reason::LET_VALUE),
             }
@@ -694,11 +686,18 @@ mod tests {
         assert!(r.skipped.is_empty());
         let r = parse("let maplocalleader = '_'\nnnoremap <LocalLeader>x y");
         assert_eq!(r.mappings[0].lhs, "_x");
+        // 空の mapleader は既定の \\ に戻す（<Leader>w が w を奪わない）
+        let r = parse("let mapleader = \"\"\nnnoremap <Leader>w :w<CR>");
+        assert_eq!(r.mappings[0].lhs, "\\w");
+        assert_eq!(r.leader, "\\");
+        // < はそのまま（codemirror-vim は押した < をそのまま < と名付ける）
+        let r = parse("let mapleader = '<'\nnnoremap <Leader>a x");
+        assert_eq!(r.mappings[0].lhs, "<a");
     }
 
     #[test]
     fn map_arguments() {
-        let r = parse("nnoremap <silent> <buffer> <C-s> :w<CR>\nnnoremap <expr> j v:count ? 'j' : 'gj'\nnnoremap <script> x y");
+        let r = parse("nnoremap <silent> <buffer> <C-s> :w<CR>\nnnoremap <expr> j v:count ? 'j' : 'gj'\nnnoremap <script> x y\ninoremap <silent><expr> <Tab> pumvisible() ? 1 : 2");
         assert_eq!(r.mappings.len(), 1);
         assert_eq!(r.mappings[0].lhs, "<C-s>");
         assert_eq!(r.mappings[0].rhs, ":w<CR>");
@@ -707,8 +706,13 @@ mod tests {
                 .iter()
                 .map(|s| (s.line, s.reason.as_str()))
                 .collect::<Vec<_>>(),
-            [(2, reason::EXPR), (3, reason::EXPR)]
+            [(2, reason::EXPR), (3, reason::EXPR), (4, reason::EXPR)]
         );
+        let r = parse("nnoremap <Silent><Buffer>x y\nnunmap <silent><buffer> x");
+        assert_eq!(r.mappings[0].lhs, "x");
+        assert_eq!(r.mappings[0].rhs, "y");
+        assert_eq!(r.mappings[1].lhs, "x");
+        assert!(r.skipped.is_empty());
     }
 
     #[test]

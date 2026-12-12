@@ -619,7 +619,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | 行 | 扱い |
 |---|---|
 | 空の行、`"` で始まる行 | 読まずに通す（飛ばした行に数えない） |
-| `let mapleader = ","`・`let g:mapleader = '\\'`・`let mapleader = "\<Space>"` | 以降の `<Leader>` をその文字に置き換える（Vim と同じく、その行より後の割り当てだけ）。既定は `\`。空白は `<Space>` にする |
+| `let mapleader = ","`・`let g:mapleader = '\\'`・`let mapleader = "\<Space>"` | 以降の `<Leader>` をその文字に置き換える（Vim と同じく、その行より後の割り当てだけ）。既定は `\`。空の値は既定に戻す（Vim と同じ）。空白は `<Space>` にする |
 | `let maplocalleader = …` | 以降の `<LocalLeader>` を置き換える |
 | ほかの `let`、値が `'…'`・`"…"` でない `let` | 飛ばす |
 | `map` 系・`noremap` 系（略し方も。`nn`・`ino` など） | 下の表のモードに割り当てる。`noremap` 系は `noremap: true` |
@@ -637,7 +637,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | `imap` / `inoremap`、`map!` / `noremap!` など | `insert`（`map!` のコマンド行の分は無い） |
 | `smap`・`cmap`・`lmap`・`tmap` 系 | 飛ばす（「pin-memo にはそのモードがありません」） |
 
-- 割り当ての引数: `<silent>`・`<nowait>`・`<unique>`・`<buffer>`・`<special>` は読んで捨てる。`<expr>`・`<script>` がある行は飛ばす。
+- 割り当ての引数: `<silent>`・`<nowait>`・`<unique>`・`<buffer>`・`<special>` は読んで捨てる。`<expr>`・`<script>` がある行は飛ばす。引数は大文字・小文字を問わず、間に空白が無くてもよい（`<silent><expr>`。Vim と同じ）。
 - 左辺・右辺の `<Leader>`・`<LocalLeader>`（大文字・小文字を問わない）は置き換える。`\|` と `<Bar>` は `|` にして Vim に渡す。そのままの `|`（コマンドの区切り）がある行は飛ばす。`:` で始まる左辺（ex コマンドの割り当て）も飛ばす。左辺・右辺が無い行は飛ばす。
 
 | set の項目 | 効き方 |
@@ -662,7 +662,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 }
 ```
 
-- 画面は `applyConfig` で、まず `Vim.mapclear()` で前の vimrc の割り当てを外し、書いた順に `Vim.map`・`Vim.noremap`・`Vim.unmap`・`Vim.mapclear` を呼ぶ。Vim の側で弾かれた割り当ては飛ばす。
+- 画面は `applyConfig` で、前に vimrc から足した割り当てを外してから、書いた順に `Vim.map`・`Vim.noremap`・`Vim.unmap` を呼ぶ。足した割り当ては覚えておき、当て直すときと vimrc の `mapclear` のときは、それを 1 つずつ `Vim.unmap` で外す。`Vim.mapclear` は使わない（`unmap` で既定のキーを外したあとに呼ぶと、外す範囲を数え違えて既定のキーまで消すため）。Vim の側で弾かれた割り当ては飛ばす。`textwidth` は書かれていなければ既定（80）に戻す。
 - `unmap` で外した Vim の既定のキーは、vimrc からその行を消して読み直しても、アプリを起動し直すまで戻らない（`@replit/codemirror-vim` が既定の表から消すため）。
 - 飛ばした行は、設定画面の Vim モードの欄に「何行目・その行（80 文字まで）・理由」で一覧にする。ステータスバーには「vimrc: N 行を飛ばしました」と出し、説明（`title`）に最初の 5 行を出す。0 行なら出さない。
 
@@ -679,7 +679,7 @@ IME を OS の API で切ることはしない（Q-036）。
 
 - **Vim が使うキーの表**: `vim_keys.json`（リポジトリの直下）。`keymap` は `@replit/codemirror-vim-core` の既定の割り当てのうち `<` で始まるもの（`<` だけを除く）とモード。`fixed` は表の外で Vim が必ず使う Esc（ノーマルなどと挿入）。core が `include_str!` で読み、画面のテスト（`tests/vimKeys.test.ts`）が入っている版の `vim.js` から取り出したものと比べる（版を上げて食い違ったら落ちる）。
 - **vimrc の割り当て**: `map` 系は左辺をそのモードで足す。`unmap` 系は、キーとモードがちょうど合うものを外す（`@replit/codemirror-vim` と同じ。モードなしの既定は `unmap` で、挿入の既定は `iunmap` で外す）。`mapclear` 系は vimrc で足したものだけを外す。Esc は外せない。
-- **判定（`crates/core/src/vim_keys.rs`）**: 各キーの 1 打目（`<C-r><register>` なら `<C-r>`）を、メモのキーと比べられる形（`Hotkey`）に読み替える（`to_hotkey`。`<C-a>` → Ctrl+A、`<A-x>`・`<M-x>` → Alt+X、`<C-->` → Ctrl+-、`<Esc>`・`<F5>`・矢印。メモのキーになりえない文字・Home などは見ない）。メモの中のキー（`shortcuts`。表示・非表示のグローバルなキーは OS が先に取るので含めない）のうち、どれかに合うものを `conflicts(shortcuts, vimrc) -> [{ action, keys }]` で一覧の順に返す。モードは分けない（Q-036 の決定 5）。既定のキーでは「メモを隠す（Esc）」がぶつかる。
+- **判定（`crates/core/src/vim_keys.rs`）**: メモの中のキー（`shortcuts`。表示・非表示のグローバルなキーは OS が先に取るので含めない）を、押したときに `@replit/codemirror-vim` が付ける名前にする（`vim_name`。`vimKeyFromEvent` と同じ作り方で、修飾キーは `C-`・`A-`・`M-`（Win）・`S-` の順、文字は押して出た文字（英語配列とみなす）。Ctrl+R → `<C-r>`、Ctrl+Shift+L → `<C-S-L>`、Alt+X → `<A-x>`、Esc → `<Esc>`）。Vim の割り当ては文字列をそのまま比べるので、各割り当ての 1 打目（`<C-r><register>` なら `<C-r>`）とその名前がちょうど同じものをぶつかりとする（`<c-a>`・`<M-x>`（Win+X の意味）のように書くと、Alt+X などとは合わない。押しても Vim が受けないので、ぶつかりにもしない）。`conflicts(shortcuts, vimrc) -> [{ action, keys }]` で一覧の順に返す。モードは分けない（Q-036 の決定 5）。既定のキーでは「メモを隠す（Esc）」がぶつかる。
 - **知らせ方**:
   - ステータスバー: 保存の状態の後ろに `status__conflict`（赤。CSS 変数 `--danger`）で「ぶつかり: Esc（メモを隠す）」。2 件以上なら「ほか N 件」を付け、説明（`title`）に全部と直し方を 1 行ずつ。幅が足りなければ「…」で省略する（少なくとも頭の 2 文字ほどは出す）。Vim の知らせがある間は、版を隠す（知らせを長く見せる）。Vim モードで幅が 300px 以下のときは文字数も隠す。
   - `--danger` は `themes.ts` の `dangerColor`: 赤（バーが明るければ `#d32f2f`、暗ければ `#ff6b6b`）を、バーの色との比が 4.5:1 に届くまでバーの文字の色の方へ寄せる。全部のテーマと配色で 4.5:1 以上・赤みが残ることを `tests/themes.test.ts` で確かめる。

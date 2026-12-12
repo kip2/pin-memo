@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::hotkey::{Arrow, Hotkey, Key, Modifiers, SYMBOLS};
+use crate::hotkey::{Arrow, Hotkey, Key};
 use crate::shortcuts::{Action, Shortcuts};
 use crate::vimrc::{MapKind, VimContext, VimrcResult};
 
@@ -55,60 +55,75 @@ pub fn first_key(keys: &str) -> Option<&str> {
     Some(&keys[..c.len_utf8()])
 }
 
-/// Vim の書き方の 1 打（`<C-a>`・`<Esc>`・`<F5>` など）を、メモのキーと比べられる形にする。
-/// メモのキーになりえないもの（修飾キーのない文字、Home など）は `None`。
-pub fn to_hotkey(key: &str) -> Option<Hotkey> {
-    let inner = key.strip_prefix('<')?.strip_suffix('>')?;
-    // 最後の - より前が修飾キー（`<C-->` は Ctrl+- なので、末尾の - は主キー）
-    let (mods_part, main) = match inner.rfind('-') {
-        Some(i) if i + 1 < inner.len() => (&inner[..i], &inner[i + 1..]),
-        Some(i) if i > 0 && inner.ends_with("--") => (&inner[..i - 1], "-"),
-        _ => ("", inner),
-    };
-    let mut mods = Modifiers::default();
-    if !mods_part.is_empty() {
-        for m in mods_part.split('-') {
-            match m.to_ascii_uppercase().as_str() {
-                "C" => mods.ctrl = true,
-                "S" => mods.shift = true,
-                "A" | "M" => mods.alt = true,
-                "D" => mods.super_key = true,
-                _ => return None,
-            }
-        }
+/// 英語配列で Shift を押したときに出る記号（`@replit/codemirror-vim` は押して出た文字 `key` で名前を作る）。
+fn shifted(c: char) -> char {
+    match c {
+        '1' => '!',
+        '2' => '@',
+        '3' => '#',
+        '4' => '$',
+        '5' => '%',
+        '6' => '^',
+        '7' => '&',
+        '8' => '*',
+        '9' => '(',
+        '0' => ')',
+        '=' => '+',
+        '-' => '_',
+        ';' => ':',
+        ',' => '<',
+        '.' => '>',
+        '/' => '?',
+        '\'' => '"',
+        '[' => '{',
+        ']' => '}',
+        '\\' => '|',
+        '`' => '~',
+        c => c,
     }
-    let lower = main.to_ascii_lowercase();
-    let k = match lower.as_str() {
-        "esc" => Key::Escape,
-        "space" => Key::Space,
-        "up" => Key::Arrow(Arrow::Up),
-        "down" => Key::Arrow(Arrow::Down),
-        "left" => Key::Arrow(Arrow::Left),
-        "right" => Key::Arrow(Arrow::Right),
-        _ => {
-            let mut cs = main.chars();
-            match (cs.next(), cs.next()) {
-                (Some(c), None) if c.is_ascii_alphabetic() => {
-                    // Ctrl と組むときは大文字・小文字を区別しない（Vim と同じ）。ほかは大文字が Shift
-                    if c.is_ascii_uppercase() && !mods.ctrl {
-                        mods.shift = true;
-                    }
-                    Key::Letter(c.to_ascii_uppercase())
-                }
-                (Some(c), None) if c.is_ascii_digit() => Key::Digit(c as u8 - b'0'),
-                (Some(c), None) if SYMBOLS.contains(&c) => Key::Symbol(c),
-                _ => {
-                    let n = lower.strip_prefix('f')?.parse::<u8>().ok()?;
-                    if !(1..=24).contains(&n) {
-                        return None;
-                    }
-                    Key::F(n)
-                }
-            }
+}
+
+/// メモのキーを押したときに `@replit/codemirror-vim` が付ける名前（`vimKeyFromEvent` と同じ作り方）。
+/// 修飾キーは C-・A-・M-（Win）・S- の順。文字は押して出た文字（英語配列とみなす）。
+/// 名前が 2 文字以上なら `<…>` で囲む（`<C-r>`・`<Esc>`・`<C-S-L>`・`<A-x>` など）。
+/// Vim の割り当ては文字列をそのまま比べるので、ぶつかりもこの名前で比べる。
+pub fn vim_name(hk: &Hotkey) -> String {
+    let m = hk.mods;
+    let mut name = String::new();
+    if m.ctrl {
+        name.push_str("C-");
+    }
+    if m.alt {
+        name.push_str("A-");
+    }
+    if m.super_key {
+        name.push_str("M-");
+    }
+    let key = match hk.key {
+        Key::Letter(c) if m.shift => c.to_ascii_uppercase().to_string(),
+        Key::Letter(c) => c.to_ascii_lowercase().to_string(),
+        Key::Digit(d) => {
+            let c = char::from(b'0' + d);
+            (if m.shift { shifted(c) } else { c }).to_string()
         }
+        Key::Symbol(c) => (if m.shift { shifted(c) } else { c }).to_string(),
+        Key::F(n) => format!("F{n}"),
+        Key::Space => "Space".into(),
+        Key::Escape => "Esc".into(),
+        Key::Arrow(Arrow::Up) => "Up".into(),
+        Key::Arrow(Arrow::Down) => "Down".into(),
+        Key::Arrow(Arrow::Left) => "Left".into(),
+        Key::Arrow(Arrow::Right) => "Right".into(),
     };
-    // 修飾キーのない文字はメモのキーにならない（Esc・F キーなどは別）
-    Some(Hotkey { mods, key: k })
+    if m.shift && (!name.is_empty() || key.chars().count() > 1) {
+        name.push_str("S-");
+    }
+    name.push_str(&key);
+    if name.chars().count() > 1 {
+        format!("<{name}>")
+    } else {
+        name
+    }
 }
 
 /// Vim が使うキーの一覧（vimrc の割り当てを足し引きしたあと）。
@@ -149,16 +164,13 @@ pub fn used_keys(vimrc: Option<&VimrcResult>) -> Vec<(String, Option<VimContext>
 /// メモの中のキーのうち、Vim が使うキー（ぶつかり）。メモの一覧の順に返す。
 /// 「なし」のキー・読めないキーは見ない。
 pub fn conflicts(shortcuts: &Shortcuts, vimrc: Option<&VimrcResult>) -> Vec<Conflict> {
-    let vim: Vec<Hotkey> = used_keys(vimrc)
-        .iter()
-        .filter_map(|(k, _)| to_hotkey(k))
-        .collect();
+    let vim: Vec<String> = used_keys(vimrc).into_iter().map(|(k, _)| k).collect();
     Action::ALL
         .iter()
         .filter_map(|&a| {
             let keys = shortcuts.get(a);
             let hk = Hotkey::parse_syntax(keys).ok()?;
-            vim.contains(&hk).then(|| Conflict {
+            vim.contains(&vim_name(&hk)).then(|| Conflict {
                 action: a.id().to_string(),
                 keys: keys.to_string(),
             })
@@ -195,37 +207,47 @@ mod tests {
     }
 
     #[test]
-    fn vim_notation_to_memo_keys() {
-        assert_eq!(to_hotkey("<C-a>"), Some(hk("Ctrl+A")));
-        assert_eq!(to_hotkey("<C-A>"), Some(hk("Ctrl+A")));
-        assert_eq!(to_hotkey("<c-s-a>"), Some(hk("Ctrl+Shift+A")));
-        assert_eq!(to_hotkey("<A-x>"), Some(hk("Alt+X")));
-        assert_eq!(to_hotkey("<M-X>"), Some(hk("Alt+Shift+X")));
-        assert_eq!(to_hotkey("<Esc>"), Some(hk("Esc")));
-        assert_eq!(to_hotkey("<F11>"), Some(hk("F11")));
-        assert_eq!(to_hotkey("<S-F5>"), Some(hk("Shift+F5")));
-        assert_eq!(to_hotkey("<C-[>"), Some(hk("Ctrl+[")));
-        assert_eq!(to_hotkey("<C-;>"), Some(hk("Ctrl+;")));
-        assert_eq!(to_hotkey("<C-->"), Some(hk("Ctrl+-")));
-        assert_eq!(to_hotkey("<C-=>"), Some(hk("Ctrl+=")));
-        assert_eq!(to_hotkey("<C-0>"), Some(hk("Ctrl+0")));
-        assert_eq!(to_hotkey("<C-A-Up>"), Some(hk("Ctrl+Alt+Up")));
-        assert_eq!(to_hotkey("<C-Space>"), Some(hk("Ctrl+Space")));
-        assert_eq!(to_hotkey("<D-s>"), Some(hk("Super+S")));
-        // メモのキーになりえないもの
-        for k in [
-            "j",
-            "<Home>",
-            "<CR>",
-            "<BS>",
-            "<F0>",
-            "<F25>",
-            "<X-a>",
-            "<lt>",
-            "<C-r><register>",
-        ] {
-            assert_eq!(to_hotkey(k), None, "{k}");
-        }
+    fn memo_keys_are_named_like_codemirror_vim() {
+        let n = |s: &str| vim_name(&hk(s));
+        assert_eq!(n("Ctrl+A"), "<C-a>");
+        assert_eq!(n("Ctrl+R"), "<C-r>");
+        assert_eq!(n("Ctrl+Shift+L"), "<C-S-L>");
+        assert_eq!(n("Alt+X"), "<A-x>");
+        assert_eq!(n("Super+S"), "<M-s>");
+        assert_eq!(n("Ctrl+Alt+T"), "<C-A-t>");
+        assert_eq!(n("Ctrl+Alt+Up"), "<C-A-Up>");
+        assert_eq!(n("Esc"), "<Esc>");
+        assert_eq!(n("Shift+Esc"), "<S-Esc>");
+        assert_eq!(n("F11"), "<F11>");
+        assert_eq!(n("Shift+F5"), "<S-F5>");
+        assert_eq!(n("Ctrl+["), "<C-[>");
+        assert_eq!(n("Ctrl+;"), "<C-;>");
+        assert_eq!(n("Ctrl+Shift+;"), "<C-S-:>");
+        assert_eq!(n("Ctrl+="), "<C-=>");
+        assert_eq!(n("Ctrl+-"), "<C-->");
+        assert_eq!(n("Ctrl+0"), "<C-0>");
+        assert_eq!(n("Ctrl+Shift+1"), "<C-S-!>");
+        assert_eq!(n("Ctrl+Space"), "<C-Space>");
+    }
+
+    #[test]
+    fn spellings_codemirror_vim_does_not_match_are_not_conflicts() {
+        // Vim の割り当ては文字列をそのまま比べる。<M-x> は Win+X、<c-s-l> は押しても合わない
+        let mut s = crate::settings::Settings::default();
+        s.assign_shortcut(Target::Memo(Action::OpacityUp), "Alt+X")
+            .unwrap();
+        let r = vimrc::parse("nnoremap <M-x> dd\nnnoremap <c-s-l> x");
+        let ids: Vec<_> = conflicts(&s.shortcuts, Some(&r))
+            .into_iter()
+            .map(|c| c.action)
+            .collect();
+        assert_eq!(ids, ["hideMemo"]);
+        let r = vimrc::parse("nnoremap <A-x> dd\nnnoremap <C-S-L> x");
+        let ids: Vec<_> = conflicts(&s.shortcuts, Some(&r))
+            .into_iter()
+            .map(|c| c.action)
+            .collect();
+        assert_eq!(ids, ["opacityUp", "toggleScheme", "hideMemo"]);
     }
 
     #[test]

@@ -26,8 +26,11 @@ interface Harness {
 const editors: VimEditor[] = [];
 
 afterEach(() => {
-  for (const e of editors.splice(0)) e.destroy();
-  Vim.mapclear();
+  for (const e of editors.splice(0)) {
+    // vimrc の割り当ては Vim 全体のものなので、次の場面に残さない
+    e.applyConfig(cfg({}));
+    e.destroy();
+  }
   document.body.replaceChildren();
 });
 
@@ -263,8 +266,44 @@ describe('Vim モードの本文', () => {
     expect(normalCursor('abc', 1)).toBe(1);
     expect(normalCursor('', 0)).toBe(0);
     expect(normalCursor('abc', 99)).toBe(2);
+    // 絵文字（UTF-16 で 2 つ）の途中には置かない
+    expect(normalCursor('todo 😀', 7)).toBe(5);
+    expect(normalCursor('😀\nx', 2)).toBe(0);
     const h = harness('abc', 3);
     h.keys('x');
     expect(h.editor.getText()).toBe('ab');
+  });
+
+  it('既定のキーを unmap したあとに当て直しても、ほかの既定のキーは消えない', () => {
+    const h = harness('abc def\nxyz');
+    const unmapA = cfg({
+      mappings: [{ line: 1, kind: 'unmap', context: null, lhs: '<C-a>', rhs: '', noremap: false }],
+    });
+    h.editor.applyConfig(unmapA);
+    h.editor.applyConfig(unmapA);
+    h.editor.applyConfig(cfg({}));
+    // vimrc の mapclear も、vimrc で足した割り当てだけを外す
+    h.editor.applyConfig(
+      cfg({
+        mappings: [
+          { line: 1, kind: 'map', context: 'normal', lhs: 'Q', rhs: 'x', noremap: true },
+          { line: 2, kind: 'mapclear', context: null, lhs: '', rhs: '', noremap: false },
+        ],
+      }),
+    );
+    h.keys('w', 'x');
+    expect(h.editor.getText()).toBe('abc ef\nxyz');
+    h.keys('d', 'd');
+    expect(h.editor.getText()).toBe('xyz');
+    h.keys('Q');
+    expect(h.editor.getText()).toBe('xyz');
+  });
+
+  it('textwidth は vimrc から消して読み直すと既定に戻る', () => {
+    const h = harness('abc');
+    h.editor.applyConfig(cfg({ options: [{ line: 1, name: 'textwidth', value: 40 }] }));
+    expect(Vim.getOption('textwidth', getCM(h.view) as never)).toBe(40);
+    h.editor.applyConfig(cfg({}));
+    expect(Vim.getOption('textwidth', getCM(h.view) as never)).toBe(80);
   });
 });
