@@ -34,7 +34,7 @@ pub struct UpdateResult {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortcutResult {
-    /// 決まったキー（変えられなかったときは `None`。「すべて既定に戻す」は空の文字列）
+    /// 決まったキー（変えられなかったときは `None`。「すべて既定に戻す」と、既定が「なし」の操作を既定に戻したときは空の文字列）
     pub keys: Option<String>,
     /// 変えられなかった理由（利用者に見せる文）
     pub error: Option<String>,
@@ -125,7 +125,7 @@ pub fn shortcuts_ready<R: Runtime>(app: AppHandle<R>) {
     window::reveal(&app, window::SHORTCUTS, None);
 }
 
-/// メモを隠す（メモの中の Esc。Q-030）。表示・非表示のキーと同じ処理（設定などのウィンドウも閉じる）。
+/// メモを隠す（メモの中のキー「メモを隠す」。既定はなし。Q-030・Q-037）。表示・非表示のキーと同じ処理（設定などのウィンドウも閉じる）。
 #[tauri::command]
 pub fn hide_memo<R: Runtime>(app: AppHandle<R>) -> bool {
     window::hide(&app)
