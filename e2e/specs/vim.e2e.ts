@@ -22,7 +22,10 @@ async function setVimMode(on: boolean) {
   await invoke('update_settings', { settings: { ...settings, vimMode: on }, changed: ['vimMode'] });
 }
 
-/** 本文（CodeMirror）の文字（行ごとの要素をつなぐ。短いメモなので全部の行が描かれている） */
+/**
+ * 本文（CodeMirror）のうち、描かれている行の文字。CodeMirror は見えている行しか DOM に描かないので、
+ * 本文の全体はディスクの中身（e2e_disk_state）で確かめる
+ */
 const vimText = () =>
   browser.execute(() =>
     [...document.querySelectorAll('.cm-content .cm-line')].map((l) => l.textContent).join('\n'),
@@ -59,7 +62,10 @@ describe('Vim モード（実験。Q-036）', () => {
         browser.execute(() => (document.getElementById('memo-text') as HTMLElement).hidden),
       { timeoutMsg: 'textarea が隠れない' },
     );
-    expect((await vimText())?.trim()).toBe(before.trim());
+    // 先頭の行は描かれている。全体は替えても保存が起きず、ディスクの中身と同じまま
+    const firstLine = before.split('\n')[0] ?? '';
+    expect((await vimText()).split('\n')[0]).toBe(firstLine);
+    await waitForDisk((d: DiskState) => d.memo === before, '入れ物を替えたら本文が変わった');
     await waitForTextContent('#vim-mode', 'NORMAL');
     await waitForTextContent('#vim-conflict', /Esc（メモを隠す）/);
     await waitForTextContent('#vim-vimrc', 'vimrc: 1 行を飛ばしました');
@@ -96,6 +102,8 @@ describe('Vim モード（実験。Q-036）', () => {
       document.execCommand('insertText', false, 'あいう');
     });
     expect(await vimText()).not.toContain('あいう');
+    await browser.pause(800);
+    await waitForDisk((d: DiskState) => !d.memo.includes('あいう'), 'ノーマルモードで文字が入った');
   });
 
   it('Esc はメモを隠さず Vim に渡る（Vim を優先）', async () => {
