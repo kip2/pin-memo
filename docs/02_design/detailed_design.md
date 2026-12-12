@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 版 | 0.2 |
-| 最終更新 | 2026-12-10 |
+| 最終更新 | 2026-12-12 |
 | 対応する基本設計 | [basic_design.md](basic_design.md) |
 
 ## 1. ディレクトリ構成
@@ -467,6 +467,7 @@ sequenceDiagram
 | E2E | 組み立てたアプリ | `e2e/`（WebdriverIO + tauri-driver、feature `e2e`）。設定は `e2e/wdio.conf.ts`、場面は `e2e/specs/memo.e2e.ts`。失敗したときの画面は `e2e/.artifacts/` |
 | 形式検証 | 自動保存 | `spec/AutoSave.tla`、`scripts/tlc.sh` |
 | ベンチマーク | core の書き込み・自動保存 | `crates/core/tests/bench.rs`（`#[ignore]`。8.4） |
+| Vim モード（実験） | `vimrc.rs`・`vim_keys.rs`、`src/lib/vimStatus.ts` など、E2E の Vim モードの場面 | 9 章と [基本設計 12.4](basic_design.md)。CodeMirror につなぐ `src/memo/vimEditor.ts` は E2E で確かめ、カバレッジと Stryker の対象にしない |
 | ミューテーション | core と `src/lib/`・`src/memo/controller.ts` | cargo-mutants、StrykerJS（`stryker.config.json`、`mutation.yml`）。スコアでは落とさない |
 
 ## 8. 性能とメモリ
@@ -542,3 +543,157 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 - WebView2 の `MemoryUsageTargetLevel`（隠している間、WebView2 にメモリを減らすよう頼む）。Windows だけのコード（`webview2-com`）が要り、このサンドボックスでは Windows 向けに組み立てて確かめられない。出すときに戻す時間がかかるおそれもあるので、実機の値を見てから決める。
 - WebView2 の起動の引数（`additional_browser_args`）でメモリを減らす案。描画や透明のウィンドウへの影響を実機で確かめてから決める。
 - メモ画面の JS（約 13 KB、テーマの一覧を含む）を、さらに分ける・HTML に埋め込む案。読み込むファイルの数が起動に効くかを、計測の結果を見てから決める。
+
+## 9. Vim モード（実験。F-020〜F-023）
+
+方針と方式の比較は [基本設計 12 章](basic_design.md)、経緯は [Q-036](../qa/Q-036.md)。この章は、方式 A（Vim モードのときだけ CodeMirror 6 と `@replit/codemirror-vim`）をとるときの設計。**実装と依存の追加は、ユーザーの確認（要件の未決事項 3〜6）のあとに行う。**
+
+### 9.1 足す依存（A のとき）
+
+画面の `dependencies` に足す（インストーラーに入る）。版は、公開から 2 週間以上たったもののうちいちばん新しいもの（2026-12-12 の時点）。`@codemirror/view` の最新 6.44.3 は 2026-12-10 の公開なので、6.44.2 にする。大きさは npm の tarball の ESM のファイル（最小化の前）と、それを `gzip -9` した値。
+
+| パッケージ | 版 | 公開日 | ライセンス | 大きさ（最小化の前 / gzip） | 直接足すか |
+|---|---|---|---|---|---|
+| `@replit/codemirror-vim` | 6.4.0 | 2026-07-29 | MIT | 59 KB / 14 KB | 直接 |
+| `@replit/codemirror-vim-core` | 0.1.0 | 2026-07-28 | MIT | 265 KB / 60 KB | 間接（上の依存） |
+| `@codemirror/view` | 6.44.2 | 2026-11-26 | MIT | 504 KB / 121 KB（6.44.3 の値） | 直接（上の peer） |
+| `@codemirror/state` | 6.7.6 | 2026-09-22 | MIT | 147 KB / 35 KB | 直接（peer） |
+| `@codemirror/commands` | 6.11.2 | 2026-11-25 | MIT | 85 KB / 17 KB | 直接（peer） |
+| `@codemirror/language` | 6.13.1 | 2026-10-07 | MIT | 97 KB / 25 KB | 直接（peer） |
+| `@codemirror/search` | 6.7.3 | 2026-11-25 | MIT | 49 KB / 12 KB | 直接（peer） |
+| `@lezer/common` | 1.5.7 | 2026-11-25 | MIT | 86 KB / 21 KB | 間接 |
+| `@lezer/highlight` | 1.2.5 | 2026-09-28 | MIT | 30 KB / 8 KB | 間接 |
+| `@lezer/lr` | 1.4.13 | 2026-11-25 | MIT | 73 KB / 18 KB | 間接 |
+| `@codemirror/streamparser` | 6.0.0 | 2026-10-07 | MIT | 5 KB / 2 KB | 間接 |
+| `style-mod` | 4.1.5 | 2026-11-17 | MIT | 8 KB / 3 KB | 間接 |
+| `w3c-keyname` | 2.2.8 | 2023-06-07 | MIT | 3 KB / 1 KB | 間接 |
+| `crelt` | 1.0.7 | 2026-06-27 | MIT | 1 KB / 0.5 KB | 間接 |
+| `@marijn/find-cluster-break` | 1.0.4 | 2026-08-21 | MIT | 小さい | 間接 |
+
+- 合計は最小化の前で約 1.46 MB（gzip 約 0.35 MB）。最小化・tree-shaking のあとは 0.55〜0.7 MB（gzip 0.18〜0.23 MB）の見込み（`@codemirror/language` と `@lezer/lr` は Vim が使う一部だけ残る見込み）。実装の最初に `vite build` のかたまりの大きさを計り、ここを直す。
+- 著作権者は、CodeMirror と Lezer の各パッケージが Marijn Haverbeke ほか、`@replit/codemirror-vim(-core)` も同じ MIT の本文（CodeMirror の Vim のキーの割り当てから来ている）。
+- 足したら `bash scripts/gen-third-party-licenses.sh` で `THIRD_PARTY_LICENSES.md` を作り直してコミットする（作り直さないと CI の `audit` が落ちる）。
+- 基本設計 11 章の「画面の依存は `@tauri-apps/api` だけにする」は、Vim モードのかたまりだけの例外にする（メモ画面の最初に読むかたまりには入れない）。
+
+### 9.2 モードの切り替え
+
+- **本文の入れ物を 1 つの型にする。** `src/memo/bodyEditor.ts` に `BodyEditor`（`getText()`・`setText()`・`insertText()`・`setReadOnly()`・`focus()`・`onInput(fn)`・`destroy()`）を置き、今の textarea をそれに包む（`textareaEditor`）。Vim モードの入れ物は `src/memo/vimEditor.ts`（`createVimEditor(parent, opts)`）で、CodeMirror の `EditorView` に `vim()`・`history()`・`EditorView.lineWrapping`・テーマ（9.8）・関所（9.5）を付ける。`MemoView` の `setText`・`insertText`・`setReadOnly` は、そのときの入れ物に回す。
+- **あとから読み込む。** `vimEditor.ts` は `import('./vimEditor')` で読む（Vite が別のかたまりにする）。`vimMode` が偽のあいだは読み込まない。
+- **起動したままの切り替え。** `settings-changed` で `vimMode` が変わったら、`main.ts` が入れ物を替える。替える前に今の本文とカーソルの位置（`selectionStart` か CodeMirror の `selection.main.head`）を取り、新しい入れ物に渡す。替える間は `controller.input` を呼ばない（本文は同じなので保存も起きない）。古い入れ物は `destroy()` し、textarea は `hidden` にするだけで消さない（切ったときにすぐ戻すため）。
+- **読み込みに失敗したら**（ファイルが壊れているなど）、textarea のままにし、ステータスバーに「Vim モードを読み込めませんでした」と出す。本文は失わない。
+- **モードの表示。** Vim のモードの変化（`vim-mode-change` の知らせ）を受けて、ステータスバーの保存の状態の左に `NORMAL` / `INSERT` / `VISUAL` / `V-LINE` / `V-BLOCK` / `REPLACE` を出す（`src/lib/vimStatus.ts` の `vimModeLabel(mode, subMode)`）。変わったときだけ DOM を書き換える。コマンド行（`:` と `/`）は CodeMirror の下の小さな枠（`@replit/codemirror-vim` の panel）に出る。
+- **ex コマンドを足す。** `Vim.defineEx('write', 'w', …)` は今すぐ保存（`autosaver.flush()`）、`Vim.defineEx('quit', 'q', …)` はメモを隠す（`hide_memo`）。`:wq` は保存してから隠す。
+- **編集できないとき**（読み込めなかった・終了の保存のあと）は、`EditorState.readOnly` と `EditorView.editable` を偽にする（今の `setReadOnly(true)` と同じ意味）。
+
+### 9.3 vimrc の置き場所と読み込み方
+
+| 案 | 内容 | 良いところ | 気になるところ |
+|---|---|---|---|
+| 1（おすすめ） | ファイルのパス。既定は設定フォルダの `vimrc`（`settings.json` の隣）。設定画面の「ファイルを選ぶ…」でほかのファイル（手元の `_vimrc` など）を選べ、「既定に戻す」で戻す | ふだん使っているエディタで書ける。手元の `_vimrc` をそのまま指せる（読めない行は飛ばして知らせる）。設定の JSON が長くならない | ファイルの場所を探す手間。ファイルの変化は見張らないので、書き換えたら「読み直す」を押す |
+| 2 | 設定画面に貼る。中身を `settings.json` の `vimrc`（文字列）に持つ | ファイルを探さなくてよい。設定と一緒に持ち運べる | 設定画面に複数行の入力欄が要り、画面が長くなる（Q-030 で設定画面を短くした方針に反する）。`settings.json` に長い文字列が入る |
+| 3 | 1 と 2 の両方 | どちらでも使える | 設定と画面が増え、どちらが効いているか分かりにくい |
+
+おすすめは案 1。読み込み方:
+
+- 読む時: 起動したとき（`vimMode` が真のときだけ）、`vimMode` を入れたとき、`vimrcPath` を変えたとき、設定画面の「読み直す」を押したとき。ファイルの見張り（`notify` など）は入れない（常駐の仕事を増やさないため）。
+- 読むのは接続層（`read_vimrc`）。大きさは 256 KB まで（超えたら読まずに知らせる）。UTF-8 として読み、読めない文字は置き換える。ファイルが無ければ「割り当てなし・知らせなし」。読めなかった（権限など）ときは知らせる。
+- 解釈は core（`vimrc::parse(text) -> VimrcResult`）。結果は接続層が覚えておき、`vim-config-changed` でメモの画面と設定画面に知らせる（コマンド `vim_config` でも取れる）。
+
+### 9.4 vimrc の読み方（`crates/core/src/vimrc.rs`）
+
+行ごとに読む。行の先頭と末尾の空白は無視する。`\` で始まる続きの行は、前の行につなげてから読む。
+
+| 行 | 扱い |
+|---|---|
+| 空の行、`"` で始まる行 | 読まずに通す（飛ばした行に数えない） |
+| `let mapleader = "x"`（`'x'` も） | 以降の `<Leader>` を `x` に置き換える（Vim と同じく、その行より後の map だけ）。既定は `\` |
+| `let maplocalleader = …` | 飛ばす（理由: バッファごとの割り当てはない） |
+| `map` `noremap` `nmap` `nnoremap` `vmap` `vnoremap` `xmap` `xnoremap` `imap` `inoremap`（`map!` `noremap!` `smap` `omap` なども） | 下の表のモードに割り当てる。`noremap` 系は `noremap: true` |
+| `unmap` `nunmap` `vunmap` `xunmap` `iunmap` | そのモードの割り当てを外す（既定のキーも外せる） |
+| `mapclear` `nmapclear` `vmapclear` `xmapclear` `imapclear` | そのモードの vimrc の割り当てを全部外す |
+| `set` / `se`（下の表の項目） | 下の表のとおり。1 行に複数（`set ic scs`）も読む。知らない項目があれば、その項目だけ飛ばした行として知らせる |
+| ほかの行（`Plug`・`call`・`function`・`autocmd`・`if`・`syntax`・`colorscheme`・`source`・`command` など） | 飛ばす（理由: 「pin-memo では使えないコマンド」） |
+
+map の読み替え（`@replit/codemirror-vim` は normal・visual・insert の 3 つの文脈を持つ）:
+
+| vimrc | 割り当てるモード |
+|---|---|
+| `map` / `noremap` | normal と visual（Vim の operator-pending も含むが、ここでは normal に含める） |
+| `nmap` / `nnoremap` | normal |
+| `vmap` / `vnoremap`、`xmap` / `xnoremap` | visual（select モードはないので、x と v を同じに扱う） |
+| `imap` / `inoremap`、`map!` / `noremap!` | insert（`map!` のコマンド行の分は飛ばす） |
+| `omap` / `onoremap` | operator-pending（`Vim.map(lhs, rhs, 'operatorPending')`） |
+| `smap` / `snoremap`、`cmap` / `cnoremap`、`tmap` など | 飛ばす（理由: そのモードがない） |
+
+map の引数:
+
+- `<silent>`・`<nowait>`・`<unique>`・`<buffer>` は読んで捨てる（1 つのメモなので意味が変わらない）。`<expr>`・`<script>` がある行は飛ばす（理由: 式は読めない）。
+- 左辺・右辺の `<Leader>`（大文字・小文字を問わない）は mapleader に置き換える。`<CR>`・`<Esc>`・`<C-x>`・`<Space>`・`<Bar>` などのキーの書き方は、そのまま Vim の API に渡す（同じ書き方を読む）。`|` で続けた複数のコマンドは飛ばす（`<Bar>` は読む）。
+- 右辺が無い行（`nnoremap x`）は飛ばす（理由: 右辺がない）。
+
+読む `set`（ほかは飛ばす）:
+
+| 項目 | 効き方 |
+|---|---|
+| `ignorecase` / `ic`、`smartcase` / `scs`（`no` 付きも） | 検索で大文字・小文字を区別するか（`Vim.setOption`） |
+| `tabstop` / `ts`、`shiftwidth` / `sw`、`expandtab` / `et` | タブの幅・`>>` の幅・タブを空白にするか（CodeMirror の `tabSize`・`indentUnit`） |
+| `textwidth` / `tw` | `gq` で折り返す幅（Vim の既定の option） |
+| `clipboard=unnamed` / `unnamedplus` | ヤンク・削除・`p` を OS のクリップボードとつなぐ（要件の未決事項 6。既定はつながない） |
+| `number`・`relativenumber`・`wrap`・`hlsearch`・`incsearch`・`timeoutlen` など | 今回は飛ばす（見た目を変える・作りが要るため。触ってもらってから要るものを足す） |
+
+結果の形（`VimrcResult`、JSON でも同じ形）:
+
+```text
+{
+  leader: "\\",
+  mappings: [{ line: 3, kind: "map" | "unmap" | "mapclear", modes: ["normal", "visual"], lhs: "<Space>w", rhs: ":w<CR>", noremap: true }],
+  options:  [{ line: 5, name: "ignorecase", value: true }],
+  skipped:  [{ line: 7, text: "Plug 'tpope/vim-surround'", reason: "pin-memo では使えないコマンド" }],
+}
+```
+
+- 飛ばした行は、設定画面の Vim モードの項目に「何行目・その行（80 文字まで）・理由」で一覧にする。ステータスバーには「vimrc: N 行を飛ばしました」と出す（押しても何もしない。説明（`title`）に最初の数行）。0 行なら出さない。
+- どんな入力でも落ちない・全部の行が「通す・読んだ・飛ばした」のどれかに入ることを、プロパティベースのテストで確かめる。
+
+### 9.5 挿入以外のモードで文字を入れない（IME を含む）
+
+IME を OS の API で切ることはしない（Q-036）。CodeMirror の入力の流れの 2 か所で捨てる。
+
+1. **`EditorView.inputHandler`（`Prec.highest`）**: 挿入以外のモード（`cm.state.vim.insertMode` が偽）で、打った文字・IME で確定した文字が入ろうとしたら `true` を返して捨てる。1 文字なら、Vim のキーとしては `@replit/codemirror-vim` が扱う（今の動きのまま）。
+2. **`EditorState.transactionFilter`**: 挿入以外のモードで、利用者の入力から来た変更（`userEvent` が `input.type`・`input.type.compose`・`input.paste`・`input.drop`）を落とす。Vim のコマンド（`x`・`p` など）の変更は通す（`userEvent` が違う）。IME の変換中の文字（compose）もここで落ちるので、本文に残らない。CodeMirror は DOM の中身を自分の状態に合わせて描き直すので、画面からも消える。
+3. 変換が続いているとき（`view.composing`）は、`@replit/codemirror-vim` の変換を終わらせる処理に任せる（DOM を付け直して変換を切る）。それでも続く IME（Windows の MS-IME の予測の窓など）は、OS の側に残っても本文には入らない。
+
+どちらの処理も、打鍵ごとに走るのはモードの真偽を見る 1 回だけで、本文は読まない（軽い）。実機（Windows・MS-IME・かなと英数）での確認を基本設計 12.4 の実機の確認に入れる。
+
+### 9.6 ぶつかりの見つけ方と知らせ方
+
+- **Vim が使うキーの表。** Vim の既定のキーのうち、メモのキーになりうるもの（修飾キー付き・Esc・F1〜F12・矢印など）を `vim_keys.json`（リポジトリの直下。`themes.json` と同じく core と画面の両方が読む）に持つ。今の版の既定のキー: `Esc`・`Ctrl+[`・`Ctrl+C`・`Ctrl+A`・`Ctrl+B`・`Ctrl+D`・`Ctrl+E`・`Ctrl+F`・`Ctrl+I`・`Ctrl+N`・`Ctrl+O`・`Ctrl+P`・`Ctrl+Q`・`Ctrl+R`・`Ctrl+T`・`Ctrl+U`・`Ctrl+V`・`Ctrl+W`・`Ctrl+X`・`Ctrl+Y`・`Ctrl+Space`・`Ctrl+Backspace`・`Shift+Space`・`Shift+Backspace`・`Home`・`End`・`PageUp`・`PageDown`・`Insert`・`Delete`・矢印。画面のテスト（開発のときだけ）で `@replit/codemirror-vim-core` の既定の割り当ての表と比べ、版を上げて食い違ったら落ちるようにする。
+- **vimrc の割り当て。** `VimrcResult.mappings` の左辺の 1 打目（`<C-s>` など、修飾キー付きか特別なキーのもの）を足し、`unmap` で外したものを引く。
+- **判定（`crates/core/src/vim_keys.rs`）。** `conflicts(shortcuts, vim_keys, vimrc) -> [{ action, keys }]`。メモのキー（`shortcuts` の各操作。表示・非表示のグローバルなキーは OS が先に取るので含めない）を `Hotkey::parse_memo` で読み、Vim のキーの書き方（`<C-x>`）も同じ形に直して比べる。モードは分けず、Vim がどれかのモードで使うキーならぶつかりにする（要件の未決事項 5）。
+- **メモの画面での動き。** `main.ts` の `keydown` の待ち受けで、Vim モードのときは、ぶつかっている操作のキーならメモの操作をせず、Vim に任せる（`preventDefault` しない）。ぶつかっていないキー（`Ctrl+=` など）は今までどおりメモの操作をする（CodeMirror の中で押しても、`document` の待ち受けまで届く）。
+- **知らせ方。**
+  - ステータスバー: 知らせの欄の後ろに `status__conflict`（赤。新しい CSS 変数 `--danger`。今は赤の変数がないので、`themes.ts` でバーの背景との比が 4.5:1 以上になる赤を配色ごとに作り、`tests/themes.test.ts` で確かめる）で「キーがぶつかっています: Esc（メモを隠す）」。2 件以上なら「キーがぶつかっています: Esc（メモを隠す）ほか 1 件」にし、`title` に全部を 1 行ずつ。保存の失敗の知らせより前には出さない（保存の失敗をいちばん目立たせる）。
+  - 設定画面: Vim モードの項目の下に、ぶつかりの一覧（キー・メモの操作・「Vim が優先されます。ショートカットキーのウィンドウでメモのキーを変えるか、vimrc で Vim の側を外してください」）を赤い字で出す。
+  - ショートカットキーのウィンドウ: ぶつかっている行の右に赤い札「Vim と重なっています（Vim が優先）」。キーを選ぶとき、Vim のキーを選んでも止めない（注意だけ出す）。
+  - Vim モードを切っているときは、どこにも出さない。
+
+### 9.7 設定の項目（`settings.json` に足す）
+
+| 項目 | 型 | 既定値 | 検証（外れたら既定値） |
+|---|---|---|---|
+| `vimMode` | boolean | `false` | ない・真偽値でなければ `false`（古い設定は今までどおり） |
+| `vimrcPath` | string \| null | `null`（設定フォルダの `vimrc`） | 絶対パス。null は既定。ファイルが無くてもよい |
+
+設定画面の「操作・保存・起動」のまとまりに「Vim モード（実験）」の行を足す: スイッチ（入れる・切る）、vimrc のパスと「ファイルを選ぶ…」「既定に戻す」「読み直す」、飛ばした行の一覧、ぶつかりの一覧。キーで Vim モードを切り替えるショートカットは、今回は足さない。
+
+### 9.8 IPC（足すもの）
+
+| 種類 | 名前 | 中身 |
+|---|---|---|
+| コマンド | `vim_config` | `{ result: VimrcResult \| null, error: string \| null, conflicts: [{ action, keys }] }`。Vim モードを切っていれば `result` は null |
+| コマンド | `reload_vimrc` | ファイルを読み直し、`vim-config-changed` を出す |
+| 知らせ | `vim-config-changed` | `vim_config` と同じ中身。設定（`vimMode`・`vimrcPath`・`shortcuts`）が変わったときと、読み直したときに出す |
+
+### 9.9 見た目
+
+CodeMirror のテーマ（`EditorView.theme`）は、今の CSS 変数を参照するだけにする（`color: var(--fg)`・`background: transparent`・`font-size: var(--font-size)`・`font-family: var(--font-family)`）。こうすると、文字の色（F-016）・テーマ（F-015）・透明度・文字の大きさのキーは、今の `applyStyle` のまま効く。ノーマルモードのブロックのカーソルは `var(--accent)` の色にし、文字が読めるよう中の文字は `var(--bg)` にする。入力欄の枠（フォーカスの枠）は今と同じく出さない（F-001）。
