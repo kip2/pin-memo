@@ -1,0 +1,270 @@
+// Vim モードの本文（src/memo/vimEditor.ts。Q-036）を jsdom の上で動かす。
+// 本物の CodeMirror と @replit/codemirror-vim に、Vim.handleKey でキーを送る。
+// 描き方（カーソル・IME の窓）は E2E とスクリーンショット、実機の確認で見る。
+import { Transaction } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { getCM, Vim } from '@replit/codemirror-vim';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { VimConfig, VimrcResult } from '../src/lib/vimConfig';
+import {
+  createVimEditor,
+  normalCursor,
+  type VimEditor,
+  type VimEditorOptions,
+} from '../src/memo/vimEditor';
+
+interface Harness {
+  editor: VimEditor;
+  view: EditorView;
+  modes: string[];
+  inputs: number;
+  calls: string[];
+  keys(...ks: string[]): void;
+  flush(): Promise<void>;
+}
+
+const editors: VimEditor[] = [];
+
+afterEach(() => {
+  for (const e of editors.splice(0)) e.destroy();
+  Vim.mapclear();
+  document.body.replaceChildren();
+});
+
+function harness(text = 'abc\ndef', cursor = 0): Harness {
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  const h = { modes: [] as string[], inputs: 0, calls: [] as string[] } as Harness;
+  const opts: VimEditorOptions = {
+    parent,
+    text,
+    cursor,
+    onInput: () => {
+      h.inputs++;
+    },
+    onMode: (l) => void h.modes.push(l),
+    onWrite: () => void h.calls.push('write'),
+    onQuit: () => void h.calls.push('quit'),
+    onWriteQuit: () => void h.calls.push('writeQuit'),
+  };
+  h.editor = createVimEditor(opts);
+  editors.push(h.editor);
+  const content = parent.querySelector('.cm-content') as HTMLElement;
+  h.view = EditorView.findFromDOM(content) as EditorView;
+  const cm = getCM(h.view);
+  h.keys = (...ks) => {
+    for (const k of ks) Vim.handleKey(cm as never, k, 'user');
+  };
+  h.flush = () => new Promise((r) => setTimeout(r, 0));
+  return h;
+}
+
+/** 利用者が打った文字のような変更（ブラウザの入力から来たもの） */
+function typed(view: EditorView, text: string, userEvent = 'input.type') {
+  const { head } = view.state.selection.main;
+  view.dispatch({
+    changes: { from: head, insert: text },
+    annotations: Transaction.userEvent.of(userEvent),
+  });
+}
+
+const cfg = (r: Partial<VimrcResult>): VimConfig => ({
+  enabled: true,
+  path: '/vimrc',
+  defaultPath: true,
+  result: { leader: '\\', mappings: [], options: [], skipped: [], ...r },
+  error: null,
+  conflicts: [],
+});
+
+describe('Vim モードの本文', () => {
+  it('ノーマルモードで始まり、本文とカーソルを引き継ぐ', () => {
+    const h = harness('hello', 2);
+    expect(h.editor.getText()).toBe('hello');
+    expect(h.editor.cursor()).toBe(2);
+    expect(h.modes).toEqual(['NORMAL']);
+    // ノーマルモードでは contenteditable にしない（IME の文字も入らない）
+    expect(h.view.contentDOM.getAttribute('contenteditable')).toBe('false');
+    expect(h.view.contentDOM.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('ノーマルモードでは、打った文字・IME の文字・貼り付けを捨てる（F-022）', () => {
+    const h = harness('abc');
+    typed(h.view, 'x');
+    typed(h.view, 'にほんご', 'input.type.compose');
+    h.view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart'));
+    typed(h.view, 'にほんご', 'input.type.compose');
+    typed(h.view, 'pasted', 'input.paste');
+    typed(h.view, 'dropped', 'input.drop');
+    // 変換中でない input.type.compose は Vim のコマンドの変更なので通る（ここでは 1 回目）
+    expect(h.editor.getText()).toBe('にほんごabc');
+    expect(h.inputs).toBe(1);
+  });
+
+  it('i で挿入モードに入ると contenteditable になり、打った文字が入る。Esc で戻る', async () => {
+    const h = harness('abc');
+    h.keys('i');
+    expect(h.modes.at(-1)).toBe('INSERT');
+    await h.flush();
+    expect(h.view.contentDOM.getAttribute('contenteditable')).toBe('true');
+    typed(h.view, 'X');
+    expect(h.editor.getText()).toBe('Xabc');
+    h.keys('<Esc>');
+    expect(h.modes.at(-1)).toBe('NORMAL');
+    await h.flush();
+    expect(h.view.contentDOM.getAttribute('contenteditable')).toBe('false');
+    typed(h.view, 'Y');
+    expect(h.editor.getText()).toBe('Xabc');
+  });
+
+  it('Vim のコマンドで本文を変えられ、保存の要求が出る（x・dd・p・u）', () => {
+    const h = harness('abc\ndef');
+    h.keys('x');
+    expect(h.editor.getText()).toBe('bc\ndef');
+    h.keys('d', 'd');
+    expect(h.editor.getText()).toBe('def');
+    h.keys('p');
+    expect(h.editor.getText()).toBe('def\nbc');
+    h.keys('u');
+    expect(h.editor.getText()).toBe('def');
+    expect(h.inputs).toBeGreaterThanOrEqual(4);
+  });
+
+  it('ビジュアルモードの札と、V で行ごと', () => {
+    const h = harness('abc');
+    h.keys('v');
+    expect(h.modes.at(-1)).toBe('VISUAL');
+    h.keys('<Esc>', 'V');
+    expect(h.modes.at(-1)).toBe('V-LINE');
+    h.keys('<Esc>');
+    expect(h.modes.at(-1)).toBe('NORMAL');
+  });
+
+  it('読み込み（setText）は保存の要求を出さず、元に戻すの履歴にも入らない', () => {
+    const h = harness('abc');
+    h.editor.setText('xyz');
+    expect(h.editor.getText()).toBe('xyz');
+    expect(h.inputs).toBe(0);
+    h.keys('u');
+    expect(h.editor.getText()).toBe('xyz');
+  });
+
+  it('日付などの文字は、ノーマルモードでもカーソルの位置に入り、保存の要求が出る', () => {
+    const h = harness('abc', 1);
+    h.editor.insertText('2026-12-12');
+    expect(h.editor.getText()).toBe('a2026-12-12bc');
+    expect(h.inputs).toBe(1);
+  });
+
+  it('編集できないとき（読み込めなかった・終了のあと）は、挿入モードでも contenteditable にしない', async () => {
+    const h = harness('abc');
+    h.editor.setReadOnly(true);
+    h.keys('i');
+    await h.flush();
+    expect(h.view.contentDOM.getAttribute('contenteditable')).toBe('false');
+    h.keys('<Esc>', 'x');
+    expect(h.editor.getText()).toBe('abc');
+    h.editor.setReadOnly(false);
+    h.keys('x');
+    expect(h.editor.getText()).toBe('bc');
+  });
+
+  it('vimrc の割り当てを当て、読み直すと前の割り当ては外れる（F-021）', () => {
+    const h = harness('abc\ndef');
+    h.editor.applyConfig(
+      cfg({
+        mappings: [
+          { line: 1, kind: 'map', context: 'normal', lhs: 'Q', rhs: 'dd', noremap: true },
+          { line: 2, kind: 'map', context: 'insert', lhs: 'jk', rhs: '<Esc>', noremap: true },
+        ],
+      }),
+    );
+    h.keys('Q');
+    expect(h.editor.getText()).toBe('def');
+    h.keys('i', 'j', 'k');
+    expect(h.modes.at(-1)).toBe('NORMAL');
+    h.editor.applyConfig(cfg({}));
+    h.keys('Q');
+    expect(h.editor.getText()).toBe('def');
+  });
+
+  it('壊れた割り当ては飛ばし、残りは当てる', () => {
+    const h = harness('abc');
+    const spy = vi.spyOn(Vim, 'noremap').mockImplementationOnce(() => {
+      throw new Error('だめ');
+    });
+    h.editor.applyConfig(
+      cfg({
+        mappings: [
+          { line: 1, kind: 'map', context: 'normal', lhs: 'Q', rhs: 'x', noremap: true },
+          { line: 2, kind: 'map', context: 'normal', lhs: 'Z', rhs: 'x', noremap: false },
+        ],
+      }),
+    );
+    spy.mockRestore();
+    h.keys('Z');
+    expect(h.editor.getText()).toBe('bc');
+  });
+
+  it('set の tabstop・shiftwidth・expandtab が字下げに効く', () => {
+    const h = harness('abc');
+    h.editor.applyConfig(
+      cfg({
+        options: [
+          { line: 1, name: 'shiftwidth', value: 4 },
+          { line: 1, name: 'expandtab', value: true },
+        ],
+      }),
+    );
+    h.keys('>', '>');
+    expect(h.editor.getText()).toBe('    abc');
+  });
+
+  it(':w・:q・:wq を pin-memo の保存・隠すにつなぐ', () => {
+    const h = harness('abc');
+    for (const cmd of ['write', 'quit', 'wq', 'xit']) Vim.handleEx(getCM(h.view) as never, cmd);
+    expect(h.calls).toEqual(['write', 'quit', 'writeQuit', 'writeQuit']);
+  });
+
+  it('clipboard=unnamed のときだけ、ヤンクを OS のクリップボードに書く（Q-036 の決定 6）', async () => {
+    const written: string[] = [];
+    const clipboard = {
+      writeText: vi.fn(async (t: string) => void written.push(t)),
+      readText: vi.fn(async () => 'from-os'),
+    };
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+    try {
+      const h = harness('abc\ndef');
+      h.keys('y', 'y');
+      expect(written).toEqual([]);
+      h.editor.applyConfig(cfg({ options: [{ line: 1, name: 'clipboard', value: 'unnamed' }] }));
+      await h.flush();
+      // OS のクリップボードの中身で貼り付ける
+      h.keys('G', 'p');
+      expect(h.editor.getText()).toBe('abc\ndfrom-osef');
+      h.keys('y', 'y');
+      expect(written.at(-1)).toBe('dfrom-osef\n');
+      // 行ごとにヤンクしたものは行ごとに貼る
+      h.keys('P');
+      expect(h.editor.getText()).toBe('abc\ndfrom-osef\ndfrom-osef');
+      // 切るとつながない
+      h.editor.applyConfig(cfg({}));
+      h.keys('y', 'y');
+      expect(written).toHaveLength(1);
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('引き継いだカーソルが行末なら、最後の文字の上に置く（Vim のノーマルモードと同じ）', () => {
+    expect(normalCursor('abc', 3)).toBe(2);
+    expect(normalCursor('abc\ndef', 3)).toBe(2);
+    expect(normalCursor('abc\n\ndef', 4)).toBe(4);
+    expect(normalCursor('abc', 1)).toBe(1);
+    expect(normalCursor('', 0)).toBe(0);
+    expect(normalCursor('abc', 99)).toBe(2);
+    const h = harness('abc', 3);
+    h.keys('x');
+    expect(h.editor.getText()).toBe('ab');
+  });
+});

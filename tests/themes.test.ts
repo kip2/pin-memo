@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   contrastRatio,
+  dangerColor,
   findTheme,
   hasBothSchemes,
   isHexColor,
@@ -104,6 +105,15 @@ describe('コントラスト比（すべてのテーマ × 配色）', () => {
   it.each(combos)('%s（%s）の accent と本文の背景が 3:1 以上', (id, scheme) => {
     const p = paletteFor(findTheme(id), scheme);
     expect(contrastRatio(p.accent, p.bg)).toBeGreaterThanOrEqual(3);
+  });
+  // 赤い知らせ（Vim のキーのぶつかり。Q-036）はステータスバーの上の文字なので 4.5:1。赤みも残す
+  it.each(combos)('%s（%s）の赤い知らせとバーが 4.5:1 以上で、赤みがある', (id, scheme) => {
+    const p = paletteFor(findTheme(id), scheme);
+    const c = dangerColor(p);
+    expect(contrastRatio(c, p.bar)).toBeGreaterThanOrEqual(4.5);
+    expect(themeVars(findTheme(id), scheme, 100)['--danger']).toBe(c);
+    const [r, g, b] = parseHex(c);
+    expect(r).toBeGreaterThan(Math.max(g, b));
   });
 });
 

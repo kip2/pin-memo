@@ -12,6 +12,7 @@ mod saver;
 mod shortcut;
 mod state;
 mod tray;
+mod vim;
 mod window;
 
 use std::path::PathBuf;
@@ -120,6 +121,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         settings_reveal: Default::default(),
         shortcuts_reveal: Default::default(),
         window_open: Mutex::new(()),
+        vim: Default::default(),
     });
 
     let handle = app.handle();
@@ -176,6 +178,10 @@ macro_rules! handlers {
             commands::set_shortcut,
             commands::reset_shortcuts,
             commands::settings_ready,
+            commands::vim_config,
+            commands::reload_vimrc,
+            commands::choose_vimrc,
+            commands::reset_vimrc_path,
             $($extra),*
         ]
     };

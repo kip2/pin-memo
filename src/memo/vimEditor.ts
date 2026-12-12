@@ -1,0 +1,315 @@
+// Vim モードの本文（実験。F-020〜F-022。Q-036、詳細設計 9.2〜9.5・9.9）。CodeMirror 6 と
+// @replit/codemirror-vim を使う。main.ts が Vim モードを入れたときに初めて import() で読む
+// （切っているときは読み込まない。メモの画面の最初の JS に入れない）。
+//
+// - 挿入以外のモードでは本文を contenteditable にしない（打った文字・IME・貼り付け・ドロップが
+//   入らない。IME も働かないので、日本語入力を入れたままでも Vim のキーが効く）。
+//   それでも届いた変更は inputGuard（src/lib/vimInputGuard.ts）が捨てる。
+// - vimrc の割り当て（core が読んだ結果）は Vim の API（Vim.map など）に流すだけ。
+// - 色・文字の大きさ・フォントは今の CSS 変数（--fg など）を参照する（今の applyStyle のまま効く）。
+import { history } from '@codemirror/commands';
+import { indentUnit } from '@codemirror/language';
+import { Compartment, EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state';
+import { drawSelection, EditorView } from '@codemirror/view';
+import { getCM, Vim, vim } from '@replit/codemirror-vim';
+import type { BodyEditor } from '../lib/bodyEditor';
+import { editorSettings, type VimConfig, vimCalls, vimModeLabel } from '../lib/vimConfig';
+import { inputGuard, pinMemoChange } from '../lib/vimInputGuard';
+
+export interface VimEditorOptions {
+  parent: HTMLElement;
+  text: string;
+  cursor: number;
+  /** 利用者が本文を変えた（読み込み・入れ物の切り替えでは呼ばない） */
+  onInput(): void;
+  /** Vim のモードが変わった（NORMAL・INSERT など） */
+  onMode(label: string): void;
+  /** :w（今すぐ保存） */
+  onWrite(): void;
+  /** :q（メモを隠す） */
+  onQuit(): void;
+  /** :wq・:x（保存してから隠す） */
+  onWriteQuit(): void;
+}
+
+export interface VimEditor extends BodyEditor {
+  /** vimrc の割り当てと set の項目を当てる（前の vimrc の割り当ては外す） */
+  applyConfig(cfg: VimConfig): void;
+}
+
+// ---- ex コマンド（Vim の API は 1 つなので、今の入れ物に回す） ----
+let current: VimEditorOptions | null = null;
+Vim.defineEx('write', 'w', () => current?.onWrite());
+Vim.defineEx('quit', 'q', () => current?.onQuit());
+Vim.defineEx('wq', 'wq', () => current?.onWriteQuit());
+Vim.defineEx('xit', 'x', () => current?.onWriteQuit());
+
+// ---- OS のクリップボード（set clipboard=unnamed / unnamedplus のときだけ。Q-036 の決定 6） ----
+interface RegisterLike {
+  linewise: boolean;
+  blockwise: boolean;
+  setText(text?: string, linewise?: boolean, blockwise?: boolean): void;
+  pushText(text: string, linewise?: boolean): void;
+  clear(): void;
+  toString(): string;
+}
+interface RegisterControllerLike {
+  unnamedRegister: RegisterLike;
+  pushText(
+    name: string | undefined,
+    operator: string,
+    text: string,
+    linewise?: boolean,
+    blockwise?: boolean,
+  ): void;
+  getRegister(name?: string): RegisterLike;
+}
+
+const clip = {
+  on: false,
+  /** 貼り付けに使う文字（OS のクリップボードから読んだもの、または最後にヤンクしたもの） */
+  text: '',
+  /** 最後にヤンクして OS に書いた文字（同じなら、行ごとのヤンクだったかを覚えておく） */
+  written: '',
+  linewise: false,
+  patched: false,
+};
+
+function writeClipboard(text: string, linewise: boolean) {
+  clip.text = text;
+  clip.written = text;
+  clip.linewise = linewise;
+  void navigator.clipboard?.writeText(text).catch(() => undefined);
+}
+
+/** OS のクリップボードを読んでおく（貼り付けは同期で行われるので、先に読む。フォーカスのたびに） */
+function refreshClipboard() {
+  if (!clip.on) return;
+  void navigator.clipboard
+    ?.readText()
+    .then((t) => {
+      if (t !== clip.written) clip.text = t;
+    })
+    .catch(() => undefined);
+}
+
+/** 名前のないレジスタ（"）を OS のクリップボードにつなぐ。1 度だけ差し込み、clip.on で切り替える */
+function patchRegisters() {
+  if (clip.patched) return;
+  clip.patched = true;
+  const rc = Vim.getVimGlobalState_().registerController as unknown as RegisterControllerLike;
+  const origPush = rc.pushText.bind(rc);
+  const origGet = rc.getRegister.bind(rc);
+  const clipRegister: RegisterLike = {
+    get linewise() {
+      return clip.text === clip.written && clip.linewise;
+    },
+    blockwise: false,
+    setText(text = '', linewise = false) {
+      writeClipboard(text, linewise);
+    },
+    pushText(text, linewise = false) {
+      writeClipboard(clip.text + (linewise ? '\n' : '') + text, linewise);
+    },
+    clear() {
+      writeClipboard('', false);
+    },
+    toString: () => clip.text,
+  };
+  rc.getRegister = (name) => (clip.on && (!name || name === '"') ? clipRegister : origGet(name));
+  rc.pushText = (name, operator, text, linewise, blockwise) => {
+    origPush(name, operator, text, linewise, blockwise);
+    if (clip.on && (!name || name === '"')) {
+      writeClipboard(rc.unnamedRegister.toString(), linewise === true);
+    }
+  };
+  window.addEventListener('focus', refreshClipboard);
+}
+
+function setClipboard(on: boolean) {
+  clip.on = on;
+  if (on) {
+    patchRegisters();
+    refreshClipboard();
+  }
+}
+
+// ---- 見た目（今の CSS 変数を参照する。詳細設計 9.9） ----
+const theme = Prec.highest(
+  EditorView.theme({
+    '&': {
+      height: '100%',
+      backgroundColor: 'transparent',
+      color: 'var(--fg)',
+      fontFamily: 'var(--font-family)',
+      fontSize: 'var(--font-size)',
+    },
+    // 入力欄のフォーカスの枠は出さない（F-001。Q-023）
+    '&.cm-focused': { outline: 'none' },
+    '.cm-scroller': {
+      fontFamily: 'inherit',
+      lineHeight: '1.6',
+      scrollbarWidth: 'thin',
+      scrollbarColor: 'color-mix(in srgb, var(--fg) 30%, transparent) transparent',
+    },
+    '.cm-content': { padding: '10px 12px', caretColor: 'var(--accent)' },
+    '.cm-line': { padding: '0' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)' },
+    '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
+      backgroundColor: 'color-mix(in srgb, var(--accent) 35%, transparent)',
+    },
+    // ノーマルモードのブロックのカーソル: 強調色の上に背景の色で文字を書く
+    '.cm-vimCursorLayer .cm-fat-cursor': {
+      background: 'var(--accent)',
+      color: 'var(--bg)',
+    },
+    '&:not(.cm-focused) .cm-vimCursorLayer .cm-fat-cursor': {
+      background: 'none',
+      outline: 'solid 1px var(--accent)',
+      color: 'transparent !important',
+    },
+    '.cm-panels': { backgroundColor: 'var(--bar)', color: 'var(--bar-fg)' },
+    '.cm-panels-bottom': {
+      borderTop: '1px solid color-mix(in srgb, var(--bar-fg) 10%, transparent)',
+    },
+    '.cm-vim-panel input': { color: 'inherit', fontFamily: 'inherit' },
+    '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--accent) 30%, transparent)' },
+  }),
+);
+
+const clamp = (n: number, max: number) => Math.max(0, Math.min(Number.isFinite(n) ? n : 0, max));
+
+/**
+ * ノーマルモードのカーソルの位置。Vim と同じく、行の末尾（最後の文字の後ろ）には置かず、
+ * 最後の文字の上にする（textarea から引き継いだカーソルが行末にあることが多いため）
+ */
+export function normalCursor(text: string, pos: number): number {
+  const p = clamp(pos, text.length);
+  const atLineEnd = p === text.length || text[p] === '\n';
+  const lineEmpty = p === 0 || text[p - 1] === '\n';
+  return atLineEnd && !lineEmpty ? p - 1 : p;
+}
+
+export function createVimEditor(opts: VimEditorOptions): VimEditor {
+  const editable = new Compartment();
+  const readOnlyComp = new Compartment();
+  const settingsComp = new Compartment();
+  let insert = false;
+  let readOnly = false;
+  let composing = false;
+  let editableNow = false;
+
+  const view = new EditorView({
+    parent: opts.parent,
+    state: EditorState.create({
+      doc: opts.text,
+      selection: EditorSelection.cursor(normalCursor(opts.text, opts.cursor)),
+      extensions: [
+        // vim() はほかのキーの割り当てより先に置く（@replit/codemirror-vim の使い方）
+        vim(),
+        history(),
+        drawSelection(),
+        EditorView.lineWrapping,
+        theme,
+        // ノーマルモードで始まる。挿入モードのときだけ contenteditable にする
+        editable.of(EditorView.editable.of(false)),
+        // contenteditable でなくてもフォーカスを持ち、キーを受けられるようにする
+        EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': 'メモ' }),
+        readOnlyComp.of(EditorState.readOnly.of(false)),
+        settingsComp.of([]),
+        inputGuard({ insertMode: () => insert, composing: () => composing }),
+        EditorView.domEventHandlers({
+          compositionstart() {
+            composing = true;
+          },
+          compositionend() {
+            queueMicrotask(() => {
+              composing = false;
+            });
+          },
+        }),
+        EditorView.updateListener.of((u) => {
+          if (!u.docChanged) return;
+          if (u.transactions.some((t) => t.annotation(pinMemoChange) === 'load')) return;
+          opts.onInput();
+        }),
+      ],
+    }),
+  });
+
+  // 挿入モード（置き換えを含む）で、編集できるときだけ contenteditable にする。
+  // モードの知らせは CodeMirror の更新の途中に来ることがあるので、終わってから切り替える
+  const syncEditable = () => {
+    const next = insert && !readOnly;
+    if (next === editableNow) return;
+    editableNow = next;
+    view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(next)) });
+  };
+  const cm = getCM(view);
+  cm?.on('vim-mode-change', (e: { mode: string; subMode?: string }) => {
+    insert = e.mode === 'insert' || e.mode === 'replace';
+    opts.onMode(vimModeLabel(e.mode, e.subMode));
+    queueMicrotask(syncEditable);
+  });
+  opts.onMode(vimModeLabel('normal'));
+  current = opts;
+
+  const editor: VimEditor = {
+    getText: () => view.state.doc.toString(),
+    setText(text) {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: text },
+        selection: EditorSelection.cursor(clamp(view.state.selection.main.head, text.length)),
+        annotations: [pinMemoChange.of('load'), Transaction.addToHistory.of(false)],
+      });
+    },
+    insertText(text) {
+      view.dispatch(view.state.replaceSelection(text), {
+        annotations: [pinMemoChange.of('insert'), Transaction.userEvent.of('input')],
+        scrollIntoView: true,
+      });
+      view.focus();
+    },
+    setReadOnly(r) {
+      readOnly = r;
+      view.dispatch({ effects: readOnlyComp.reconfigure(EditorState.readOnly.of(r)) });
+      syncEditable();
+    },
+    focus: () => view.focus(),
+    hasFocus: () => view.hasFocus,
+    cursor: () => view.state.selection.main.head,
+    setCursor(pos) {
+      view.dispatch({ selection: EditorSelection.cursor(clamp(pos, view.state.doc.length)) });
+    },
+    destroy() {
+      if (current === opts) current = null;
+      view.destroy();
+    },
+    applyConfig(cfg) {
+      // 前の vimrc の割り当てを外してから、書いた順に流す（読めない割り当ては飛ばす）
+      Vim.mapclear();
+      for (const c of vimCalls(cfg.result)) {
+        try {
+          // モードが無いもの（undefined）は map と同じく、ノーマル・ビジュアル・オペレーター待ち
+          const ctx = c.ctx as string;
+          if (c.fn === 'map') Vim.map(c.lhs, c.rhs, ctx);
+          else if (c.fn === 'noremap') Vim.noremap(c.lhs, c.rhs, ctx);
+          else if (c.fn === 'unmap') Vim.unmap(c.lhs, ctx);
+          else Vim.mapclear(c.ctx);
+        } catch {
+          // Vim が受け付けない割り当て（core で読めても、Vim の側で弾かれるもの）は飛ばす
+        }
+      }
+      const es = editorSettings(cfg.result);
+      view.dispatch({
+        effects: settingsComp.reconfigure([
+          es.tabSize === null ? [] : EditorState.tabSize.of(es.tabSize),
+          es.indentUnit === null ? [] : indentUnit.of(es.indentUnit),
+        ]),
+      });
+      if (es.textwidth !== null) Vim.setOption('textwidth', es.textwidth);
+      setClipboard(es.clipboard);
+    },
+  };
+  return editor;
+}

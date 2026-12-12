@@ -6,6 +6,7 @@ import { hotkeyLabel } from '../src/lib/hotkeyLabel';
 import { DEFAULT_SETTINGS, type Settings } from '../src/lib/settings';
 import { countChars, type SaveState } from '../src/lib/status';
 import { findTheme, THEMES, themeVars } from '../src/lib/themes';
+import type { VimConfig, VimNotice } from '../src/lib/vimConfig';
 import {
   createMemoController,
   HOTKEY_FAILED_NOTICE,
@@ -32,6 +33,10 @@ interface RecordedView extends MemoView {
   saveState: SaveState | null;
   charCount: number | null;
   version: string | null;
+  /** setVimConfig に渡した状態（渡した順。Q-036） */
+  vims: (VimConfig | null)[];
+  /** setVimNotices に最後に渡した知らせ */
+  vimNotices: [VimNotice | null, VimNotice | null] | null;
 }
 
 function recordedView(): RecordedView {
@@ -49,6 +54,12 @@ function recordedView(): RecordedView {
       v.inserted.push(t);
     },
     setAlwaysOnTop: () => {},
+    vims: [],
+    vimNotices: null,
+    setVimConfig: (cfg) => void v.vims.push(cfg),
+    setVimNotices: (a, b) => {
+      v.vimNotices = [a, b];
+    },
     saveState: null,
     charCount: null,
     version: null,
@@ -316,7 +327,7 @@ describe('メモ画面の動き（例）', () => {
     const { backend } = await started();
     await flushMicrotasks();
     expect(backend.perfMarks).toEqual(['ready']);
-    expect(backend.listenerCount()).toBe(5);
+    expect(backend.listenerCount()).toBe(6);
   });
 
   it('計測が有効なら、perf-ping の次の描画で shown を返す', async () => {
@@ -334,7 +345,7 @@ describe('メモ画面の動き（例）', () => {
     });
     await c.start();
     await flushMicrotasks();
-    expect(backend.listenerCount()).toBe(6);
+    expect(backend.listenerCount()).toBe(7);
     await backend.emit('perf-ping', null);
     expect(backend.perfMarks).toEqual(['ready']);
     frames.shift()?.();
@@ -345,7 +356,7 @@ describe('メモ画面の動き（例）', () => {
 
   it('dispose で知らせの待ち受けをやめる', async () => {
     const { c, backend } = await started();
-    expect(backend.listenerCount()).toBe(5);
+    expect(backend.listenerCount()).toBe(6);
     c.dispose();
     expect(backend.listenerCount()).toBe(0);
   });
@@ -567,5 +578,121 @@ describe('メモ画面の動き（モデルベース）', () => {
       }),
       { numRuns: 200 },
     );
+  });
+});
+
+describe('Vim モード（実験。Q-036）', () => {
+  const vimOn = (over: Partial<VimConfig> = {}): VimConfig => ({
+    enabled: true,
+    path: '/config/vimrc',
+    defaultPath: true,
+    result: { leader: '\\', mappings: [], options: [], skipped: [] },
+    error: null,
+    conflicts: [{ action: 'hideMemo', keys: 'Esc' }],
+    ...over,
+  });
+
+  async function startedWith(settings: Settings, vim: VimConfig | Error, memo = 'メモ') {
+    const view = recordedView();
+    const backend = fakeBackend();
+    backend.memo = memo;
+    backend.settings = settings;
+    backend.vim = vim;
+    const c = createMemoController({ view, backend, platform: 'windows', osDark: false });
+    await c.start();
+    await flushMicrotasks();
+    return { c, view, backend };
+  }
+
+  it('切っているときは Vim の状態を取らず（vimrc を読まない）、画面にも何も渡さない', async () => {
+    const { c, view, backend } = await startedWith(DEFAULT_SETTINGS, vimOn());
+    expect(backend.vimCalls).toEqual([]);
+    expect(view.vims).toEqual([]);
+    expect(view.vimNotices).toBeNull();
+    expect(c.vimOwns('hideMemo')).toBe(false);
+  });
+
+  it('入れているときは、本文を読み込んでから状態を取り、ぶつかりを赤い知らせにする', async () => {
+    const cfg = vimOn();
+    const { c, view, backend } = await startedWith({ ...DEFAULT_SETTINGS, vimMode: true }, cfg);
+    expect(backend.vimCalls).toEqual(['vimConfig']);
+    expect(view.text).toBe('メモ');
+    expect(view.vims).toEqual([cfg]);
+    expect(view.vimNotices?.[0]?.text).toBe('ぶつかり: Esc（メモを隠す）');
+    expect(view.vimNotices?.[1]).toBeNull();
+    // ぶつかった操作は Vim に任せ、ほかの操作はメモで行う
+    expect(c.vimOwns('hideMemo')).toBe(true);
+    expect(c.vimOwns('fontLarger')).toBe(false);
+  });
+
+  it('状態を取れなくても、textarea のまま動く', async () => {
+    const { view, c } = await startedWith(
+      { ...DEFAULT_SETTINGS, vimMode: true },
+      new Error('だめ'),
+    );
+    expect(view.vims).toEqual([]);
+    expect(c.vimOwns('hideMemo')).toBe(false);
+  });
+
+  it('知らせ（vim-config-changed）で入れる・切るが変わる。飛ばした行も知らせる', async () => {
+    const { c, view, backend } = await startedWith(DEFAULT_SETTINGS, vimOn());
+    const skipped = [{ line: 2, text: "Plug 'x'", reason: 'pin-memo では使えないコマンドです' }];
+    const on = vimOn({
+      conflicts: [],
+      result: { leader: '\\', mappings: [], options: [], skipped },
+    });
+    await backend.emit('vim-config-changed', on);
+    expect(view.vims).toEqual([on]);
+    expect(view.vimNotices?.[0]).toBeNull();
+    expect(view.vimNotices?.[1]?.text).toBe('vimrc: 1 行を飛ばしました');
+    await backend.emit('vim-config-changed', { ...on, enabled: false });
+    expect(view.vims).toEqual([on, null]);
+    expect(view.vimNotices).toEqual([null, null]);
+    expect(c.vimOwns('hideMemo')).toBe(false);
+    // 切ったままの知らせを重ねても、画面には渡さない
+    await backend.emit('vim-config-changed', { ...on, enabled: false });
+    expect(view.vims).toHaveLength(2);
+  });
+
+  it('本文を読み込む前に届いた状態は、読み込んでから渡す（読み込めなければ渡さない）', async () => {
+    const view = recordedView();
+    const backend = fakeBackend();
+    let release: (v: { text: string; notice: null }) => void = () => {};
+    backend.loadMemo = () => new Promise((r) => (release = r));
+    const c = createMemoController({ view, backend, platform: 'windows', osDark: false });
+    const starting = c.start();
+    await flushMicrotasks();
+    const cfg = vimOn();
+    await backend.emit('vim-config-changed', cfg);
+    expect(view.vims).toEqual([]);
+    release({ text: '本文', notice: null });
+    await starting;
+    expect(view.vims).toEqual([cfg]);
+    // 届いていたので、改めて取りには行かない
+    expect(backend.vimCalls).toEqual([]);
+
+    const v2 = recordedView();
+    const b2 = fakeBackend();
+    b2.memo = new Error('読めない');
+    b2.settings = { ...DEFAULT_SETTINGS, vimMode: true };
+    b2.vim = cfg;
+    const c2 = createMemoController({ view: v2, backend: b2, platform: 'windows', osDark: false });
+    await c2.start();
+    await flushMicrotasks();
+    expect(v2.vims).toEqual([]);
+    expect(b2.vimCalls).toEqual([]);
+  });
+
+  it(':w は送っていない入力を今すぐ保存し、終了のあとは何もしない', async () => {
+    const { c, backend } = await started('前');
+    c.input('あと');
+    await c.saveNow();
+    expect(backend.saved).toEqual(['あと']);
+    await c.saveNow();
+    expect(backend.saved).toEqual(['あと']);
+    await backend.emit('flush-request', { reason: 'quit' });
+    c.input('終了のあと');
+    await c.saveNow();
+    expect(backend.saved.at(-1)).not.toBe('終了のあと');
   });
 });

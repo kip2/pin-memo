@@ -99,6 +99,10 @@ pub struct Settings {
     pub window_size: WindowSize,
     /// メモの中で効くキー（F-018・F-019。Q-030）
     pub shortcuts: Shortcuts,
+    /// Vim モード（実験。F-020。Q-036）。既定は切る
+    pub vim_mode: bool,
+    /// vimrc のファイル（絶対パス）。`None` は設定フォルダの `vimrc`（F-021）
+    pub vimrc_path: Option<String>,
 }
 
 impl Default for Settings {
@@ -117,6 +121,8 @@ impl Default for Settings {
             always_on_top: true,
             window_size: WindowSize::DEFAULT,
             shortcuts: Shortcuts::default(),
+            vim_mode: false,
+            vimrc_path: None,
         }
     }
 }
@@ -149,7 +155,7 @@ impl Step {
 }
 
 /// 設定の項目の名前（JSON のキー）。
-pub const FIELDS: [&str; 13] = [
+pub const FIELDS: [&str; 15] = [
     "version",
     "theme",
     "appearance",
@@ -163,6 +169,8 @@ pub const FIELDS: [&str; 13] = [
     "alwaysOnTop",
     "windowSize",
     "shortcuts",
+    "vimMode",
+    "vimrcPath",
 ];
 
 /// 検証で見つかった問題。
@@ -212,6 +220,11 @@ pub fn normalize_font_color(s: &str) -> Option<String> {
 /// 保存先のフォルダとして受け付けるか（絶対パスで、制御文字を含まない）。
 pub fn is_valid_save_dir(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(char::is_control) && Path::new(s).is_absolute()
+}
+
+/// ファイルのパス（vimrc）として受け付けるか（保存先と同じく、絶対パスで制御文字を含まない）。
+pub fn is_valid_file_path(s: &str) -> bool {
+    is_valid_save_dir(s)
 }
 
 impl Settings {
@@ -297,6 +310,16 @@ impl Settings {
         if changed {
             warn("shortcuts");
         }
+        // Q-036 より前の settings.json にはない（Vim モードは切る。今までと同じ動き）
+        match map.get("vimMode").and_then(Value::as_bool) {
+            Some(b) => s.vim_mode = b,
+            None => warn("vimMode"),
+        }
+        match map.get("vimrcPath") {
+            Some(Value::Null) => {}
+            Some(Value::String(p)) if is_valid_file_path(p) => s.vimrc_path = Some(p.clone()),
+            _ => warn("vimrcPath"),
+        }
         (s, warnings)
     }
 
@@ -367,6 +390,14 @@ impl Settings {
         }
         if let Err(m) = self.shortcuts.validate(&self.hotkey) {
             err("shortcuts", m);
+        }
+        if let Some(p) = &self.vimrc_path {
+            if !is_valid_file_path(p) {
+                err(
+                    "vimrcPath",
+                    "vimrc はファイルの絶対パスにしてください".into(),
+                );
+            }
         }
         if errors.is_empty() {
             Ok(())
@@ -470,7 +501,53 @@ mod tests {
         assert_eq!(s.opacity, 100);
         assert!(!s.autostart);
         assert!(s.always_on_top);
+        // Vim モード（Q-036）は既定で切る。vimrc は設定フォルダの既定の場所
+        assert!(!s.vim_mode);
+        assert_eq!(s.vimrc_path, None);
         assert_eq!(s.validate(), Ok(()));
+    }
+
+    #[test]
+    fn vim_mode_and_vimrc_path_are_read_leniently() {
+        // 古い設定（項目がない）は切ったまま
+        let mut v: Value = serde_json::from_str(&Settings::default().to_json()).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.remove("vimMode");
+        o.remove("vimrcPath");
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert!(!s.vim_mode);
+        assert_eq!(s.vimrc_path, None);
+        assert_eq!(
+            w,
+            vec![
+                LoadWarning::Field("vimMode"),
+                LoadWarning::Field("vimrcPath")
+            ]
+        );
+        let abs = std::env::temp_dir()
+            .join("vimrc")
+            .to_string_lossy()
+            .into_owned();
+        v["vimMode"] = serde_json::json!(true);
+        v["vimrcPath"] = serde_json::json!(abs);
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert!(s.vim_mode);
+        assert_eq!(s.vimrc_path.as_deref(), Some(abs.as_str()));
+        assert!(w.is_empty());
+        // 壊れた値は既定に
+        v["vimMode"] = serde_json::json!("yes");
+        v["vimrcPath"] = serde_json::json!("relative/vimrc");
+        let (s, w) = Settings::from_json_lenient(&v.to_string());
+        assert!(!s.vim_mode);
+        assert_eq!(s.vimrc_path, None);
+        assert_eq!(w.len(), 2);
+        // 厳しい検証でも相対パスは弾く
+        let bad = Settings {
+            vimrc_path: Some("vimrc".into()),
+            ..Settings::default()
+        };
+        let errs = bad.validate().unwrap_err();
+        assert_eq!(errs[0].field, "vimrcPath");
     }
 
     #[test]
@@ -521,7 +598,7 @@ mod tests {
         assert_eq!(s.autostart, d.autostart);
         assert_eq!(s.always_on_top, d.always_on_top);
         assert_eq!(s.window_size, d.window_size);
-        assert_eq!(w.len(), 11, "{w:?}");
+        assert_eq!(w.len(), 13, "{w:?}");
         assert!(!w.contains(&LoadWarning::Field("theme")));
     }
 
@@ -652,7 +729,9 @@ mod tests {
             vec![
                 LoadWarning::Field("fontColor"),
                 LoadWarning::Field("alwaysOnTop"),
-                LoadWarning::Field("shortcuts")
+                LoadWarning::Field("shortcuts"),
+                LoadWarning::Field("vimMode"),
+                LoadWarning::Field("vimrcPath")
             ]
         );
     }

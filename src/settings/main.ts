@@ -33,6 +33,13 @@ import {
   paletteFor,
   THEMES,
 } from '../lib/themes';
+import {
+  CONFLICT_HELP,
+  conflictLabel,
+  skippedLine,
+  type VimConfig,
+  vimrcNotice,
+} from '../lib/vimConfig';
 
 const backend = tauriBackend();
 const platform = detectPlatform(navigator.userAgent);
@@ -166,6 +173,43 @@ const opacity = el('input', {
 const opacityOut = el('output', { id: 'opacity-value' });
 opacityOut.htmlFor.add('opacity');
 const autostart = switchInput('autostart');
+
+// Vim モード（実験。Q-036）: スイッチ、vimrc の場所と「ファイルを選ぶ…」「既定に戻す」「読み直す」、
+// キーのぶつかり（赤）と飛ばした行の一覧
+const vimModeInput = switchInput('vim-mode');
+const vimNote = el(
+  'p',
+  { className: 'field__note', id: 'vim-note' },
+  '実験中の機能です。本文を Vim のキーで編集します。挿入以外のモードでは文字を入力できません（日本語入力が入っていても入りません）',
+);
+const vimrcPath = el('output', { id: 'vimrc-path', className: 'path' });
+const chooseVimrc = el(
+  'button',
+  { type: 'button', id: 'choose-vimrc', className: 'btn' },
+  'ファイルを選ぶ…',
+);
+const resetVimrc = el(
+  'button',
+  { type: 'button', id: 'reset-vimrc', className: 'btn' },
+  '既定に戻す',
+);
+const reloadVimrc = el(
+  'button',
+  { type: 'button', id: 'reload-vimrc', className: 'btn' },
+  '読み直す',
+);
+const vimrcNote = el('p', { className: 'field__note', id: 'vimrc-note' });
+const vimConflicts = el('div', {
+  className: 'field__note vim-list vim-list--danger',
+  id: 'vim-conflicts',
+  hidden: true,
+});
+vimConflicts.setAttribute('role', 'alert');
+const vimSkipped = el('div', {
+  className: 'field__note vim-list',
+  id: 'vim-skipped',
+  hidden: true,
+});
 const status = el('p', { className: 'status', id: 'status' });
 status.setAttribute('role', 'status');
 
@@ -184,7 +228,17 @@ const fields: Record<FormField, ReturnType<typeof field>> = {
   fontFamily: field('font-family', 'フォント', fontFamily),
   opacity: field('opacity', '透明度', opacity, [opacityOut]),
   autostart: field('autostart', 'Windows の起動時に起動する', autostart),
+  vimMode: field('vim-mode', 'Vim モード', vimModeInput, [vimNote]),
 };
+const vimrcField = field('vimrc-path', 'vimrc', vimrcPath, [
+  chooseVimrc,
+  resetVimrc,
+  reloadVimrc,
+  vimrcNote,
+  vimConflicts,
+  vimSkipped,
+]);
+vimrcField.row.classList.add('field--stack');
 const dirField = field('save-dir', '保存先', saveDir, [chooseDir]);
 dirField.row.classList.add('field--stack');
 const swatchRow = el(
@@ -207,6 +261,7 @@ root.append(
   group('文字', fields.fontSize.row, fields.fontFamily.row),
   group('ショートカットキー', fields.hotkey.row),
   group('保存・起動', dirField.row, fields.autostart.row),
+  group('Vim モード（実験）', fields.vimMode.row, vimrcField.row),
   el('p', { className: 'hint' }, '変更はすぐに保存されます'),
   status,
 );
@@ -257,6 +312,7 @@ function readValues(): FormValues {
     fontColor: readFontColor(),
     opacity: opacity.value,
     autostart: autostart.checked,
+    vimMode: vimModeInput.checked,
   };
 }
 
@@ -297,6 +353,7 @@ function render(s: Settings) {
   opacity.value = v.opacity;
   opacityOut.value = `${v.opacity}%`;
   autostart.checked = v.autostart;
+  vimModeInput.checked = v.vimMode;
   saveDir.value = s.saveDir ?? '既定（アプリのデータフォルダ）';
   showThemeNote();
   showSwatches();
@@ -346,8 +403,63 @@ async function submit() {
   }
 }
 
+/** Vim モードの状態を出す（vimrc の場所・読めなかった理由・ぶつかり・飛ばした行。Q-036） */
+function renderVim(cfg: VimConfig) {
+  vimrcPath.value = cfg.defaultPath ? `${cfg.path}（既定）` : cfg.path;
+  resetVimrc.disabled = cfg.defaultPath;
+  reloadVimrc.disabled = !cfg.enabled;
+  const notice = vimrcNotice(cfg);
+  if (!cfg.enabled) {
+    vimrcNote.textContent =
+      'Vim モードを入れると読みます。map 系・let mapleader・一部の set を読み、読めない行は飛ばしてここに出します';
+  } else if (cfg.error !== null) {
+    vimrcNote.textContent = cfg.error;
+  } else if (cfg.result === null) {
+    vimrcNote.textContent =
+      'ファイルがありません（割り当てはありません）。作ってから「読み直す」を押してください';
+  } else {
+    const n = cfg.result.mappings.length + cfg.result.options.length;
+    vimrcNote.textContent = notice?.text ?? `読みました（${n} 件）`;
+  }
+  vimrcNote.classList.toggle('field__error', cfg.enabled && cfg.error !== null);
+  vimConflicts.hidden = !cfg.enabled || cfg.conflicts.length === 0;
+  vimConflicts.replaceChildren(
+    el('p', { className: 'vim-list__title' }, 'メモのキーと Vim のキーがぶつかっています'),
+    el('ul', {}, ...cfg.conflicts.map((c) => el('li', {}, conflictLabel(c, platform)))),
+    el('p', { className: 'vim-list__help' }, CONFLICT_HELP),
+  );
+  const skipped = cfg.enabled ? (cfg.result?.skipped ?? []) : [];
+  vimSkipped.hidden = skipped.length === 0;
+  vimSkipped.replaceChildren(
+    el('p', { className: 'vim-list__title' }, `読めずに飛ばした行（${skipped.length} 行）`),
+    el('ul', {}, ...skipped.map((x) => el('li', {}, skippedLine(x)))),
+  );
+}
+
+async function vimAction(run: () => Promise<VimConfig | null>, done: string) {
+  try {
+    const cfg = await run();
+    if (cfg !== null) {
+      renderVim(cfg);
+      status.textContent = done;
+    }
+  } catch (e) {
+    status.textContent = `vimrc を変えられませんでした: ${String(e)}`;
+  }
+}
+
+chooseVimrc.addEventListener('click', () =>
+  vimAction(() => backend.chooseVimrc(), 'vimrc の場所を変えました'),
+);
+resetVimrc.addEventListener('click', () =>
+  vimAction(() => backend.resetVimrcPath(), 'vimrc の場所を既定に戻しました'),
+);
+reloadVimrc.addEventListener('click', () =>
+  vimAction(() => backend.reloadVimrc(), 'vimrc を読み直しました'),
+);
+
 // ---- 入力 ----
-for (const c of [theme, fontSize, fontFamily, autostart]) {
+for (const c of [theme, fontSize, fontFamily, autostart, vimModeInput]) {
   c.addEventListener('change', () => void submit());
 }
 appearance.onChange(() => void submit());
@@ -408,10 +520,16 @@ void startSettingsWindow({
     await Promise.all([
       backend.on('settings-changed', (s) => render(sync.receive(s))),
       backend.on('hotkey-status', (s) => showHotkeyRegistered(s.registered)),
+      backend.on('vim-config-changed', renderVim),
     ]);
-    const [settings, hk] = await Promise.all([backend.getSettings(), backend.hotkeyStatus()]);
+    const [settings, hk, vim] = await Promise.all([
+      backend.getSettings(),
+      backend.hotkeyStatus(),
+      backend.vimConfig(),
+    ]);
     render(sync.receive(settings));
     showHotkeyRegistered(hk.registered);
+    renderVim(vim);
   },
   reveal() {
     // 描画後の値でスタイルを計算させてから、アニメーションを止める印を外す

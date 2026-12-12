@@ -8,6 +8,13 @@ import { dateStamp, type MemoShortcut, type ShortcutMap, timeStamp } from '../li
 import { DEFAULT_SETTINGS, fontStack, type Settings } from '../lib/settings';
 import { countChars, type SaveState } from '../lib/status';
 import { findTheme, themeVars } from '../lib/themes';
+import {
+  conflictNotice,
+  type VimConfig,
+  type VimNotice,
+  vimOwnedActions,
+  vimrcNotice,
+} from '../lib/vimConfig';
 
 /** 画面の部品（main.ts が DOM で作る。テストでは記録するだけの偽物）。 */
 export interface MemoView {
@@ -35,6 +42,13 @@ export interface MemoView {
    * （キーが無ければ空の文字）
    */
   setAlwaysOnTop(on: boolean, keys: string): void;
+  /**
+   * Vim モードの状態（Q-036）。null なら切る（今の textarea に戻す）。入れていれば本文を
+   * CodeMirror に替え（あとから読み込む）、vimrc の割り当てを流す
+   */
+  setVimConfig(cfg: VimConfig | null): void;
+  /** Vim モードの知らせ（ステータスバー）。conflict はぶつかり（赤）、vimrc は飛ばした行・読めなかった理由 */
+  setVimNotices(conflict: VimNotice | null, vimrc: VimNotice | null): void;
 }
 
 export interface MemoControllerDeps {
@@ -68,6 +82,10 @@ export interface MemoController {
   shortcut(action: MemoShortcut): Promise<void>;
   /** 今のメモの中のキーの表（keydown の判定に使う） */
   shortcuts(): ShortcutMap;
+  /** Vim モードで、このメモの操作のキーが Vim とぶつかっているか（ぶつかれば Vim に任せる。Q-036） */
+  vimOwns(action: MemoShortcut): boolean;
+  /** 今すぐ保存する（Vim の :w。Q-036）。送っていない入力が無ければ何もしない */
+  saveNow(): Promise<void>;
   /** OS のライト・ダークが変わった（F-014） */
   setOsDark(dark: boolean): void;
   /** 終了の Flush を終え、入力を止めたか */
@@ -93,6 +111,10 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
   let saveState: SaveState | null = null;
   /** ピンに最後に渡した状態（変わったときだけ画面に渡す） */
   let pin: { on: boolean; keys: string } | null = null;
+  /** 最後に受けた Vim モードの状態（切っていれば null。Q-036） */
+  let vim: VimConfig | null = null;
+  /** Vim モードの状態を画面に渡したか（本文を読み込む前に届いたら、読み込んでから渡す） */
+  let vimShown = false;
   const unlistens: Unlisten[] = [];
   const requestFrame =
     deps.requestFrame ??
@@ -149,6 +171,24 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
       next.fontSize,
       fontStack(next.fontFamily),
     );
+  };
+
+  // Vim モードの状態を画面に渡す。本文を読み込む前（読み込めなかったときも）は渡さない
+  // （読み込む前に入れ物を替えると、空の本文を替えることになるため）
+  const showVim = () => {
+    if (!loaded || disposed) return;
+    const on = vim?.enabled ? vim : null;
+    if (on === null && !vimShown) return;
+    vimShown = on !== null;
+    view.setVimConfig(on);
+    view.setVimNotices(
+      on === null ? null : conflictNotice(on.conflicts, platform),
+      vimrcNotice(on),
+    );
+  };
+  const applyVim = (cfg: VimConfig | null) => {
+    vim = cfg;
+    showVim();
   };
 
   const applyHotkey = (status: HotkeyStatus) => {
@@ -233,6 +273,7 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
             showNotice();
             refreshState();
           }),
+          backend.on('vim-config-changed', applyVim),
         ])),
       );
       const [memo, current, hk] = await Promise.all([
@@ -257,6 +298,17 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
       refreshState();
       view.setReadOnly(false);
       void startPerf();
+      // Vim モードは入れているときだけ状態を取る（切っていれば今と同じ。vimrc も読まない。Q-036）
+      if (vim !== null) showVim();
+      else if (settings.vimMode) {
+        void backend.vimConfig().then(
+          (cfg) => {
+            // 取っている間に知らせが届いていれば、そちらが新しい
+            if (vim === null) applyVim(cfg);
+          },
+          () => undefined,
+        );
+      }
     },
     input(text) {
       if (frozen) return;
@@ -296,6 +348,11 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
       }
     },
     shortcuts: () => settings.shortcuts ?? DEFAULT_SETTINGS.shortcuts,
+    vimOwns: (action) => vimOwnedActions(vim).has(action),
+    async saveNow() {
+      if (frozen || autosaver === null) return;
+      await autosaver.flush();
+    },
     setOsDark(dark) {
       osDark = dark;
       applySettings(settings);
