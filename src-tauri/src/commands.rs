@@ -182,7 +182,7 @@ fn change_shortcuts<R: Runtime>(
             let _ = app.emit("settings-changed", &next);
             if next.vim_mode {
                 // メモのキーが変わると、Vim のキーとのぶつかりも変わる（Q-036）
-                vim::notify(app, false);
+                vim::notify_later(app, false);
             }
             ShortcutResult {
                 keys: Some(keys),
@@ -345,7 +345,7 @@ pub fn update_settings<R: Runtime>(
     let _ = app.emit("settings-changed", &next);
     if next.vim_mode != prev.vim_mode {
         // 入れたときは vimrc を読み直す（切ったときは読まずに「切った」を知らせる。Q-036）
-        vim::notify(&app, next.vim_mode);
+        vim::notify_later(&app, next.vim_mode);
     }
     UpdateResult {
         hotkey_registered,
@@ -355,13 +355,14 @@ pub fn update_settings<R: Runtime>(
 }
 
 /// Vim モードの状態（Q-036）。切っているときは vimrc を読まない。
-#[tauri::command]
+/// ファイルを読むことがあるので、メインスレッドでは動かさない（async）。
+#[tauri::command(async)]
 pub fn vim_config(state: State<'_, AppState>) -> VimConfig {
     vim::config(&state, false)
 }
 
 /// vimrc を読み直す（設定画面の「読み直す」）。`vim-config-changed` でも知らせる。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reload_vimrc<R: Runtime>(app: AppHandle<R>) -> VimConfig {
     vim::notify(&app, true)
 }
@@ -388,7 +389,7 @@ pub async fn choose_vimrc<R: Runtime>(
 }
 
 /// vimrc の場所を既定（設定フォルダの vimrc）に戻す。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reset_vimrc_path<R: Runtime>(app: AppHandle<R>) -> Result<VimConfig, String> {
     vim::set_path(&app, None)
 }

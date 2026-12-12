@@ -115,6 +115,8 @@ pub mod reason {
     pub const LET_VALUE: &str = "let の値は '…' か \"…\" で書いてください";
     pub const SET_EMPTY: &str = "set の項目がありません";
     pub const SET_BAD_VALUE: &str = "set の値が読めません";
+    pub const UNMAP_OTHER_MODE: &str =
+        "このキーは別のモードで割り当てています（割り当てたときと同じモードの unmap 系で外してください）";
     pub const UNMAP_DEFAULT: &str =
         "外せるのは、この vimrc で前の行に同じモードで割り当てたキーだけです（Vim の既定のキーは外せません）";
     pub const CASE_ALWAYS: &str =
@@ -271,6 +273,124 @@ fn replace_ci(s: &str, pat: &str, to: &str) -> String {
         i += pos + pat.len();
     }
     out.push_str(&s[i..]);
+    out
+}
+
+/// `<…>` の中の特別なキーの名前を、`@replit/codemirror-vim` が付ける名前にする（`None` は知らない名前）。
+fn special_name(name: &str) -> Option<&'static str> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "cr" | "enter" | "return" => "CR",
+        "esc" => "Esc",
+        "space" => "Space",
+        "bs" => "BS",
+        "del" => "Del",
+        "tab" => "Tab",
+        "up" => "Up",
+        "down" => "Down",
+        "left" => "Left",
+        "right" => "Right",
+        "home" => "Home",
+        "end" => "End",
+        "pageup" => "PageUp",
+        "pagedown" => "PageDown",
+        "ins" | "insert" => "Ins",
+        _ => return None,
+    })
+}
+
+/// `<…>` の 1 つを、`@replit/codemirror-vim` がキーの押し下げから作る名前にそろえる
+/// （`vimKeyFromEvent` と同じ: 修飾キーは C-・A-・M-・S- の順、文字は S- が無ければ小文字）。
+/// Vim は `<C-J>` と `<c-j>` を同じに読むが、codemirror-vim は文字列をそのまま比べるため。
+/// 読めない `<…>`（`<register>`・`<Plug>` など）は `None`（そのまま残す）。
+fn normalize_key(inner: &str) -> Option<String> {
+    let parts: Vec<&str> = inner.split('-').collect();
+    // `<C-->` のように主キーが - のとき、最後の 2 つが空になる
+    let (mods, main) = match parts.as_slice() {
+        [rest @ .., "", ""] if !rest.is_empty() => (rest, "-"),
+        [rest @ .., last] => (rest, *last),
+        [] => return None,
+    };
+    let (mut c, mut a, mut m, mut sh) = (false, false, false, false);
+    for p in mods {
+        match p.to_ascii_uppercase().as_str() {
+            "C" => c = true,
+            "A" => a = true,
+            "M" | "D" => m = true,
+            "S" => sh = true,
+            _ => return None,
+        }
+    }
+    let mut chars = main.chars();
+    let key = match (chars.next(), chars.next()) {
+        (Some(ch), None) if ch.is_ascii_alphabetic() => {
+            // Vim では <C-A> と <C-a> は同じ。Shift は S- で書く
+            if sh {
+                ch.to_ascii_uppercase().to_string()
+            } else if c || a || m {
+                ch.to_ascii_lowercase().to_string()
+            } else {
+                ch.to_string()
+            }
+        }
+        (Some(ch), None) if !ch.is_whitespace() && ch != '>' => ch.to_string(),
+        _ => {
+            if let Some(n) = main
+                .strip_prefix(['f', 'F'])
+                .and_then(|n| n.parse::<u8>().ok())
+                .filter(|n| (1..=24).contains(n))
+            {
+                format!("F{n}")
+            } else if main.eq_ignore_ascii_case("lt") && mods.is_empty() {
+                return Some("<".into());
+            } else {
+                special_name(main)?.to_string()
+            }
+        }
+    };
+    let mut name = String::new();
+    if c {
+        name.push_str("C-");
+    }
+    if a {
+        name.push_str("A-");
+    }
+    if m {
+        name.push_str("M-");
+    }
+    if sh && (!name.is_empty() || key.chars().count() > 1) {
+        name.push_str("S-");
+    }
+    name.push_str(&key);
+    Some(if name.chars().count() > 1 {
+        format!("<{name}>")
+    } else {
+        name
+    })
+}
+
+/// 割り当ての左辺・右辺の `<…>` を、`@replit/codemirror-vim` の名前にそろえる。
+pub fn normalize_keys(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        // `<C->>`（Ctrl+>）のような書き方は読まず、そのまま残す
+        match after.find('>') {
+            Some(end) if end > 0 && !after[..end].contains('<') && !after[..end].contains(' ') => {
+                match normalize_key(&after[..end]) {
+                    Some(n) => out.push_str(&n),
+                    None => out.push_str(&rest[start..start + end + 2]),
+                }
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push('<');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
     out
 }
 
@@ -538,11 +658,11 @@ pub fn parse(text: &str) -> VimrcResult {
                     }
                     let fix = |s: &str| {
                         let s = replace_ci(s, "<leader>", &leader_keys(&leader));
-                        unescape_bar(&replace_ci(
+                        normalize_keys(&unescape_bar(&replace_ci(
                             &s,
                             "<localleader>",
                             &leader_keys(&local_leader),
-                        ))
+                        )))
                     };
                     let lhs = fix(lhs);
                     user_maps.push((lhs.clone(), context));
@@ -569,14 +689,19 @@ pub fn parse(text: &str) -> VimrcResult {
                     }
                     let lhs = replace_ci(lhs, "<leader>", &leader_keys(&leader));
                     let lhs = replace_ci(&lhs, "<localleader>", &leader_keys(&local_leader));
-                    let lhs = unescape_bar(&lhs);
+                    let lhs = normalize_keys(&unescape_bar(&lhs));
                     // 外せるのは、この vimrc で同じモードに足したもの（いちばん新しいもの）だけ。
                     // Vim の既定のキーを外すと @replit/codemirror-vim の表が崩れるので、読まない
                     let Some(i) = user_maps
                         .iter()
                         .rposition(|(k, c)| *k == lhs && *c == context)
                     else {
-                        skip(reason::UNMAP_DEFAULT);
+                        let other = user_maps.iter().any(|(k, _)| *k == lhs);
+                        skip(if other {
+                            reason::UNMAP_OTHER_MODE
+                        } else {
+                            reason::UNMAP_DEFAULT
+                        });
                         continue;
                     };
                     user_maps.remove(i);
@@ -801,7 +926,7 @@ mod tests {
                 (7, reason::UNMAP_DEFAULT),
                 (10, reason::NO_MODE),
                 (11, reason::UNMAP_DEFAULT),
-                (15, reason::UNMAP_DEFAULT),
+                (15, reason::UNMAP_OTHER_MODE),
             ]
         );
     }
@@ -835,6 +960,40 @@ mod tests {
             ]
         );
         assert!(r.mappings.is_empty());
+    }
+
+    #[test]
+    fn key_names_are_written_like_codemirror_vim() {
+        let n = normalize_keys;
+        assert_eq!(n("<C-J>"), "<C-j>");
+        assert_eq!(n("<c-h>"), "<C-h>");
+        assert_eq!(n("<C-w>h"), "<C-w>h");
+        assert_eq!(n("<c-s-a>"), "<C-S-A>");
+        assert_eq!(n("<s-c-a>"), "<C-S-A>");
+        assert_eq!(n("<a-x>"), "<A-x>");
+        assert_eq!(n("<m-x>"), "<M-x>");
+        assert_eq!(n("<space>"), "<Space>");
+        assert_eq!(n(":w<cr>"), ":w<CR>");
+        assert_eq!(n("<Enter><esc><bs><TAB>"), "<CR><Esc><BS><Tab>");
+        assert_eq!(n("<s-tab>"), "<S-Tab>");
+        assert_eq!(n("<S-a>"), "A");
+        assert_eq!(n("<f5><S-F12>"), "<F5><S-F12>");
+        assert_eq!(n("<C-->"), "<C-->");
+        assert_eq!(n("<C-;>"), "<C-;>");
+        assert_eq!(n("<lt>"), "<");
+        assert_eq!(n("<pageup>"), "<PageUp>");
+        assert_eq!(n("<C-r><register>"), "<C-r><register>");
+        assert_eq!(n("<Plug>(foo)"), "<Plug>(foo)");
+        assert_eq!(n("<gv"), "<gv");
+        assert_eq!(n("a < b"), "a < b");
+        assert_eq!(n("<x-a>"), "<x-a>");
+        assert_eq!(n("<F99>"), "<F99>");
+        // 左辺と右辺の両方をそろえる
+        let r = parse("nnoremap <C-J> <c-d>");
+        assert_eq!(r.mappings[0].lhs, "<C-j>");
+        assert_eq!(r.mappings[0].rhs, "<C-d>");
+        let r = parse("nnoremap <c-h> x\nnunmap <C-H>");
+        assert!(r.skipped.is_empty(), "{:?}", r.skipped);
     }
 
     #[test]

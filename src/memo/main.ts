@@ -171,6 +171,8 @@ async function applyVim(): Promise<void> {
       if (focused) created.focus();
     } catch (e) {
       vimHost.hidden = true;
+      // 読み込んでいる間に切られていれば、知らせは出さない
+      if (wantedVim === null) return;
       showVimNotice(vimVimrc, {
         text: 'Vim モードを読み込めませんでした',
         title: `Vim モードを読み込めませんでした: ${String(e)}`,

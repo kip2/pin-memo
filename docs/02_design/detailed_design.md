@@ -593,7 +593,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 - **読み込みに失敗したら**、textarea のままにし、ステータスバーに「Vim モードを読み込めませんでした」と出す。
 - **カーソル**: ノーマルモードで始まる。引き継いだカーソルが行末（最後の文字の後ろ）なら、最後の文字の上に置く（Vim と同じ。`normalCursor`）。
 - **モードの表示**: `vim-mode-change` の知らせから、ステータスバーの保存の状態の左に `NORMAL` などの札を出す。コマンド行（`:`・`/`）は CodeMirror の下の小さな枠に出る。
-- **ex コマンド**: `Vim.defineEx` で `write`（`w`。今すぐ保存 `controller.saveNow()`）・`quit`（`q`。メモを隠す）・`wq`・`xit`（`x`。保存できたときだけ隠す。保存できなければ隠さず、知らせが見える）を足した。使っている間に打った `:mapclear` 系・`:unmap` も、覚えている割り当てと合わせて扱うように差し替えた（Vim の既定のキーは外さない）。
+- **ex コマンド**: `Vim.defineEx` で `write`（`w`。今の本文を必ず送って保存し、その保存の結果を待つ `controller.saveNow()`。前に失敗した保存のやり直しにもなる）・`quit`（`q`。メモを隠す）・`wq`・`xit`（`x`。保存できたときだけ隠す。保存できなければ隠さず、知らせが見える）を足した。使っている間に打った `:mapclear` 系・`:unmap` も、覚えている割り当てと合わせて扱うように差し替えた（Vim の既定のキーは外さない）。
 - **編集できないとき**（読み込めなかった・終了の保存のあと）は、`EditorState.readOnly` を真にし、挿入モードでも contenteditable にしない。
 - **メモの中のキー**: `main.ts` の `keydown` の待ち受けは今のまま。Vim が処理したキーは `@replit/codemirror-vim` が止めるので届かない。届いたキーでも、ぶつかっている操作（`controller.vimOwns`）で、Vim の本文が読み込まれていて本文の中で押されたときは、メモの操作をせず Vim に任せる（歯車などの上・読み込みの途中・読み込めなかったときは、今までどおりメモの操作をする）。ぶつかっていないキー（`Ctrl+=` など）は今までどおり効く。
 - **日付・時刻の入力**: `insertText` は `pinMemoChange.of('insert')` の印を付けた変更で入れる（どのモードでも入り、元に戻せ、保存の要求が出る）。
@@ -609,7 +609,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | 3 | 1 と 2 の両方 | どちらでも使える | どちらが効いているか分かりにくい |
 
 - 読む時: Vim モードを入れたとき、起動して画面が `vim_config` を求めたとき（入れているときだけ）、`vimrcPath` を変えたとき、設定画面の「読み直す」を押したとき。ファイルの見張りはしない（常駐の仕事を増やさないため）。読んだ結果は接続層が覚え（`AppState.vim`）、パスが同じなら読み直さない。
-- 読むのは接続層（`src-tauri/src/vim.rs` の `read_vimrc`）。大きさは 256 KB まで（超えたら読まずに理由を返す）。UTF-8 として読み、読めない文字は置き換える。ファイルが無ければ「結果なし・知らせなし」。読めなかった（権限・フォルダなど）ときは理由を返す。
+- 読むのは接続層（`src-tauri/src/vim.rs` の `read_vimrc`）。ファイルを読むことがあるコマンドは async にし、同期のコマンド（`update_settings`・`set_shortcut`）からの知らせは別のスレッドで作る（OneDrive の上の遅いファイルでもメインスレッドを止めない）。知らせには世代を付け、作っている間に新しい知らせが始まっていれば古い状態は出さない。Vim モードを切ったら OS のクリップボードも読まない。大きさは 256 KB まで（超えたら読まずに理由を返す）。UTF-8 として読み、読めない文字は置き換える。ファイルが無ければ「結果なし・知らせなし」。読めなかった（権限・フォルダなど）ときは理由を返す。
 - 解釈は core（`vimrc::parse(text) -> VimrcResult`）。ぶつかりは core（`vim_keys::conflicts`）。
 
 ### 9.4 vimrc の読み方（`crates/core/src/vimrc.rs`）
@@ -638,7 +638,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | `smap`・`cmap`・`lmap`・`tmap` 系 | 飛ばす（「pin-memo にはそのモードがありません」） |
 
 - 割り当ての引数: `<silent>`・`<nowait>`・`<unique>`・`<buffer>`・`<special>` は読んで捨てる。`<expr>`・`<script>` がある行は飛ばす。引数は大文字・小文字を問わず、間に空白が無くてもよい（`<silent><expr>`。Vim と同じ）。
-- 左辺・右辺の `<Leader>`・`<LocalLeader>`（大文字・小文字を問わない）は置き換える。`\|` と `<Bar>` は `|` にして Vim に渡す。そのままの `|`（コマンドの区切り）がある行は飛ばす。`:` で始まる左辺（ex コマンドの割り当て）も飛ばす。左辺・右辺が無い行は飛ばす。
+- 左辺・右辺の `<…>` の書き方は、`@replit/codemirror-vim` がキーの押し下げから作る名前にそろえる（`normalize_keys`。修飾キーは `C-`・`A-`・`M-`（Win）・`S-` の順、文字は `S-` が無ければ小文字、`<cr>` → `<CR>`、`<space>` → `<Space>` など）。Vim は `<C-J>` と `<c-j>` を同じに読むが、codemirror-vim は文字列をそのまま比べるため。知らない `<…>`（`<Plug>` など）はそのまま残す。左辺・右辺の `<Leader>`・`<LocalLeader>`（大文字・小文字を問わない）は置き換える。`\|` と `<Bar>` は `|` にして Vim に渡す。そのままの `|`（コマンドの区切り）がある行は飛ばす。`:` で始まる左辺（ex コマンドの割り当て）も飛ばす。左辺・右辺が無い行は飛ばす。
 
 | set の項目 | 効き方 |
 |---|---|
@@ -679,7 +679,7 @@ IME を OS の API で切ることはしない（Q-036）。
 
 - **Vim が使うキーの表**: `vim_keys.json`（リポジトリの直下）。`keymap` は `@replit/codemirror-vim-core` の既定の割り当てのうち `<` で始まるもの（`<` だけを除く）とモード。`fixed` は表の外で Vim が必ず使う Esc（ノーマルなどと挿入）。core が `include_str!` で読み、画面のテスト（`tests/vimKeys.test.ts`）が入っている版の `vim.js` から取り出したものと比べる（版を上げて食い違ったら落ちる）。
 - **vimrc の割り当て**: `map` 系は左辺をそのモードで足す。`unmap` 系は、足した割り当てのうちキーとモードがちょうど合ういちばん新しいものを外す（`@replit/codemirror-vim` と同じ。既定のキーの `unmap` は vimrc.rs が飛ばすので、既定のキーは残る）。`mapclear` 系は vimrc で足したものだけを外す。Esc も外せない。
-- **判定（`crates/core/src/vim_keys.rs`）**: メモの中のキー（`shortcuts`。表示・非表示のグローバルなキーは OS が先に取るので含めない）を、押したときに `@replit/codemirror-vim` が付ける名前にする（`vim_name`。`vimKeyFromEvent` と同じ作り方で、修飾キーは `C-`・`A-`・`M-`（Win）・`S-` の順、文字は押して出た文字（英語配列とみなす）。Ctrl+R → `<C-r>`、Ctrl+Shift+L → `<C-S-L>`、Alt+X → `<A-x>`、Esc → `<Esc>`）。Vim の割り当ては文字列をそのまま比べるので、各割り当ての 1 打目（`<C-r><register>` なら `<C-r>`）とその名前がちょうど同じものをぶつかりとする（`<c-a>`・`<M-x>`（Win+X の意味）のように書くと、Alt+X などとは合わない。押しても Vim が受けないので、ぶつかりにもしない）。`conflicts(shortcuts, vimrc) -> [{ action, keys }]` で一覧の順に返す。モードは分けない（Q-036 の決定 5）。既定のキーでは「メモを隠す（Esc）」がぶつかる。
+- **判定（`crates/core/src/vim_keys.rs`）**: メモの中のキー（`shortcuts`。表示・非表示のグローバルなキーは OS が先に取るので含めない）を、押したときに `@replit/codemirror-vim` が付ける名前にする（`vim_name`。`vimKeyFromEvent` と同じ作り方で、修飾キーは `C-`・`A-`・`M-`（Win）・`S-` の順、文字は押して出た文字（英語配列とみなす）。Ctrl+R → `<C-r>`、Ctrl+Shift+L → `<C-S-L>`、Alt+X → `<A-x>`、Esc → `<Esc>`）。Vim の割り当ては文字列をそのまま比べるので、各割り当ての 1 打目（`<C-r><register>` なら `<C-r>`。vimrc の割り当ては vimrc.rs が名前をそろえたもの）とその名前がちょうど同じものをぶつかりとする（`<M-x>` は Win+X の意味なので、Alt+X とはぶつからない）。`conflicts(shortcuts, vimrc) -> [{ action, keys }]` で一覧の順に返す。モードは分けない（Q-036 の決定 5）。既定のキーでは「メモを隠す（Esc）」がぶつかる。
 - **知らせ方**:
   - ステータスバー: 保存の状態の後ろに `status__conflict`（赤。CSS 変数 `--danger`）で「ぶつかり: Esc（メモを隠す）」。2 件以上なら「ほか N 件」を付け、説明（`title`）に全部と直し方を 1 行ずつ。幅が足りなければ「…」で省略する（少なくとも頭の 2 文字ほどは出す）。Vim の知らせがある間は、版を隠す（知らせを長く見せる）。Vim モードで幅が 300px 以下のときは文字数も隠す。
   - `--danger` は `themes.ts` の `dangerColor`: 赤（バーが明るければ `#d32f2f`、暗ければ `#ff6b6b`）を、バーの色との比が 4.5:1 に届くまでバーの文字の色の方へ寄せる。全部のテーマと配色で 4.5:1 以上・赤みが残ることを `tests/themes.test.ts` で確かめる。

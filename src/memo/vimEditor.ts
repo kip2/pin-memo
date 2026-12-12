@@ -359,6 +359,8 @@ export function createVimEditor(opts: VimEditorOptions): VimEditor {
     },
     destroy() {
       if (current === opts) current = null;
+      // Vim モードを切ったら、OS のクリップボードを読みに行かない
+      setClipboard(false);
       view.destroy();
     },
     applyConfig(cfg) {

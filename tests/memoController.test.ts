@@ -683,19 +683,28 @@ describe('Vim モード（実験。Q-036）', () => {
     expect(b2.vimCalls).toEqual([]);
   });
 
-  it(':w は送っていない入力を今すぐ保存し、終了のあとは何もしない', async () => {
+  it(':w は今の本文を必ず送ってその結果を返し、失敗のあとの :w はやり直しになる。終了のあとは何もしない', async () => {
     const { c, backend } = await started('前');
     c.input('あと');
     expect(await c.saveNow()).toBe(true);
     expect(backend.saved).toEqual(['あと']);
-    await c.saveNow();
-    expect(backend.saved).toEqual(['あと']);
+    // 送っていない入力が無くても送る（Vim の :w と同じ）
+    expect(await c.saveNow()).toBe(true);
+    expect(backend.saved).toEqual(['あと', 'あと']);
     // 保存できなかったら false（:wq は隠さない）
     backend.saveMemo = async () => {
       throw new Error('書けない');
     };
     c.input('だめ');
     expect(await c.saveNow()).toBe(false);
+    // 書けるようになれば、次の :w は true（前の失敗に引きずられない）
+    const ok = backend.saveMemo;
+    backend.saveMemo = async (t) => {
+      backend.saved.push(t);
+    };
+    expect(await c.saveNow()).toBe(true);
+    expect(backend.saved.at(-1)).toBe('だめ');
+    backend.saveMemo = ok;
     await backend.emit('flush-request', { reason: 'quit' });
     c.input('終了のあと');
     expect(await c.saveNow()).toBe(false);

@@ -232,8 +232,9 @@ mod tests {
     }
 
     #[test]
-    fn spellings_codemirror_vim_does_not_match_are_not_conflicts() {
-        // Vim の割り当ては文字列をそのまま比べる。<M-x> は Win+X、<c-s-l> は押しても合わない
+    fn key_names_are_compared_after_vimrc_normalizes_them() {
+        // <M-x> は Win+X の意味なので Alt+X とはぶつからない。<c-s-l> は vimrc.rs が <C-S-L> にそろえ、
+        // Vim も受けるので Ctrl+Shift+L とぶつかる
         let mut s = crate::settings::Settings::default();
         s.assign_shortcut(Target::Memo(Action::OpacityUp), "Alt+X")
             .unwrap();
@@ -242,13 +243,13 @@ mod tests {
             .into_iter()
             .map(|c| c.action)
             .collect();
-        assert_eq!(ids, ["hideMemo"]);
-        let r = vimrc::parse("nnoremap <A-x> dd\nnnoremap <C-S-L> x");
+        assert_eq!(ids, ["toggleScheme", "hideMemo"]);
+        let r = vimrc::parse("nnoremap <a-X> dd");
         let ids: Vec<_> = conflicts(&s.shortcuts, Some(&r))
             .into_iter()
             .map(|c| c.action)
             .collect();
-        assert_eq!(ids, ["opacityUp", "toggleScheme", "hideMemo"]);
+        assert_eq!(ids, ["opacityUp", "hideMemo"]);
     }
 
     #[test]

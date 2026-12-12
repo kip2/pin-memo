@@ -197,12 +197,14 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     showNotice();
   };
 
+  /** 最後に送った保存の結果（:w・:wq が、その保存が届いたかを待つため） */
+  let lastSave: Promise<boolean> = Promise.resolve(true);
   // 届かなかったら false を返す（autosaver は次に同じ中身でも送る）
   const save = (text: string) => {
     view.setCharCount(countChars(text));
     inflight++;
     refreshState();
-    return backend.saveMemo(text).then(
+    lastSave = backend.saveMemo(text).then(
       () => {
         inflight--;
         refreshState();
@@ -216,6 +218,7 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
         return false;
       },
     );
+    return lastSave;
   };
 
   // 計測（詳細設計 8.2）。無効なら perf_mark が false を返し、何も待ち受けない
@@ -351,8 +354,9 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     vimOwns: (action) => vimOwnedActions(vim).has(action),
     async saveNow() {
       if (frozen || autosaver === null) return false;
-      await autosaver.flush();
-      return saveError === null;
+      // 今の本文を必ず送り（前に失敗した保存のやり直しにもなる）、その保存の結果を返す
+      await autosaver.flush(true).catch(() => undefined);
+      return lastSave;
     },
     setOsDark(dark) {
       osDark = dark;
