@@ -42,6 +42,10 @@ export interface Scene {
   save: 'ok' | 'hang';
   /** 本文のスクロールの位置（top / end） */
   scroll: 'top' | 'end';
+  /** Vim モードの vimrc の見本（none: ファイルなし / sample: 読めない行あり / error: 読めない。Q-036） */
+  vimrc: 'none' | 'sample' | 'error';
+  /** Vim モードで起動のあとに送るキー（i なら挿入モード） */
+  vimKeys: string;
 }
 
 const APPEARANCES = ['system', 'light', 'dark'] as const;
@@ -53,7 +57,9 @@ const NOTICES: readonly NoticeKind[] = ['none', 'hotkey', 'load', 'save'];
  * notice（none / hotkey / load / save）・type（1 なら起動のあと打ったことにする）・
  * save（ok / hang）・scroll（top / end）・steps（設定画面での操作。カンマ区切り）・
  * onTop（1 / 0。常に最前面か。既定は 1。Q-028）・
- * capture（ショートカットキーのウィンドウで入力モードにする行の ID）・press（そのとき押すキー）。
+ * capture（ショートカットキーのウィンドウで入力モードにする行の ID）・press（そのとき押すキー）・
+ * vim（1 なら Vim モード。Q-036）・vimrc（none / sample / error）・vimKeys（起動のあと Vim に送るキー）・
+ * conflicts（many なら「文字を大きく」を Ctrl+R にして、ぶつかりを 2 件にする）。
  */
 export function readScene(search: string): Scene {
   const p = new URLSearchParams(search);
@@ -67,6 +73,11 @@ export function readScene(search: string): Scene {
     fontColor: p.get('fontColor') ?? DEFAULT_SETTINGS.fontColor,
     fontSize: Number.isFinite(fontSize) ? fontSize : DEFAULT_SETTINGS.fontSize,
     alwaysOnTop: p.get('onTop') !== '0',
+    vimMode: p.get('vim') === '1',
+    shortcuts:
+      p.get('conflicts') === 'many'
+        ? { ...DEFAULT_SETTINGS.shortcuts, fontLarger: 'Ctrl+R' }
+        : DEFAULT_SETTINGS.shortcuts,
   };
   return {
     settings,
@@ -79,6 +90,8 @@ export function readScene(search: string): Scene {
     type: p.get('type') === '1',
     save: p.get('save') === 'hang' ? 'hang' : 'ok',
     scroll: p.get('scroll') === 'end' ? 'end' : 'top',
+    vimrc: p.get('vimrc') === 'sample' ? 'sample' : p.get('vimrc') === 'error' ? 'error' : 'none',
+    vimKeys: p.get('vimKeys') ?? '',
   };
 }
 

@@ -57,3 +57,12 @@
 :root[data-loading] *::after {
   transition: none;
 }
+
+/* Vim モードで Vim のキーとぶつかっている行（Q-036）。赤い印と文 */
+.shortcut--vim {
+  box-shadow: inset 3px 0 0 var(--s-error);
+}
+
+.shortcut__vim {
+  font-weight: 600;
+}

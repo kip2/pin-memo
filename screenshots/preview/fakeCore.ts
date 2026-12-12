@@ -3,6 +3,7 @@
 import { COMMANDS, type ShortcutResult } from '../../src/lib/ipc';
 import { MEMO_SHORTCUTS, memoShortcutLabel, VISIBILITY_ID } from '../../src/lib/memoShortcuts';
 import type { Settings } from '../../src/lib/settings';
+import type { VimConfig, VimConflict, VimrcResult } from '../../src/lib/vimConfig';
 import { emitFake } from './fakeEvent';
 import { scene } from './scene';
 
@@ -28,6 +29,42 @@ function setShortcut(target: string, keys: string): ShortcutResult {
   return { keys, error: null, conflictWith: null, hotkeyRegistered: true };
 }
 
+/** vimrc の見本（読めない行あり）。core の vimrc::parse が返す形 */
+const SAMPLE_VIMRC: VimrcResult = {
+  leader: ',',
+  mappings: [
+    { line: 2, kind: 'map', context: 'insert', lhs: 'jk', rhs: '<Esc>', noremap: true },
+    { line: 3, kind: 'map', context: 'normal', lhs: ',w', rhs: ':w<CR>', noremap: true },
+  ],
+  options: [{ line: 4, name: 'tabstop', value: 4 }],
+  skipped: [
+    { line: 5, text: 'set nocompatible', reason: '知らない set の項目です: nocompatible' },
+    { line: 6, text: "Plug 'tpope/vim-surround'", reason: 'pin-memo では使えないコマンドです' },
+    {
+      line: 7,
+      text: 'autocmd BufWritePre * :%s/\\s\\+$//e',
+      reason: 'pin-memo では使えないコマンドです',
+    },
+  ],
+};
+
+/** vim_config の見本: ぶつかりは core と同じく、Esc と Ctrl+R だけを見る */
+function vimConfig(): VimConfig {
+  const s = scene.settings;
+  const vimKeys: Record<string, string> = { Esc: 'Esc', 'Ctrl+R': 'Ctrl+R' };
+  const conflicts: VimConflict[] = MEMO_SHORTCUTS.filter(
+    (d) => vimKeys[s.shortcuts[d.action]] !== undefined,
+  ).map((d) => ({ action: d.action, keys: s.shortcuts[d.action] }));
+  return {
+    enabled: s.vimMode,
+    path: '/home/user/.config/pin-memo/vimrc',
+    defaultPath: true,
+    result: s.vimMode && scene.vimrc === 'sample' ? SAMPLE_VIMRC : null,
+    error: s.vimMode && scene.vimrc === 'error' ? 'vimrc が大きすぎます（256 KB まで）' : null,
+    conflicts: s.vimMode ? conflicts : [],
+  };
+}
+
 export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const answer = (v: unknown) => Promise.resolve(v as T);
   switch (cmd) {
@@ -48,6 +85,8 @@ export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<
           : { ...scene.settings, ...Object.fromEntries(changed.map((k) => [k, requested[k]])) };
       const stored = scene.settings;
       setTimeout(() => emitFake('settings-changed', stored), 0);
+      if (changed?.includes('vimMode'))
+        setTimeout(() => emitFake('vim-config-changed', vimConfig()), 0);
       return answer({ hotkeyRegistered: true, errors: [], settings: stored });
     }
     case COMMANDS.perfMark:
@@ -71,6 +110,12 @@ export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<
       return answer({ keys: '', error: null, conflictWith: null, hotkeyRegistered: true });
     case COMMANDS.stepSetting:
       return answer(scene.settings);
+    case COMMANDS.vimConfig:
+    case COMMANDS.reloadVimrc:
+    case COMMANDS.resetVimrcPath:
+      return answer(vimConfig());
+    case COMMANDS.chooseVimrc:
+      return answer(null);
     default:
       // open_settings・flush_done・settings_ready は何もしない
       return answer(undefined);

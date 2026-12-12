@@ -65,6 +65,19 @@ setTimeout(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', keyEvent(scene.press)));
     }
   }
+  // Vim モード（Q-036）: CodeMirror を読み込み終えてから、キーを送る
+  if (scene.settings.vimMode && scene.vimKeys !== '') {
+    await new Promise((r) => setTimeout(r, 200));
+    const content = document.querySelector('.cm-content');
+    if (content instanceof HTMLElement) {
+      content.focus();
+      for (const key of scene.vimKeys) {
+        content.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+        );
+      }
+    }
+  }
   const text = document.getElementById('memo-text');
   if (text instanceof HTMLTextAreaElement) {
     if (scene.type) {

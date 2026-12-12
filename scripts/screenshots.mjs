@@ -213,6 +213,75 @@ const SCENES = [
     height: 860,
     params: { theme: 'teal', appearance: 'light' },
   },
+  // ---- Vim モード（実験。Q-036） ----
+  {
+    name: 'memo-vim-normal-light',
+    description:
+      'メモ: Vim モード・ノーマル（モードの札 NORMAL、ブロックのカーソル、Esc のぶつかりを赤く出す・白黒・ライト）',
+    ...MEMO,
+    params: { theme: 'mono', appearance: 'light', focus: '1', vim: '1' },
+  },
+  {
+    name: 'memo-vim-insert-dark',
+    description: 'メモ: Vim モード・挿入（i を押したあと。札 INSERT・ティール・ダーク）',
+    ...MEMO,
+    params: { theme: 'teal', appearance: 'dark', focus: '1', vim: '1', vimKeys: 'i' },
+  },
+  {
+    name: 'memo-vim-conflicts-skipped',
+    description:
+      'メモ: Vim モード・ぶつかり 2 件（「ほか 1 件」）と vimrc で飛ばした行の知らせ（イエロー・ライト）',
+    ...MEMO,
+    width: 480,
+    params: {
+      theme: 'yellow',
+      appearance: 'light',
+      focus: '1',
+      vim: '1',
+      vimrc: 'sample',
+      conflicts: 'many',
+    },
+  },
+  {
+    name: 'memo-vim-narrow',
+    description:
+      'メモ: Vim モード・いちばん狭い幅（200px）。文字数を隠し、ぶつかりの知らせは頭だけ「…」で出す（Tokyo Night・ダーク）',
+    ...MEMO,
+    width: 200,
+    height: 160,
+    params: { theme: 'tokyo-night', appearance: 'dark', focus: '1', vim: '1' },
+  },
+  {
+    name: 'settings-vim-light',
+    description:
+      '設定: Vim モード（実験）の欄。vimrc の場所・ぶつかり（赤）・飛ばした行の一覧（ライト。下まで）',
+    ...SETTINGS,
+    height: 1400,
+    params: { theme: 'mono', appearance: 'light', vim: '1', vimrc: 'sample', conflicts: 'many' },
+  },
+  {
+    name: 'settings-vim-dark',
+    description: '設定: Vim モード（実験）の欄。vimrc を読めなかったとき（ダーク。下まで）',
+    ...SETTINGS,
+    height: 1200,
+    params: { theme: 'mono', appearance: 'system', vim: '1', vimrc: 'error' },
+    dark: true,
+  },
+  {
+    name: 'settings-vim-off',
+    description: '設定: Vim モードを切っているとき（既定。一覧は出さない・ライト。下まで）',
+    ...SETTINGS,
+    height: 1100,
+    params: { theme: 'mono', appearance: 'light' },
+  },
+  {
+    name: 'shortcuts-vim-conflict-light',
+    description:
+      'ショートカットキーのウィンドウ: Vim モードで Vim のキーと重なる行（Esc・Ctrl+R）に赤い印（ライト）',
+    ...SHORTCUTS,
+    height: 900,
+    params: { vim: '1', conflicts: 'many' },
+  },
   ...[false, true].flatMap((dark) => {
     const mode = dark ? 'dark' : 'light';
     const label = dark ? 'ダーク' : 'ライト';

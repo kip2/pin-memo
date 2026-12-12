@@ -26,6 +26,7 @@ export const SYNC_KEYS = [
   'fontColor',
   'opacity',
   'autostart',
+  'vimMode',
 ] as const;
 
 export type SyncKey = (typeof SYNC_KEYS)[number];

@@ -12,6 +12,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::perf;
 use crate::shortcut::{self, HotkeyStatus};
 use crate::state::{lock, AppState};
+use crate::vim::{self, VimConfig};
 use crate::window;
 
 #[derive(Debug, Serialize)]
@@ -179,6 +180,10 @@ fn change_shortcuts<R: Runtime>(
                 hotkey_registered = shortcut::register(app, &next.hotkey).registered;
             }
             let _ = app.emit("settings-changed", &next);
+            if next.vim_mode {
+                // メモのキーが変わると、Vim のキーとのぶつかりも変わる（Q-036）
+                vim::notify_later(app, false);
+            }
             ShortcutResult {
                 keys: Some(keys),
                 error: None,
@@ -252,6 +257,7 @@ pub fn merge_settings(current: &Settings, requested: Settings) -> (Settings, Vec
         always_on_top: current.always_on_top,
         hotkey: current.hotkey.clone(),
         shortcuts: current.shortcuts.clone(),
+        vimrc_path: current.vimrc_path.clone(),
         ..requested
     };
     let errors = next.validate().err().unwrap_or_default();
@@ -264,6 +270,7 @@ pub fn merge_settings(current: &Settings, requested: Settings) -> (Settings, Vec
             "fontFamily" => next.font_family.clone_from(&current.font_family),
             "fontColor" => next.font_color.clone_from(&current.font_color),
             "opacity" => next.opacity = current.opacity,
+            "vimrcPath" => next.vimrc_path.clone_from(&current.vimrc_path),
             _ => {}
         }
     }
@@ -300,6 +307,9 @@ pub fn only_changed(current: &Settings, requested: Settings, changed: &[String])
     if has("autostart") {
         next.autostart = requested.autostart;
     }
+    if has("vimMode") {
+        next.vim_mode = requested.vim_mode;
+    }
     next
 }
 
@@ -333,11 +343,55 @@ pub fn update_settings<R: Runtime>(
         crate::sync_autostart(&app);
     }
     let _ = app.emit("settings-changed", &next);
+    if next.vim_mode != prev.vim_mode {
+        // 入れたときは vimrc を読み直す（切ったときは読まずに「切った」を知らせる。Q-036）
+        vim::notify_later(&app, next.vim_mode);
+    }
     UpdateResult {
         hotkey_registered,
         errors: errors.iter().map(ToString::to_string).collect(),
         settings: next,
     }
+}
+
+/// Vim モードの状態（Q-036）。切っているときは vimrc を読まない。
+/// ファイルを読むことがあるので、メインスレッドでは動かさない（async）。
+#[tauri::command(async)]
+pub fn vim_config(state: State<'_, AppState>) -> VimConfig {
+    vim::config(&state, false)
+}
+
+/// vimrc を読み直す（設定画面の「読み直す」）。`vim-config-changed` でも知らせる。
+#[tauri::command(async)]
+pub fn reload_vimrc<R: Runtime>(app: AppHandle<R>) -> VimConfig {
+    vim::notify(&app, true)
+}
+
+/// ファイルを選んで vimrc の場所を変える（設定画面の「ファイルを選ぶ…」）。やめたら `None`。
+#[tauri::command]
+pub async fn choose_vimrc<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+) -> Result<Option<VimConfig>, String> {
+    let current = {
+        let s = lock(&state.settings).clone();
+        vim::vimrc_path(&state, &s)
+    };
+    let mut dialog = app.dialog().file().set_title("vimrc のファイルを選ぶ");
+    if let Some(dir) = current.parent() {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(picked) = dialog.blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path: PathBuf = picked.into_path().map_err(|e| e.to_string())?;
+    vim::set_path(&app, Some(path)).map(Some)
+}
+
+/// vimrc の場所を既定（設定フォルダの vimrc）に戻す。
+#[tauri::command(async)]
+pub fn reset_vimrc_path<R: Runtime>(app: AppHandle<R>) -> Result<VimConfig, String> {
+    vim::set_path(&app, None)
 }
 
 /// フォルダを選んで保存先を変える。新しい場所に書けなければ変えずにエラーを返す。
@@ -492,6 +546,7 @@ mod tests {
             "fontColor",
             "opacity",
             "autostart",
+            "vimMode",
         ]
         .map(String::from);
         let requested = Settings {
@@ -503,7 +558,9 @@ mod tests {
             font_color: "#112233".into(),
             opacity: 50,
             autostart: true,
+            vim_mode: true,
             save_dir: Some("ignored".into()),
+            vimrc_path: Some("ignored".into()),
             ..Settings::default()
         };
         let next = only_changed(&Settings::default(), requested.clone(), &all);
@@ -511,6 +568,7 @@ mod tests {
             next,
             Settings {
                 save_dir: None,
+                vimrc_path: None,
                 ..requested
             }
         );
@@ -552,5 +610,26 @@ mod tests {
             errors.iter().map(|e| e.field).collect::<Vec<_>>(),
             ["fontColor"]
         );
+    }
+
+    #[test]
+    fn vimrc_path_is_not_changed_by_the_settings_form() {
+        // vimrc の場所は「ファイルを選ぶ…」で変える。設定画面が古い値を送っても戻さない（Q-036）
+        let dir = std::env::temp_dir()
+            .join("vimrc")
+            .to_string_lossy()
+            .into_owned();
+        let current = Settings {
+            vimrc_path: Some(dir.clone()),
+            ..Settings::default()
+        };
+        let requested = Settings {
+            vim_mode: true,
+            ..Settings::default()
+        };
+        let (next, errors) = merge_settings(&current, requested);
+        assert!(errors.is_empty());
+        assert!(next.vim_mode);
+        assert_eq!(next.vimrc_path.as_deref(), Some(dir.as_str()));
     }
 }
