@@ -361,7 +361,7 @@ PR は、Orca のレビュー役がレビューしてからマージする（Q-0
 | ライセンス | 足すパッケージはすべて MIT（詳細設計 9.1）。`THIRD_PARTY_LICENSES.md` の npm の部に 13 件増える（`gen-third-party-licenses.sh` で作り直す）。`pnpm audit --prod` の対象も増える | 変わらない |
 | 保守 | CodeMirror は更新が多い（`@codemirror/view` は 2026-11〜12 で 4 版）。版は公開から 2 週間以上たったものを選ぶ。`@replit/codemirror-vim-core` は 2026-07 に分かれたばかり（0.1.0） | 自前のコードを保守する |
 
-実装したあとの実際の大きさ（`vite build`。最小化後）: Vim モードを切っているときのメモ画面の JS は 27.2 KB（gzip 11.5 KB。足す前は 20.5 KB・gzip 8.6 KB。増えたのは入れ物の切り替え・知らせの文・設定の項目の分）。遅れて読む Vim の部分（`vimEditor-*.js`）は 403 KB（gzip 130 KB）で、上の見込みより小さかった。
+実装したあとの実際の大きさ（`vite build`。最小化後）: Vim モードを切っているときのメモ画面の JS は 27.5 KB（gzip 11.6 KB。足す前は 20.5 KB・gzip 8.6 KB。増えたのは入れ物の切り替え・知らせの文・設定の項目の分）。遅れて読む Vim の部分（`vimEditor-*.js`）は 405 KB（gzip 131 KB）で、上の見込みより小さかった。
 
 ### 12.2 おすすめ: A（採用。2026-12-12）
 

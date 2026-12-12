@@ -84,8 +84,8 @@ export interface MemoController {
   shortcuts(): ShortcutMap;
   /** Vim モードで、このメモの操作のキーが Vim とぶつかっているか（ぶつかれば Vim に任せる。Q-036） */
   vimOwns(action: MemoShortcut): boolean;
-  /** 今すぐ保存する（Vim の :w。Q-036）。送っていない入力が無ければ何もしない */
-  saveNow(): Promise<void>;
+  /** 今すぐ保存する（Vim の :w。Q-036）。保存できていれば true（:wq はできたときだけ隠す） */
+  saveNow(): Promise<boolean>;
   /** OS のライト・ダークが変わった（F-014） */
   setOsDark(dark: boolean): void;
   /** 終了の Flush を終え、入力を止めたか */
@@ -350,8 +350,9 @@ export function createMemoController(deps: MemoControllerDeps): MemoController {
     shortcuts: () => settings.shortcuts ?? DEFAULT_SETTINGS.shortcuts,
     vimOwns: (action) => vimOwnedActions(vim).has(action),
     async saveNow() {
-      if (frozen || autosaver === null) return;
+      if (frozen || autosaver === null) return false;
       await autosaver.flush();
+      return saveError === null;
     },
     setOsDark(dark) {
       osDark = dark;

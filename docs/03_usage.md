@@ -82,11 +82,11 @@ gh pr create --base develop --fill
   - 設定画面を開いたままメモの中のキーで文字の大きさなどを変えても、設定画面の表示が合わせて変わり、設定画面の古い値で戻ることはない（設定画面は変えた項目だけを保存する。Q-029・Q-030）。
   - Nord と Osaka Jade はダークだけのテーマで、表示モードにかかわらずダークで出る。
 - Vim モード（実験。Q-036。既定は切る）: 設定画面の「Vim モード（実験）」のスイッチで入れると、本文を Vim のキーで編集できる。切ると今までの入力欄に戻る（本文とカーソルの位置はそのまま）。切っているときは Vim のための部品を読み込まない。
-  - ノーマルモードで始まる。ステータスバーの左に今のモード（`NORMAL`・`INSERT`・`VISUAL`・`V-LINE`・`V-BLOCK`・`REPLACE`）が出る。`:w` は今すぐ保存、`:q` はメモを隠す、`:wq`・`:x` は保存してから隠す。
+  - ノーマルモードで始まる。ステータスバーの左に今のモード（`NORMAL`・`INSERT`・`VISUAL`・`V-LINE`・`V-BLOCK`・`REPLACE`）が出る。`:w` は今すぐ保存、`:q` はメモを隠す、`:wq`・`:x` は保存してから隠す（保存できなかったときは隠さない）。
   - 挿入以外のモードでは本文に文字が入らない。日本語入力（IME）を入れたままでも文字は入らず、打ったキーは Vim のキーとして効く。OS の貼り付け（Ctrl+V など）とドラッグも入らない（Vim の `p` は使える）。
   - 自動保存・日付と時刻の入力（ノーマルモードでもカーソルの位置に入る）・文字の色・テーマ・文字の大きさ・透明度・全画面は今までどおり効く。
   - vimrc: 既定は設定フォルダの `vimrc`（Windows は `%APPDATA%\com.pinmemo.app\vimrc`。`settings.json` の隣）。無ければ何も割り当てない。設定画面の「ファイルを選ぶ…」で手元の `_vimrc` などを指せる（「既定に戻す」で戻る）。書き換えたら「読み直す」を押す（ファイルの変化は見張らない）。256 KB まで。
-  - 読む行: `map`・`noremap`・`nmap`・`nnoremap`・`vmap`・`vnoremap`・`xmap`・`xnoremap`・`omap`・`onoremap`・`imap`・`inoremap`・`map!`・`noremap!`（略し方も）、`unmap` 系・`mapclear` 系、`let mapleader`・`let maplocalleader`、`set` の `tabstop`・`shiftwidth`・`expandtab`・`textwidth`・`clipboard`・`ignorecase`・`smartcase`。`set clipboard=unnamed`（か `unnamedplus`）があるときだけ、ヤンク・削除・`p` が OS のクリップボードとつながる。
+  - 読む行: `map`・`noremap`・`nmap`・`nnoremap`・`vmap`・`vnoremap`・`xmap`・`xnoremap`・`omap`・`onoremap`・`imap`・`inoremap`・`map!`・`noremap!`（略し方も）、`unmap` 系・`mapclear` 系、`let mapleader`・`let maplocalleader`、`set` の `tabstop`・`shiftwidth`・`expandtab`・`textwidth`・`clipboard`・`ignorecase`・`smartcase`。`set clipboard=unnamed`（か `unnamedplus`。`+=` で足してもよい）があるときだけ、ヤンク・削除・`p` が OS のクリップボードとつながる（名前つきのレジスタ `"a` などはつながない）。
   - 読めない行（プラグイン・関数・`autocmd`・`if`・知らない `set` の項目・`<expr>` の割り当て・`|` で続けたコマンド・`cmap` など）は飛ばす。ステータスバーに「vimrc: N 行を飛ばしました」と出て、設定画面に何行目をなぜ飛ばしたかの一覧が出る。検索はいつも ignorecase・smartcase の動きで、`noignorecase` は効かない。`unmap` 系で外せるのは、その vimrc で前の行に割り当てたキーだけで、Vim の既定のキーは外せない（その行は飛ばす）。キーの書き方は大文字・小文字と修飾キーの順も Vim のとおりに書く（`<C-a>`・`<C-S-L>`・`<A-x>`。`<M-x>` は Win キーの意味）。違う書き方の割り当ては、押しても効かない。
   - キーのぶつかり: Vim が使うキー（既定のキーと vimrc の割り当て）とメモの中のキーが重なると、Vim が優先される（そのキーではメモの操作をしない）。ステータスバーに赤い字で「ぶつかり: Esc（メモを隠す）」のように出て（マウスを乗せると全部と直し方）、設定画面の Vim モードの欄とショートカットキーのウィンドウの行にも赤く出る。キーは自動では変わらないので、ショートカットキーのウィンドウでメモのキーを変えるか、vimrc で Vim の側を外す。Vim を優先しないキー（Ctrl+= など、Vim が使わないもの）は今までどおり効く。
 - 終了: トレイの右クリック →「終了」。メモウィンドウに閉じるボタンはない。

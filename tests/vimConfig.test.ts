@@ -176,6 +176,9 @@ describe('set の反映', () => {
     expect(s(['unnamed', ''])).toBe(false);
     expect(s([''])).toBe(false);
     expect(s([])).toBe(false);
+    // += で unnamed を含まない（keep）は前のまま。-= unnamed（""）は切る
+    expect(s(['unnamed', 'keep'])).toBe(true);
+    expect(s(['keep'])).toBe(false);
   });
 });
 

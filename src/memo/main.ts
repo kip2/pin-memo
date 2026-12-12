@@ -156,7 +156,10 @@ async function applyVim(): Promise<void> {
         },
         onWrite: () => void controller.saveNow(),
         onQuit: () => void controller.shortcut('hideMemo'),
-        onWriteQuit: () => void controller.saveNow().then(() => controller.shortcut('hideMemo')),
+        onWriteQuit: () =>
+          void controller
+            .saveNow()
+            .then((ok) => (ok ? controller.shortcut('hideMemo') : undefined)),
       });
       const focused = editor.hasFocus();
       // textarea は消さずに隠す（切ったときにすぐ戻す）。中身は Vim の入れ物に移した
@@ -172,6 +175,8 @@ async function applyVim(): Promise<void> {
         text: 'Vim モードを読み込めませんでした',
         title: `Vim モードを読み込めませんでした: ${String(e)}`,
       });
+      vimNoticeShown = true;
+      syncVersion();
       return;
     } finally {
       vimLoading = false;

@@ -686,13 +686,19 @@ describe('Vim モード（実験。Q-036）', () => {
   it(':w は送っていない入力を今すぐ保存し、終了のあとは何もしない', async () => {
     const { c, backend } = await started('前');
     c.input('あと');
-    await c.saveNow();
+    expect(await c.saveNow()).toBe(true);
     expect(backend.saved).toEqual(['あと']);
     await c.saveNow();
     expect(backend.saved).toEqual(['あと']);
+    // 保存できなかったら false（:wq は隠さない）
+    backend.saveMemo = async () => {
+      throw new Error('書けない');
+    };
+    c.input('だめ');
+    expect(await c.saveNow()).toBe(false);
     await backend.emit('flush-request', { reason: 'quit' });
     c.input('終了のあと');
-    await c.saveNow();
+    expect(await c.saveNow()).toBe(false);
     expect(backend.saved.at(-1)).not.toBe('終了のあと');
   });
 });

@@ -175,6 +175,16 @@ function lastValue(options: readonly VimOption[], name: string): VimOption['valu
   return v;
 }
 
+/** set clipboard を順に当てる（"unnamed" はつなぐ、"" はつながない、"keep" は前のまま。core の vimrc.rs） */
+function clipboardOn(options: readonly VimOption[]): boolean {
+  let on = false;
+  for (const o of options) {
+    if (o.name !== 'clipboard' || o.value === 'keep') continue;
+    on = o.value === 'unnamed';
+  }
+  return on;
+}
+
 export function editorSettings(result: VimrcResult | null): VimEditorSettings {
   const options = result?.options ?? [];
   const num = (name: string) => {
@@ -194,7 +204,7 @@ export function editorSettings(result: VimrcResult | null): VimEditorSettings {
     tabSize: ts,
     indentUnit,
     textwidth: num('textwidth'),
-    clipboard: lastValue(options, 'clipboard') === 'unnamed',
+    clipboard: clipboardOn(options),
   };
 }
 

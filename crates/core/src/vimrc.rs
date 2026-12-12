@@ -406,6 +406,29 @@ fn find_option(name: &str) -> Option<(&'static str, OptKind)> {
         .map(|(full, _, kind)| (*full, *kind))
 }
 
+/// `set clipboard` の値: つなぐ・つながない・前のまま。
+pub const CLIPBOARD_ON: &str = "unnamed";
+pub const CLIPBOARD_OFF: &str = "";
+pub const CLIPBOARD_KEEP: &str = "keep";
+
+/// let の値の後ろの ` "…`（コメント）を除いて読む。Vim は値のあとのコメントを許す。
+fn let_value(raw: &str) -> Option<String> {
+    if let Some(v) = let_string(raw) {
+        return Some(v);
+    }
+    // 空白のあとの " から後ろをコメントとみなし、前から順に試す
+    let bytes: Vec<(usize, char)> = raw.char_indices().collect();
+    for w in bytes.windows(2) {
+        let ((_, a), (i, b)) = (w[0], w[1]);
+        if b == '"' && a.is_whitespace() {
+            if let Some(v) = let_string(&raw[..i]) {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
 /// `set` の 1 項目を読む。読めなければ理由を返す。
 fn set_item(item: &str) -> Result<(&'static str, OptionValue), String> {
     let unknown = || format!("知らない set の項目です: {item}");
@@ -425,17 +448,19 @@ fn set_item(item: &str) -> Result<(&'static str, OptionValue), String> {
                 .filter(|n| (min..=max).contains(n))
                 .map(|n| (full, OptionValue::Number(n)))
                 .ok_or_else(|| format!("{} の値は {min}〜{max} にしてください", full)),
-            OptKind::Clipboard if op != '-' => {
-                // unnamed か unnamedplus を含めば、OS のクリップボードとつなぐ（Q-036 の決定 6）
-                let on = value
+            OptKind::Clipboard => {
+                // unnamed か unnamedplus を含めば、OS のクリップボードとつなぐ（Q-036 の決定 6）。
+                // = は置き換え、+=・^= は足す、-= は除く（Vim と同じ）。変わらないときは keep
+                let has = value
                     .split(',')
                     .any(|v| v == "unnamed" || v == "unnamedplus");
-                Ok((
-                    full,
-                    OptionValue::Text(if on { "unnamed" } else { "" }.to_string()),
-                ))
+                let v = match (op, has) {
+                    (' ', true) | ('+' | '^', true) => CLIPBOARD_ON,
+                    (' ', false) | ('-', true) => CLIPBOARD_OFF,
+                    _ => CLIPBOARD_KEEP,
+                };
+                Ok((full, OptionValue::Text(v.to_string())))
             }
-            OptKind::Clipboard => Ok((full, OptionValue::Text(String::new()))),
             _ => Err(reason::SET_BAD_VALUE.to_string()),
         };
     }
@@ -600,7 +625,7 @@ pub fn parse(text: &str) -> VimrcResult {
                     continue;
                 }
             };
-            match let_string(value) {
+            match let_value(value) {
                 // 空の mapleader は、Vim と同じく既定の \\ にする
                 Some(v) if v.is_empty() => *target = DEFAULT_LEADER.to_string(),
                 Some(v) => *target = v,
@@ -705,6 +730,10 @@ mod tests {
         assert_eq!(lhs, ["\\a", ",w", "<Space>q"]);
         assert_eq!(r.leader, " ");
         assert!(r.skipped.is_empty());
+        // 値の後ろのコメントは除く
+        let r = parse("let mapleader = \",\"  \" カンマ\nnnoremap <Leader>w :w<CR>");
+        assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+        assert_eq!(r.mappings[0].lhs, ",w");
         let r = parse("let maplocalleader = '_'\nnnoremap <LocalLeader>x y");
         assert_eq!(r.mappings[0].lhs, "_x");
         // 空の mapleader は既定の \\ に戻す（<Leader>w が w を奪わない）
@@ -818,7 +847,7 @@ mod tests {
     #[test]
     fn set_options() {
         let r = parse(
-            "set ignorecase smartcase\nse ts=4 sw=2 et\nset noic tw=80\n:set clipboard=unnamedplus\nset clipboard^=unnamed,autoselect\nset clipboard=autoselect \" コメント\nset clipboard-=unnamed",
+            "set ignorecase smartcase\nse ts=4 sw=2 et\nset noic tw=80\n:set clipboard=unnamedplus\nset clipboard^=unnamed,autoselect\nset clipboard=autoselect \" コメント\nset clipboard-=unnamed\nset clipboard+=autoselect\nset clipboard-=autoselect",
         );
         let got: Vec<_> = r
             .options
@@ -839,6 +868,8 @@ mod tests {
                 (5, "clipboard", Text("unnamed".into())),
                 (6, "clipboard", Text(String::new())),
                 (7, "clipboard", Text(String::new())),
+                (8, "clipboard", Text("keep".into())),
+                (9, "clipboard", Text("keep".into())),
             ]
         );
         assert_eq!(r.skipped.len(), 1);

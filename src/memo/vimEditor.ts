@@ -70,6 +70,17 @@ function clearAll() {
   applied = [];
 }
 
+// 使っている間に打った :mapclear 系も、覚えている割り当てと合わせて外す
+Vim.defineEx('mapclear', 'mapc', () => clearAll());
+for (const [name, prefix, ctx] of [
+  ['nmapclear', 'nmapc', 'normal'],
+  ['vmapclear', 'vmapc', 'visual'],
+  ['imapclear', 'imapc', 'insert'],
+  ['omapclear', 'omapc', 'operatorPending'],
+] as const) {
+  Vim.defineEx(name, prefix, () => clearContext(ctx));
+}
+
 // 使っている間に打った :unmap も、足した割り当てだけを外す（既定のキーを外すと
 // @replit/codemirror-vim の表が崩れ、mapclear が既定のキーまで消すため）
 Vim.defineEx('unmap', 'unm', (_cm: unknown, params: { args?: string[] }) => {
@@ -109,16 +120,18 @@ const clip = {
   /** 最後にヤンクして OS に書いた文字（同じなら、行ごとのヤンクだったかを覚えておく） */
   written: '',
   linewise: false,
+  blockwise: false,
   patched: false,
 };
 
 /** Windows は OS のクリップボードの改行を CRLF にするので、比べる・貼る前に LF にそろえる */
 const lf = (t: string) => t.replace(/\r\n/g, '\n');
 
-function writeClipboard(text: string, linewise: boolean) {
+function writeClipboard(text: string, linewise: boolean, blockwise: boolean) {
   clip.text = lf(text);
   clip.written = lf(text);
   clip.linewise = linewise;
+  clip.blockwise = blockwise;
   void navigator.clipboard?.writeText(text).catch(() => undefined);
 }
 
@@ -141,30 +154,47 @@ function patchRegisters() {
   const rc = Vim.getVimGlobalState_().registerController as unknown as RegisterControllerLike;
   const origPush = rc.pushText.bind(rc);
   const origGet = rc.getRegister.bind(rc);
+  const unnamed = rc.unnamedRegister;
+  const origUnnamedSet = unnamed.setText.bind(unnamed);
+  /** 名前つきのレジスタ（"a など）へのヤンクの間は、OS のクリップボードに書かない */
+  let named = false;
   const clipRegister: RegisterLike = {
     get linewise() {
       return clip.text === clip.written && clip.linewise;
     },
-    blockwise: false,
-    setText(text = '', linewise = false) {
-      writeClipboard(text, linewise);
+    get blockwise() {
+      return clip.text === clip.written && clip.blockwise;
+    },
+    setText(text = '', linewise = false, blockwise = false) {
+      writeClipboard(text, linewise, blockwise);
     },
     pushText(text, linewise = false) {
-      writeClipboard(clip.text + (linewise ? '\n' : '') + text, linewise);
+      writeClipboard(clip.text + (linewise ? '\n' : '') + text, linewise, false);
     },
     clear() {
-      writeClipboard('', false);
+      writeClipboard('', false, false);
     },
     toString: () => clip.text,
   };
   rc.getRegister = (name) => (clip.on && (!name || name === '"') ? clipRegister : origGet(name));
+  // 名前のないレジスタに入る文字は、ヤンク・削除（pushText）もビジュアルモードの p で置き換えた文字も、
+  // 最後は unnamedRegister.setText を通る。ここで OS のクリップボードにも書く
+  unnamed.setText = (text = '', linewise = false, blockwise = false) => {
+    origUnnamedSet(text, linewise, blockwise);
+    if (clip.on && !named) writeClipboard(text, linewise, blockwise);
+  };
   rc.pushText = (name, operator, text, linewise, blockwise) => {
-    origPush(name, operator, text, linewise, blockwise);
-    if (clip.on && (!name || name === '"')) {
-      writeClipboard(rc.unnamedRegister.toString(), linewise === true);
+    named = !!name && name !== '"';
+    try {
+      origPush(name, operator, text, linewise, blockwise);
+    } finally {
+      named = false;
     }
   };
   window.addEventListener('focus', refreshClipboard);
+  // 本文の中のコピー・切り取り（挿入モードの Ctrl+C など）でも、OS のクリップボードを読み直す
+  document.addEventListener('copy', () => setTimeout(refreshClipboard, 0));
+  document.addEventListener('cut', () => setTimeout(refreshClipboard, 0));
 }
 
 function setClipboard(on: boolean) {

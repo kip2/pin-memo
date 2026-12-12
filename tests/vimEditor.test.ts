@@ -13,6 +13,11 @@ import {
   type VimEditorOptions,
 } from '../src/memo/vimEditor';
 
+// jsdom の Range には大きさを測る関数が無い（ビジュアル矩形などで CodeMirror が測る）。空の値で足す
+const rangeProto = Range.prototype as unknown as Record<string, unknown>;
+rangeProto.getClientRects ??= () => [];
+rangeProto.getBoundingClientRect ??= () => new DOMRect();
+
 interface Harness {
   editor: VimEditor;
   view: EditorView;
@@ -375,6 +380,56 @@ describe('Vim モードの本文', () => {
       await h.flush();
       h.keys('p');
       expect(h.editor.getText()).toBe('abc\nabc\ndef');
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('使っている間に打った :mapclear のあとの :unmap は、既定のキーを外さない', () => {
+    const h = harness('abc def');
+    h.editor.applyConfig(
+      cfg({
+        mappings: [{ line: 1, kind: 'map', context: null, lhs: 'w', rhs: 'b', noremap: true }],
+      }),
+    );
+    Vim.handleEx(getCM(h.view) as never, 'mapclear');
+    Vim.handleEx(getCM(h.view) as never, 'unmap w');
+    h.editor.applyConfig(cfg({}));
+    h.keys('w', 'x');
+    expect(h.editor.getText()).toBe('abc ef');
+  });
+
+  it('clipboard=unnamed: 矩形のヤンクは矩形で覚え、名前つきのレジスタは書かず、本文の中のコピーのあとは OS の中身を読み直す', async () => {
+    let os = '';
+    const clipboard = {
+      writeText: vi.fn(async (t: string) => {
+        os = t;
+      }),
+      readText: vi.fn(async () => os),
+    };
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+    try {
+      const h = harness('ab\ncd\nef');
+      h.editor.applyConfig(cfg({ options: [{ line: 1, name: 'clipboard', value: 'unnamed' }] }));
+      await h.flush();
+      // 矩形のヤンク（ビジュアル矩形の y と同じ呼び出し）は、矩形のまま覚える
+      const rc = Vim.getVimGlobalState_().registerController as unknown as {
+        pushText(n: string | undefined, op: string, t: string, l: boolean, b: boolean): void;
+        getRegister(n?: string): { blockwise: boolean; linewise: boolean; toString(): string };
+      };
+      rc.pushText(undefined, 'yank', 'a\nc', false, true);
+      expect(os).toBe('a\nc');
+      expect(rc.getRegister().blockwise).toBe(true);
+      // 名前つきのレジスタ（"a）へのヤンクは OS に書かない
+      rc.pushText('a', 'yank', 'named', false, false);
+      expect(os).toBe('a\nc');
+      // ほかの所でコピーされた（OS の中身が変わった）
+      os = 'XYZ';
+      document.dispatchEvent(new Event('copy'));
+      await h.flush();
+      await h.flush();
+      h.keys('g', 'g', '0', 'P');
+      expect(h.editor.getText()).toBe('XYZab\ncd\nef');
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard');
     }

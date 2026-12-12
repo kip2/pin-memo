@@ -572,7 +572,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | `crelt` | 1.0.7 | 2026-06-27 | MIT | 1 KB / 0.5 KB | 間接 |
 | `@marijn/find-cluster-break` | 1.0.4 | 2026-08-21 | MIT | 小さい | 間接 |
 
-- 実際にビルドした大きさは、遅れて読むかたまり（`dist/assets/vimEditor-*.js`）で 403 KB（gzip 130 KB）。メモ画面の最初の JS は 27.2 KB（gzip 11.5 KB。足す前は 20.5 KB・gzip 8.6 KB）。
+- 実際にビルドした大きさは、遅れて読むかたまり（`dist/assets/vimEditor-*.js`）で 405 KB（gzip 131 KB）。メモ画面の最初の JS は 27.5 KB（gzip 11.6 KB。足す前は 20.5 KB・gzip 8.6 KB）。
 - 著作権者は、CodeMirror と Lezer の各パッケージが Marijn Haverbeke ほか、`@replit/codemirror-vim(-core)` も同じ MIT の本文（CodeMirror の Vim のキーの割り当てから来ている）。
 - `THIRD_PARTY_LICENSES.md` の npm の部を作り直した（依存を変えたら `bash scripts/gen-third-party-licenses.sh` で作り直す）。
 - 基本設計 11 章の「画面の依存は `@tauri-apps/api` だけにする」は、Vim モードのかたまりだけの例外にした（メモ画面の最初に読むかたまりには入れない）。
@@ -593,7 +593,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 - **読み込みに失敗したら**、textarea のままにし、ステータスバーに「Vim モードを読み込めませんでした」と出す。
 - **カーソル**: ノーマルモードで始まる。引き継いだカーソルが行末（最後の文字の後ろ）なら、最後の文字の上に置く（Vim と同じ。`normalCursor`）。
 - **モードの表示**: `vim-mode-change` の知らせから、ステータスバーの保存の状態の左に `NORMAL` などの札を出す。コマンド行（`:`・`/`）は CodeMirror の下の小さな枠に出る。
-- **ex コマンド**: `Vim.defineEx` で `write`（`w`。今すぐ保存 `controller.saveNow()`）・`quit`（`q`。メモを隠す）・`wq`・`xit`（`x`。保存してから隠す）を足した。
+- **ex コマンド**: `Vim.defineEx` で `write`（`w`。今すぐ保存 `controller.saveNow()`）・`quit`（`q`。メモを隠す）・`wq`・`xit`（`x`。保存できたときだけ隠す。保存できなければ隠さず、知らせが見える）を足した。使っている間に打った `:mapclear` 系・`:unmap` も、覚えている割り当てと合わせて扱うように差し替えた（Vim の既定のキーは外さない）。
 - **編集できないとき**（読み込めなかった・終了の保存のあと）は、`EditorState.readOnly` を真にし、挿入モードでも contenteditable にしない。
 - **メモの中のキー**: `main.ts` の `keydown` の待ち受けは今のまま。Vim が処理したキーは `@replit/codemirror-vim` が止めるので届かない。届いたキーでも、ぶつかっている操作（`controller.vimOwns`）で、Vim の本文が読み込まれていて本文の中で押されたときは、メモの操作をせず Vim に任せる（歯車などの上・読み込みの途中・読み込めなかったときは、今までどおりメモの操作をする）。ぶつかっていないキー（`Ctrl+=` など）は今までどおり効く。
 - **日付・時刻の入力**: `insertText` は `pinMemoChange.of('insert')` の印を付けた変更で入れる（どのモードでも入り、元に戻せ、保存の要求が出る）。
@@ -620,7 +620,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 |---|---|
 | 空の行、`"` で始まる行 | 読まずに通す（飛ばした行に数えない） |
 | `let mapleader = ","`・`let g:mapleader = '\\'`・`let mapleader = "\<Space>"` | 以降の `<Leader>` をその文字に置き換える（Vim と同じく、その行より後の割り当てだけ）。既定は `\`。空の値は既定に戻す（Vim と同じ）。空白は `<Space>` にする |
-| `let maplocalleader = …` | 以降の `<LocalLeader>` を置き換える |
+| `let maplocalleader = …` | 以降の `<LocalLeader>` を置き換える。どちらも値の後ろの ` "…`（コメント）は除く |
 | ほかの `let`、値が `'…'`・`"…"` でない `let` | 飛ばす |
 | `map` 系・`noremap` 系（略し方も。`nn`・`ino` など） | 下の表のモードに割り当てる。`noremap` 系は `noremap: true` |
 | `unmap` 系（`nunmap`・`iu` など） | その vimrc で前の行に同じモードで足した割り当て（いちばん新しいもの）を外す。合うものが無い（Vim の既定のキーなど）行は飛ばす |
@@ -645,11 +645,11 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | `tabstop` / `ts`（1〜32） | CodeMirror の `tabSize` |
 | `shiftwidth` / `sw`（0〜32。0 は tabstop と同じ）、`expandtab` / `et` | 字下げの単位（`indentUnit`）。noexpandtab ならタブ、そうでなければ空白 |
 | `textwidth` / `tw`（0〜1000） | `gq` で折り返す幅（`Vim.setOption('textwidth')`） |
-| `clipboard` / `cb` | 値に `unnamed` か `unnamedplus` を含めば、名前のないレジスタ（`"`）を OS のクリップボードにつなぐ（Q-036 の決定 6）。`-=` やほかの値はつながない |
+| `clipboard` / `cb` | 値に `unnamed` か `unnamedplus` を含めば、名前のないレジスタ（`"`）を OS のクリップボードにつなぐ（Q-036 の決定 6）。Vim と同じく `=` は置き換え（含まなければつながない）、`+=`・`^=` は足す（含まなければ前のまま）、`-=` は除く（`unnamed` を除けばつながない）。core は `unnamed`・空・`keep`（前のまま）を返す |
 | `ignorecase` / `ic`、`smartcase` / `scs` | 読む（`@replit/codemirror-vim` の検索はいつもこの動き）。`noignorecase`・`nosmartcase` は効かないので飛ばす |
 | ほか（`number`・`wrap`・`hlsearch`・`nocompatible` など） | 飛ばす（「知らない set の項目です」） |
 
-クリップボードは、`@replit/codemirror-vim` のレジスタの管理（`registerController`）の `pushText`・`getRegister` に 1 度だけ差し込み、つないでいる間だけ、名前のないレジスタへのヤンク・削除を `navigator.clipboard.writeText` で書き、`p` は OS のクリップボードの文字を貼る。Windows は改行を CRLF にするので、読んだ文字は LF にそろえてから比べる（自分で書いた文字なら、行ごとのヤンクだったことを覚えておく）。貼り付けは同期で行われるので、OS のクリップボードはウィンドウにフォーカスが来たときと、つないだときに先に読んでおく（`readText`）。
+クリップボードは、`@replit/codemirror-vim` のレジスタの管理（`registerController`）の `pushText`・`getRegister` に 1 度だけ差し込み、つないでいる間だけ、名前のないレジスタへのヤンク・削除を `navigator.clipboard.writeText` で書き、`p` は OS のクリップボードの文字を貼る。Windows は改行を CRLF にするので、読んだ文字は LF にそろえてから比べる（自分で書いた文字なら、行ごと・矩形のヤンクだったことを覚えておく）。名前のないレジスタに入る文字は、ヤンク・削除もビジュアルモードの `p` で置き換えた文字も `unnamedRegister.setText` を通るので、そこで書く（名前つきのレジスタ `"a` などへのヤンクは書かない）。OS のクリップボードは、ウィンドウにフォーカスが来たときと、本文の中でコピー・切り取りをしたときにも読み直す。貼り付けは同期で行われるので、OS のクリップボードはウィンドウにフォーカスが来たときと、つないだときに先に読んでおく（`readText`）。
 
 結果の形（`VimrcResult`、JSON でも同じ形）:
 

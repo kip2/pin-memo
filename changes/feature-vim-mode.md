@@ -4,4 +4,4 @@
 - 2026-12-12: （実験）vimrc の書き方のファイル（既定は設定フォルダの `vimrc`。設定画面で選び直せ、「読み直す」がある）から、map 系・unmap 系・mapclear 系・`let mapleader`・一部の `set`（tabstop・shiftwidth・expandtab・textwidth・clipboard など）を読むようにした。読めない行は飛ばし、ステータスバーと設定画面で何行目をなぜ飛ばしたかを知らせる。`set clipboard=unnamed`（か unnamedplus）のときだけ、ヤンク・削除・貼り付けを OS のクリップボードとつなぐ（Q-036）。
 - 2026-12-12: （実験）Vim モードの挿入以外のモードでは、本文を入力できる欄にせず、打った文字・日本語入力（IME）の文字・貼り付け・ドロップを本文に入れないようにした。IME を入れたままでも Vim のキーが効く（Q-036）。
 - 2026-12-12: （実験）Vim のキーとメモの中のショートカットがぶつかったら Vim を優先し、ステータスバーに赤く、設定画面とショートカットキーのウィンドウにも知らせるようにした（自動ではキーを変えない）（Q-036）。
-- 2026-12-12: 依存に `@replit/codemirror-vim` 6.4.0 と CodeMirror 6（`@codemirror/view` 6.44.2・`state`・`commands`・`language`・`search`）を足した（間接の依存を含めて 15 個。すべて MIT）。`THIRD_PARTY_LICENSES.md` を作り直した。Vim を切っているときのメモ画面の JS は 20.5 KB → 27.2 KB、遅れて読む Vim の部分は 403 KB（gzip 130 KB）（Q-036）。
+- 2026-12-12: 依存に `@replit/codemirror-vim` 6.4.0 と CodeMirror 6（`@codemirror/view` 6.44.2・`state`・`commands`・`language`・`search`）を足した（間接の依存を含めて 15 個。すべて MIT）。`THIRD_PARTY_LICENSES.md` を作り直した。Vim を切っているときのメモ画面の JS は 20.5 KB → 27.5 KB、遅れて読む Vim の部分は 405 KB（gzip 131 KB）（Q-036）。
