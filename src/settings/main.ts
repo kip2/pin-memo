@@ -436,13 +436,14 @@ function renderVim(cfg: VimConfig) {
   );
 }
 
+/** vim-config-changed を受けたか（起動のときに取った古い状態で上書きしないため） */
+let vimEventSeen = false;
+
 async function vimAction(run: () => Promise<VimConfig | null>, done: string) {
   try {
+    // 描き直しは vim-config-changed で行う（ほかの変更と前後しても、新しい方が残る）
     const cfg = await run();
-    if (cfg !== null) {
-      renderVim(cfg);
-      status.textContent = done;
-    }
+    if (cfg !== null) status.textContent = done;
   } catch (e) {
     status.textContent = `vimrc を変えられませんでした: ${String(e)}`;
   }
@@ -520,7 +521,10 @@ void startSettingsWindow({
     await Promise.all([
       backend.on('settings-changed', (s) => render(sync.receive(s))),
       backend.on('hotkey-status', (s) => showHotkeyRegistered(s.registered)),
-      backend.on('vim-config-changed', renderVim),
+      backend.on('vim-config-changed', (cfg) => {
+        vimEventSeen = true;
+        renderVim(cfg);
+      }),
     ]);
     const [settings, hk, vim] = await Promise.all([
       backend.getSettings(),
@@ -529,7 +533,7 @@ void startSettingsWindow({
     ]);
     render(sync.receive(settings));
     showHotkeyRegistered(hk.registered);
-    renderVim(vim);
+    if (!vimEventSeen) renderVim(vim);
   },
   reveal() {
     // 描画後の値でスタイルを計算させてから、アニメーションを止める印を外す

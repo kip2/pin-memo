@@ -115,6 +115,7 @@ pub mod reason {
     pub const LET_VALUE: &str = "let の値は '…' か \"…\" で書いてください";
     pub const SET_EMPTY: &str = "set の項目がありません";
     pub const SET_BAD_VALUE: &str = "set の値が読めません";
+    pub const UNKNOWN_KEY: &str = "pin-memo の Vim では読めないキーの名前があります";
     pub const UNMAP_OTHER_MODE: &str =
         "このキーは別のモードで割り当てています（割り当てたときと同じモードの unmap 系で外してください）";
     pub const UNMAP_DEFAULT: &str =
@@ -294,6 +295,7 @@ fn special_name(name: &str) -> Option<&'static str> {
         "pageup" => "PageUp",
         "pagedown" => "PageDown",
         "ins" | "insert" => "Ins",
+        "bslash" => "\\",
         _ => return None,
     })
 }
@@ -392,6 +394,28 @@ pub fn normalize_keys(s: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// そろえられなかったキーの名前（`<Help>`・`<kPlus>`・`<Plug>` など）を探す。押しても
+/// codemirror-vim はその名前を作らないので、その割り当ては効かない（飛ばして知らせる）。
+fn unknown_key_name(s: &str) -> Option<String> {
+    let mut rest = s;
+    while let Some(start) = rest.find('<') {
+        let after = &rest[start + 1..];
+        let end = after.find('>')?;
+        let inner = &after[..end];
+        let looks_like_key = inner
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+            && inner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && inner.chars().count() > 1;
+        if looks_like_key && normalize_key(inner).is_none() {
+            return Some(format!("<{inner}>"));
+        }
+        rest = after;
+    }
+    None
 }
 
 /// mapleader の値を割り当ての書き方にする（空白は `<Space>`）。
@@ -665,13 +689,18 @@ pub fn parse(text: &str) -> VimrcResult {
                         )))
                     };
                     let lhs = fix(lhs);
+                    let rhs = fix(rhs);
+                    if let Some(name) = unknown_key_name(&lhs).or_else(|| unknown_key_name(&rhs)) {
+                        skip(&format!("{}: {name}", reason::UNKNOWN_KEY));
+                        continue;
+                    }
                     user_maps.push((lhs.clone(), context));
                     r.mappings.push(Mapping {
                         line,
                         kind: MapKind::Map,
                         context,
                         lhs,
-                        rhs: fix(rhs),
+                        rhs,
                         noremap,
                     });
                 }
@@ -982,6 +1011,7 @@ mod tests {
         assert_eq!(n("<C-;>"), "<C-;>");
         assert_eq!(n("<lt>"), "<");
         assert_eq!(n("<pageup>"), "<PageUp>");
+        assert_eq!(n("<Bslash>"), "\\");
         assert_eq!(n("<C-r><register>"), "<C-r><register>");
         assert_eq!(n("<Plug>(foo)"), "<Plug>(foo)");
         assert_eq!(n("<gv"), "<gv");
@@ -994,6 +1024,21 @@ mod tests {
         assert_eq!(r.mappings[0].rhs, "<C-d>");
         let r = parse("nnoremap <c-h> x\nnunmap <C-H>");
         assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+        // 読めないキーの名前がある割り当ては飛ばす（押しても効かないため）
+        let r = parse("nnoremap <Help> x\nnmap <leader>s <Plug>(foo)\nnnoremap <Bslash> :noh<CR>\nnnoremap x :s/<a>/b/<CR>");
+        let reasons: Vec<_> = r
+            .skipped
+            .iter()
+            .map(|s| (s.line, s.reason.clone()))
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                (1, format!("{}: <Help>", reason::UNKNOWN_KEY)),
+                (2, format!("{}: <Plug>", reason::UNKNOWN_KEY)),
+            ]
+        );
+        assert_eq!(r.mappings[0].lhs, "\\");
     }
 
     #[test]

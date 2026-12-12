@@ -348,7 +348,8 @@ describe('Vim モードの本文', () => {
       }),
     );
     Vim.handleEx(getCM(h.view) as never, 'unmap Q');
-    Vim.handleEx(getCM(h.view) as never, 'unmap w');
+    // 既定のキーは外さず、「No such mapping」で知らせる（組み込みの :unmap と同じく例外）
+    expect(() => Vim.handleEx(getCM(h.view) as never, 'unmap w')).toThrow(/No such mapping/);
     h.keys('Q');
     expect(h.editor.getText()).toBe('abc def');
     h.keys('w', 'x');
@@ -393,7 +394,7 @@ describe('Vim モードの本文', () => {
       }),
     );
     Vim.handleEx(getCM(h.view) as never, 'mapclear');
-    Vim.handleEx(getCM(h.view) as never, 'unmap w');
+    expect(() => Vim.handleEx(getCM(h.view) as never, 'unmap w')).toThrow(/No such mapping/);
     h.editor.applyConfig(cfg({}));
     h.keys('w', 'x');
     expect(h.editor.getText()).toBe('abc ef');
@@ -430,6 +431,53 @@ describe('Vim モードの本文', () => {
       await h.flush();
       h.keys('g', 'g', '0', 'P');
       expect(h.editor.getText()).toBe('XYZab\ncd\nef');
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('挿入モードの Tab は字下げの文字を入れる（ノーマルモードでは何もしない）', async () => {
+    const h = harness('abc');
+    const tab = () =>
+      h.view.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }),
+      );
+    tab();
+    expect(h.editor.getText()).toBe('abc');
+    h.keys('I');
+    await h.flush();
+    tab();
+    expect(h.editor.getText()).toBe('\tabc');
+    h.keys('<Esc>');
+    h.editor.applyConfig(
+      cfg({
+        options: [
+          { line: 1, name: 'shiftwidth', value: 4 },
+          { line: 1, name: 'expandtab', value: true },
+        ],
+      }),
+    );
+    h.keys('I');
+    await h.flush();
+    tab();
+    expect(h.editor.getText()).toBe('\t    abc');
+  });
+
+  it('clipboard=unnamed: OS の中身を読んでいる間にヤンクしたら、読んだ古い中身は捨てる', async () => {
+    let release: (t: string) => void = () => {};
+    const clipboard = {
+      writeText: vi.fn(async () => undefined),
+      readText: vi.fn(() => new Promise<string>((r) => (release = r))),
+    };
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+    try {
+      const h = harness('abc\ndef');
+      h.editor.applyConfig(cfg({ options: [{ line: 1, name: 'clipboard', value: 'unnamed' }] }));
+      h.keys('y', 'y');
+      release('old');
+      await h.flush();
+      h.keys('G', 'p');
+      expect(h.editor.getText()).toBe('abc\ndef\nabc');
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard');
     }

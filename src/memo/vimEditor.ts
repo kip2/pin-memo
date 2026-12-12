@@ -10,7 +10,7 @@
 import { history } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state';
-import { drawSelection, EditorView } from '@codemirror/view';
+import { drawSelection, EditorView, keymap } from '@codemirror/view';
 import { getCM, Vim, vim } from '@replit/codemirror-vim';
 import type { BodyEditor } from '../lib/bodyEditor';
 import { editorSettings, type VimConfig, vimCalls, vimModeLabel } from '../lib/vimConfig';
@@ -87,7 +87,9 @@ Vim.defineEx('unmap', 'unm', (_cm: unknown, params: { args?: string[] }) => {
   const lhs = params.args?.[0];
   if (lhs === undefined) return;
   const i = applied.map((a) => a.lhs === lhs && a.ctx === undefined).lastIndexOf(true);
-  if (i < 0) return;
+  // vimrc の割り当てのほか（使っている間に :map で足したもの・既定のキー）は外さない
+  if (i < 0)
+    throw new Error(`No such mapping: ${lhs}（:unmap で外せるのは vimrc の割り当てだけです）`);
   Vim.unmap(lhs, undefined as unknown as string);
   applied.splice(i, 1);
 });
@@ -122,12 +124,15 @@ const clip = {
   linewise: false,
   blockwise: false,
   patched: false,
+  /** 書いた回数（読み取りの途中でヤンクしたら、読み取りの結果を捨てる） */
+  writes: 0,
 };
 
 /** Windows は OS のクリップボードの改行を CRLF にするので、比べる・貼る前に LF にそろえる */
 const lf = (t: string) => t.replace(/\r\n/g, '\n');
 
 function writeClipboard(text: string, linewise: boolean, blockwise: boolean) {
+  clip.writes++;
   clip.text = lf(text);
   clip.written = lf(text);
   clip.linewise = linewise;
@@ -138,9 +143,12 @@ function writeClipboard(text: string, linewise: boolean, blockwise: boolean) {
 /** OS のクリップボードを読んでおく（貼り付けは同期で行われるので、先に読む。フォーカスのたびに） */
 function refreshClipboard() {
   if (!clip.on) return;
+  const writes = clip.writes;
   void navigator.clipboard
     ?.readText()
     .then((t) => {
+      // 読んでいる間にヤンクしていれば、読んだのは古い中身なので捨てる
+      if (clip.writes !== writes) return;
       const n = lf(t);
       if (n !== clip.written) clip.text = n;
     })
@@ -274,6 +282,8 @@ export function createVimEditor(opts: VimEditorOptions): VimEditor {
   let readOnly = false;
   let composing = false;
   let editableNow = false;
+  /** 挿入モードの Tab で入れる文字（set の expandtab・shiftwidth・tabstop から。無ければタブ） */
+  let tabText = '\t';
 
   const view = new EditorView({
     parent: opts.parent,
@@ -292,6 +302,22 @@ export function createVimEditor(opts: VimEditorOptions): VimEditor {
         // contenteditable でなくてもフォーカスを持ち、キーを受けられるようにする
         EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': 'メモ' }),
         readOnlyComp.of(EditorState.readOnly.of(false)),
+        // 挿入モードの Tab は字下げの文字を入れる（入れないとフォーカスが本文の外へ出る）
+        Prec.high(
+          keymap.of([
+            {
+              key: 'Tab',
+              run(v) {
+                if (!insert || readOnly) return false;
+                v.dispatch(v.state.replaceSelection(tabText), {
+                  userEvent: 'input.type',
+                  scrollIntoView: true,
+                });
+                return true;
+              },
+            },
+          ]),
+        ),
         settingsComp.of([]),
         inputGuard({ insertMode: () => insert, composing: () => composing }),
         EditorView.domEventHandlers({
@@ -391,6 +417,7 @@ export function createVimEditor(opts: VimEditorOptions): VimEditor {
         }
       }
       const es = editorSettings(cfg.result);
+      tabText = es.indentUnit ?? '\t';
       view.dispatch({
         effects: settingsComp.reconfigure([
           es.tabSize === null ? [] : EditorState.tabSize.of(es.tabSize),

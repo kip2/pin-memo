@@ -134,6 +134,9 @@ function render(s: Settings) {
   for (const r of rows) if (r !== capturing) showKeys(r);
 }
 
+/** vim-config-changed を受けたか（起動のときに取った古い状態で上書きしないため） */
+let vimEventSeen = false;
+
 /** Vim モードで Vim のキーとぶつかっている行に印を付ける（F-023。切っていれば外す） */
 function renderVim(cfg: VimConfig) {
   const owned = vimOwnedActions(cfg) as ReadonlySet<string>;
@@ -282,7 +285,10 @@ void startHiddenWindow({
     await Promise.all([
       backend.on('settings-changed', render),
       backend.on('hotkey-status', (s) => showHotkeyRegistered(s.registered)),
-      backend.on('vim-config-changed', renderVim),
+      backend.on('vim-config-changed', (cfg) => {
+        vimEventSeen = true;
+        renderVim(cfg);
+      }),
     ]);
     const [settings, hk, vim] = await Promise.all([
       backend.getSettings(),
@@ -291,7 +297,8 @@ void startHiddenWindow({
     ]);
     render(settings);
     showHotkeyRegistered(hk.registered);
-    renderVim(vim);
+    // 取っている間に知らせが届いていれば、そちらが新しい
+    if (!vimEventSeen) renderVim(vim);
   },
   reveal() {
     void document.body.offsetHeight;

@@ -596,6 +596,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 - **ex コマンド**: `Vim.defineEx` で `write`（`w`。今の本文を必ず送って保存し、その保存の結果を待つ `controller.saveNow()`。前に失敗した保存のやり直しにもなる）・`quit`（`q`。メモを隠す）・`wq`・`xit`（`x`。保存できたときだけ隠す。保存できなければ隠さず、知らせが見える）を足した。使っている間に打った `:mapclear` 系・`:unmap` も、覚えている割り当てと合わせて扱うように差し替えた（Vim の既定のキーは外さない）。
 - **編集できないとき**（読み込めなかった・終了の保存のあと）は、`EditorState.readOnly` を真にし、挿入モードでも contenteditable にしない。
 - **メモの中のキー**: `main.ts` の `keydown` の待ち受けは今のまま。Vim が処理したキーは `@replit/codemirror-vim` が止めるので届かない。届いたキーでも、ぶつかっている操作（`controller.vimOwns`）で、Vim の本文が読み込まれていて本文の中で押されたときは、メモの操作をせず Vim に任せる（歯車などの上・読み込みの途中・読み込めなかったときは、今までどおりメモの操作をする）。ぶつかっていないキー（`Ctrl+=` など）は今までどおり効く。
+- **挿入モードの Tab**: 字下げの文字を入れる（`set` の expandtab・shiftwidth・tabstop から決めた `indentUnit`。無ければタブ）。入れないと、フォーカスが本文の外へ出るため。
 - **日付・時刻の入力**: `insertText` は `pinMemoChange.of('insert')` の印を付けた変更で入れる（どのモードでも入り、元に戻せ、保存の要求が出る）。
 
 ### 9.3 vimrc の置き場所と読み込み方
@@ -609,7 +610,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | 3 | 1 と 2 の両方 | どちらでも使える | どちらが効いているか分かりにくい |
 
 - 読む時: Vim モードを入れたとき、起動して画面が `vim_config` を求めたとき（入れているときだけ）、`vimrcPath` を変えたとき、設定画面の「読み直す」を押したとき。ファイルの見張りはしない（常駐の仕事を増やさないため）。読んだ結果は接続層が覚え（`AppState.vim`）、パスが同じなら読み直さない。
-- 読むのは接続層（`src-tauri/src/vim.rs` の `read_vimrc`）。ファイルを読むことがあるコマンドは async にし、同期のコマンド（`update_settings`・`set_shortcut`）からの知らせは別のスレッドで作る（OneDrive の上の遅いファイルでもメインスレッドを止めない）。知らせには世代を付け、作っている間に新しい知らせが始まっていれば古い状態は出さない。Vim モードを切ったら OS のクリップボードも読まない。大きさは 256 KB まで（超えたら読まずに理由を返す）。UTF-8 として読み、読めない文字は置き換える。ファイルが無ければ「結果なし・知らせなし」。読めなかった（権限・フォルダなど）ときは理由を返す。
+- 読むのは接続層（`src-tauri/src/vim.rs` の `read_vimrc`）。ファイルを読むことがあるコマンドは async にし、同期のコマンド（`update_settings`・`set_shortcut`）からの知らせは別のスレッドで作る（OneDrive の上の遅いファイルでもメインスレッドを止めない）。知らせには世代を付け、比べることと知らせることを 1 つの鍵の中で行い、作っている間に新しい知らせが始まっていれば古い状態は出さない。設定画面とショートカットキーのウィンドウは、起動のときに取った状態より先に知らせが届いていれば、取った方を描かない。Vim モードを切ったら OS のクリップボードも読まない。大きさは 256 KB まで（超えたら読まずに理由を返す）。UTF-8 として読み、読めない文字は置き換える。ファイルが無ければ「結果なし・知らせなし」。読めなかった（権限・フォルダなど）ときは理由を返す。
 - 解釈は core（`vimrc::parse(text) -> VimrcResult`）。ぶつかりは core（`vim_keys::conflicts`）。
 
 ### 9.4 vimrc の読み方（`crates/core/src/vimrc.rs`）
@@ -638,7 +639,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | `smap`・`cmap`・`lmap`・`tmap` 系 | 飛ばす（「pin-memo にはそのモードがありません」） |
 
 - 割り当ての引数: `<silent>`・`<nowait>`・`<unique>`・`<buffer>`・`<special>` は読んで捨てる。`<expr>`・`<script>` がある行は飛ばす。引数は大文字・小文字を問わず、間に空白が無くてもよい（`<silent><expr>`。Vim と同じ）。
-- 左辺・右辺の `<…>` の書き方は、`@replit/codemirror-vim` がキーの押し下げから作る名前にそろえる（`normalize_keys`。修飾キーは `C-`・`A-`・`M-`（Win）・`S-` の順、文字は `S-` が無ければ小文字、`<cr>` → `<CR>`、`<space>` → `<Space>` など）。Vim は `<C-J>` と `<c-j>` を同じに読むが、codemirror-vim は文字列をそのまま比べるため。知らない `<…>`（`<Plug>` など）はそのまま残す。左辺・右辺の `<Leader>`・`<LocalLeader>`（大文字・小文字を問わない）は置き換える。`\|` と `<Bar>` は `|` にして Vim に渡す。そのままの `|`（コマンドの区切り）がある行は飛ばす。`:` で始まる左辺（ex コマンドの割り当て）も飛ばす。左辺・右辺が無い行は飛ばす。
+- 左辺・右辺の `<…>` の書き方は、`@replit/codemirror-vim` がキーの押し下げから作る名前にそろえる（`normalize_keys`。修飾キーは `C-`・`A-`・`M-`（Win）・`S-` の順、文字は `S-` が無ければ小文字、`<cr>` → `<CR>`、`<space>` → `<Space>` など）。Vim は `<C-J>` と `<c-j>` を同じに読むが、codemirror-vim は文字列をそのまま比べるため。`<Bslash>` は `\` にする。英字で始まる知らない `<…>`（`<Help>`・`<Plug>` など）がある割り当ては、押しても効かないので飛ばして知らせる（`<a>` のような 1 文字や記号を含むものは、文字としてそのまま残す）。左辺・右辺の `<Leader>`・`<LocalLeader>`（大文字・小文字を問わない）は置き換える。`\|` と `<Bar>` は `|` にして Vim に渡す。そのままの `|`（コマンドの区切り）がある行は飛ばす。`:` で始まる左辺（ex コマンドの割り当て）も飛ばす。左辺・右辺が無い行は飛ばす。
 
 | set の項目 | 効き方 |
 |---|---|
@@ -649,7 +650,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | `ignorecase` / `ic`、`smartcase` / `scs` | 読む（`@replit/codemirror-vim` の検索はいつもこの動き）。`noignorecase`・`nosmartcase` は効かないので飛ばす |
 | ほか（`number`・`wrap`・`hlsearch`・`nocompatible` など） | 飛ばす（「知らない set の項目です」） |
 
-クリップボードは、`@replit/codemirror-vim` のレジスタの管理（`registerController`）の `pushText`・`getRegister` に 1 度だけ差し込み、つないでいる間だけ、名前のないレジスタへのヤンク・削除を `navigator.clipboard.writeText` で書き、`p` は OS のクリップボードの文字を貼る。Windows は改行を CRLF にするので、読んだ文字は LF にそろえてから比べる（自分で書いた文字なら、行ごと・矩形のヤンクだったことを覚えておく）。名前のないレジスタに入る文字は、ヤンク・削除もビジュアルモードの `p` で置き換えた文字も `unnamedRegister.setText` を通るので、そこで書く（名前つきのレジスタ `"a` などへのヤンクは書かない）。OS のクリップボードは、ウィンドウにフォーカスが来たときと、本文の中でコピー・切り取りをしたときにも読み直す。貼り付けは同期で行われるので、OS のクリップボードはウィンドウにフォーカスが来たときと、つないだときに先に読んでおく（`readText`）。
+クリップボードは、`@replit/codemirror-vim` のレジスタの管理（`registerController`）の `pushText`・`getRegister` に 1 度だけ差し込み、つないでいる間だけ、名前のないレジスタへのヤンク・削除を `navigator.clipboard.writeText` で書き、`p` は OS のクリップボードの文字を貼る。Windows は改行を CRLF にするので、読んだ文字は LF にそろえてから比べる（自分で書いた文字なら、行ごと・矩形のヤンクだったことを覚えておく）。名前のないレジスタに入る文字は、ヤンク・削除もビジュアルモードの `p` で置き換えた文字も `unnamedRegister.setText` を通るので、そこで書く（名前つきのレジスタ `"a` などへのヤンクは書かない）。OS のクリップボードは、ウィンドウにフォーカスが来たときと、本文の中でコピー・切り取りをしたときにも読み直す。読んでいる間にヤンクしたら、読んだ古い中身は捨てる。貼り付けは同期で行われるので、OS のクリップボードはウィンドウにフォーカスが来たときと、つないだときに先に読んでおく（`readText`）。
 
 結果の形（`VimrcResult`、JSON でも同じ形）:
 

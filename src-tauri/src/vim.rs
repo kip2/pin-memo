@@ -5,7 +5,7 @@
 //! ファイルを選び直したとき・「読み直す」を押したときだけ（常駐の仕事を増やさない）。
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use pin_memo_core::settings::Settings;
 use pin_memo_core::vim_keys::{self, Conflict};
@@ -124,19 +124,26 @@ pub fn config(state: &AppState, reread: bool) -> VimConfig {
     }
 }
 
-/// 知らせの世代。別のスレッドで作った古い状態を、新しい状態のあとに知らせないため
-static NOTIFY_GEN: AtomicU64 = AtomicU64::new(0);
+/// 知らせの世代。別のスレッドで作った古い状態を、新しい状態のあとに知らせないため。
+/// 比べることと知らせることを、この鍵の中で続けて行う
+static NOTIFY_GEN: Mutex<u64> = Mutex::new(0);
 
 /// 状態を作り直して `vim-config-changed` で知らせる。作り直している間に新しい知らせが
 /// 始まっていれば、古い状態は知らせない（入れた・切ったを続けて行ったときに順が入れ替わらない）。
 /// 作った状態を返す。
 pub fn notify<R: Runtime>(app: &AppHandle<R>, reread: bool) -> VimConfig {
-    let gen = NOTIFY_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let gen = {
+        let mut g = lock(&NOTIFY_GEN);
+        *g += 1;
+        *g
+    };
     let state = app.state::<AppState>();
     let cfg = config(&state, reread);
-    if NOTIFY_GEN.load(Ordering::SeqCst) == gen {
+    let g = lock(&NOTIFY_GEN);
+    if *g == gen {
         let _ = app.emit("vim-config-changed", &cfg);
     }
+    drop(g);
     cfg
 }
 
