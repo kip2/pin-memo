@@ -595,7 +595,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 - **モードの表示**: `vim-mode-change` の知らせから、ステータスバーの保存の状態の左に `NORMAL` などの札を出す。コマンド行（`:`・`/`）は CodeMirror の下の小さな枠に出る。
 - **ex コマンド**: `Vim.defineEx` で `write`（`w`。今すぐ保存 `controller.saveNow()`）・`quit`（`q`。メモを隠す）・`wq`・`xit`（`x`。保存してから隠す）を足した。
 - **編集できないとき**（読み込めなかった・終了の保存のあと）は、`EditorState.readOnly` を真にし、挿入モードでも contenteditable にしない。
-- **メモの中のキー**: `main.ts` の `keydown` の待ち受けは今のまま。Vim が処理したキーは `@replit/codemirror-vim` が止めるので届かない。届いたキーでも、ぶつかっている操作（`controller.vimOwns`）ならメモの操作をせず、Vim に任せる。ぶつかっていないキー（`Ctrl+=` など）は今までどおり効く。
+- **メモの中のキー**: `main.ts` の `keydown` の待ち受けは今のまま。Vim が処理したキーは `@replit/codemirror-vim` が止めるので届かない。届いたキーでも、ぶつかっている操作（`controller.vimOwns`）で、Vim の本文が読み込まれていて本文の中で押されたときは、メモの操作をせず Vim に任せる（歯車などの上・読み込みの途中・読み込めなかったときは、今までどおりメモの操作をする）。ぶつかっていないキー（`Ctrl+=` など）は今までどおり効く。
 - **日付・時刻の入力**: `insertText` は `pinMemoChange.of('insert')` の印を付けた変更で入れる（どのモードでも入り、元に戻せ、保存の要求が出る）。
 
 ### 9.3 vimrc の置き場所と読み込み方
@@ -623,7 +623,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | `let maplocalleader = …` | 以降の `<LocalLeader>` を置き換える |
 | ほかの `let`、値が `'…'`・`"…"` でない `let` | 飛ばす |
 | `map` 系・`noremap` 系（略し方も。`nn`・`ino` など） | 下の表のモードに割り当てる。`noremap` 系は `noremap: true` |
-| `unmap` 系（`nunmap`・`iu` など） | そのモードの割り当てを外す |
+| `unmap` 系（`nunmap`・`iu` など） | その vimrc で前の行に同じモードで足した割り当て（いちばん新しいもの）を外す。合うものが無い（Vim の既定のキーなど）行は飛ばす |
 | `mapclear` 系 | そのモードの vimrc の割り当てを全部外す |
 | `set` / `se` / `setlocal` / `setglobal` | 下の表のとおり。1 行に複数（`set ts=4 sw=4 et`）も読む。行の後ろの ` "…`（コメント）は除く。読めない項目は、その項目だけ飛ばした行として出す |
 | ほかの行（`Plug`・`call`・`function`・`autocmd`・`if`・`syntax`・`colorscheme`・`source`・`command` など） | 飛ばす（「pin-memo では使えないコマンドです」） |
@@ -649,7 +649,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 | `ignorecase` / `ic`、`smartcase` / `scs` | 読む（`@replit/codemirror-vim` の検索はいつもこの動き）。`noignorecase`・`nosmartcase` は効かないので飛ばす |
 | ほか（`number`・`wrap`・`hlsearch`・`nocompatible` など） | 飛ばす（「知らない set の項目です」） |
 
-クリップボードは、`@replit/codemirror-vim` のレジスタの管理（`registerController`）の `pushText`・`getRegister` に 1 度だけ差し込み、つないでいる間だけ、名前のないレジスタへのヤンク・削除を `navigator.clipboard.writeText` で書き、`p` は OS のクリップボードの文字を貼る。貼り付けは同期で行われるので、OS のクリップボードはウィンドウにフォーカスが来たときと、つないだときに先に読んでおく（`readText`）。
+クリップボードは、`@replit/codemirror-vim` のレジスタの管理（`registerController`）の `pushText`・`getRegister` に 1 度だけ差し込み、つないでいる間だけ、名前のないレジスタへのヤンク・削除を `navigator.clipboard.writeText` で書き、`p` は OS のクリップボードの文字を貼る。Windows は改行を CRLF にするので、読んだ文字は LF にそろえてから比べる（自分で書いた文字なら、行ごとのヤンクだったことを覚えておく）。貼り付けは同期で行われるので、OS のクリップボードはウィンドウにフォーカスが来たときと、つないだときに先に読んでおく（`readText`）。
 
 結果の形（`VimrcResult`、JSON でも同じ形）:
 
@@ -662,8 +662,8 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 }
 ```
 
-- 画面は `applyConfig` で、前に vimrc から足した割り当てを外してから、書いた順に `Vim.map`・`Vim.noremap`・`Vim.unmap` を呼ぶ。足した割り当ては覚えておき、当て直すときと vimrc の `mapclear` のときは、それを 1 つずつ `Vim.unmap` で外す。`Vim.mapclear` は使わない（`unmap` で既定のキーを外したあとに呼ぶと、外す範囲を数え違えて既定のキーまで消すため）。Vim の側で弾かれた割り当ては飛ばす。`textwidth` は書かれていなければ既定（80）に戻す。
-- `unmap` で外した Vim の既定のキーは、vimrc からその行を消して読み直しても、アプリを起動し直すまで戻らない（`@replit/codemirror-vim` が既定の表から消すため）。
+- 画面は `applyConfig` で、`Vim.mapclear()` で前の割り当てを外してから、書いた順に `Vim.map`・`Vim.noremap`・`Vim.unmap` を呼ぶ。Vim の既定のキーは `unmap` しないので、`Vim.mapclear()` は足した割り当てだけを正しく外す。モードつきの `mapclear`（`nmapclear` など）は、`Vim.mapclear(ctx)` がモードなしの割り当てを挿入モードにまで写してしまうので使わず、そのモードに足した割り当て（覚えておく）を新しい順に `Vim.unmap` で外す。使っている間に打った `:unmap` も、足した割り当てだけを外す（`Vim.defineEx` で差し替えた）。Vim の側で弾かれた割り当ては飛ばす。`textwidth` は書かれていない・0・1 なら既定（80）に戻す。
+- `unmap` 系で外せるのは、その vimrc で前の行に同じモードで割り当てたキーだけ（いちばん新しいもの）。Vim の既定のキーは外せない（その行は飛ばして知らせる。`@replit/codemirror-vim` で既定のキーを外すと、割り当ての表の数え方が崩れ、`mapclear` が既定のキーまで消すため）。
 - 飛ばした行は、設定画面の Vim モードの欄に「何行目・その行（80 文字まで）・理由」で一覧にする。ステータスバーには「vimrc: N 行を飛ばしました」と出し、説明（`title`）に最初の 5 行を出す。0 行なら出さない。
 
 ### 9.5 挿入以外のモードで文字を入れない（IME を含む）
@@ -671,14 +671,14 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 IME を OS の API で切ることはしない（Q-036）。
 
 1. **contenteditable にしない**: 本文（`.cm-content`）は、挿入モード（置き換えを含む）で編集できるときだけ contenteditable にする（`EditorView.editable` を `Compartment` で切り替える）。ほかのモードでは contenteditable にせず、`tabindex="0"` でフォーカスとキーだけを受ける。入力できる欄でないので、打った文字・貼り付け・ドロップが入らず、IME もその間は働かない（日本語入力を入れたままでも、打ったキーは Vim のキーとして届く）。モードの知らせは CodeMirror の更新の途中に来ることがあるので、切り替えはマイクロタスクで行う（次のキーより先に終わる）。
-2. **関所（`transactionFilter`）**: それでも届いた変更を捨てる。捨てるのはブラウザの入力から来た変更だけ（`userEvent` が `input.type`・`input.paste*`・`input.drop*`・`delete*`、IME の変換中の `input.type.compose*`）。`@replit/codemirror-vim` のコマンドの変更（`x`・`p` など。`input.type.compose` が付く）、元に戻す・やり直し、`pinMemoChange` の印の付いた変更は通す。判定は `blocksChange`（純粋な関数。テストしやすいように分けた）。
+2. **関所（`transactionFilter`）**: それでも届いた変更を捨てる。捨てるのはブラウザの入力から来た変更だけ（`userEvent` が `input.type`・`input.paste*`・`input.drop*`・`move*`（本文の中でのドラッグ）・`delete*`、IME の変換中の `input.type.compose*`）。`@replit/codemirror-vim` のコマンドの変更（`x`・`p` など。`input.type.compose` が付く）、元に戻す・やり直し、`pinMemoChange` の印の付いた変更は通す。判定は `blocksChange`（純粋な関数。テストしやすいように分けた）。
 
 打鍵ごとに走るのは、モードと変換中かの真偽を見るだけで、本文は読まない（軽い）。headless の chromium で、CDP の IME の入力（`Input.imeSetComposition` と `Input.insertText`）を送り、ノーマルでは入らず、挿入では入り、Esc で戻ると入らないこと、フォーカスが本文に残ることを確かめた（開発のときの確認。リポジトリには入れていない）。実機の MS-IME での確認は基本設計 12.4 の実機の確認に入れた。
 
 ### 9.6 ぶつかりの見つけ方と知らせ方
 
 - **Vim が使うキーの表**: `vim_keys.json`（リポジトリの直下）。`keymap` は `@replit/codemirror-vim-core` の既定の割り当てのうち `<` で始まるもの（`<` だけを除く）とモード。`fixed` は表の外で Vim が必ず使う Esc（ノーマルなどと挿入）。core が `include_str!` で読み、画面のテスト（`tests/vimKeys.test.ts`）が入っている版の `vim.js` から取り出したものと比べる（版を上げて食い違ったら落ちる）。
-- **vimrc の割り当て**: `map` 系は左辺をそのモードで足す。`unmap` 系は、キーとモードがちょうど合うものを外す（`@replit/codemirror-vim` と同じ。モードなしの既定は `unmap` で、挿入の既定は `iunmap` で外す）。`mapclear` 系は vimrc で足したものだけを外す。Esc は外せない。
+- **vimrc の割り当て**: `map` 系は左辺をそのモードで足す。`unmap` 系は、足した割り当てのうちキーとモードがちょうど合ういちばん新しいものを外す（`@replit/codemirror-vim` と同じ。既定のキーの `unmap` は vimrc.rs が飛ばすので、既定のキーは残る）。`mapclear` 系は vimrc で足したものだけを外す。Esc も外せない。
 - **判定（`crates/core/src/vim_keys.rs`）**: メモの中のキー（`shortcuts`。表示・非表示のグローバルなキーは OS が先に取るので含めない）を、押したときに `@replit/codemirror-vim` が付ける名前にする（`vim_name`。`vimKeyFromEvent` と同じ作り方で、修飾キーは `C-`・`A-`・`M-`（Win）・`S-` の順、文字は押して出た文字（英語配列とみなす）。Ctrl+R → `<C-r>`、Ctrl+Shift+L → `<C-S-L>`、Alt+X → `<A-x>`、Esc → `<Esc>`）。Vim の割り当ては文字列をそのまま比べるので、各割り当ての 1 打目（`<C-r><register>` なら `<C-r>`）とその名前がちょうど同じものをぶつかりとする（`<c-a>`・`<M-x>`（Win+X の意味）のように書くと、Alt+X などとは合わない。押しても Vim が受けないので、ぶつかりにもしない）。`conflicts(shortcuts, vimrc) -> [{ action, keys }]` で一覧の順に返す。モードは分けない（Q-036 の決定 5）。既定のキーでは「メモを隠す（Esc）」がぶつかる。
 - **知らせ方**:
   - ステータスバー: 保存の状態の後ろに `status__conflict`（赤。CSS 変数 `--danger`）で「ぶつかり: Esc（メモを隠す）」。2 件以上なら「ほか N 件」を付け、説明（`title`）に全部と直し方を 1 行ずつ。幅が足りなければ「…」で省略する（少なくとも頭の 2 文字ほどは出す）。Vim の知らせがある間は、版を隠す（知らせを長く見せる）。Vim モードで幅が 300px 以下のときは文字数も隠す。

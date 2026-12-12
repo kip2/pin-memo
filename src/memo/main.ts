@@ -207,8 +207,17 @@ document.addEventListener('keydown', (ev) => {
   if (ev.isComposing || ev.keyCode === 229) return;
   const action = memoShortcutFromEvent(ev, controller.shortcuts());
   if (action === null) return;
-  // Vim モードで Vim のキーとぶつかっていれば、Vim に任せる（Q-036。知らせはステータスバー）
-  if (controller.vimOwns(action)) return;
+  // Vim モードで Vim のキーとぶつかっていれば、Vim に任せる（Q-036。知らせはステータスバー）。
+  // 任せるのは Vim の本文が読み込まれていて、キーが本文で押されたときだけ（歯車などの上・
+  // 読み込みの途中・読み込めなかったときは、今までどおりメモの操作をする）
+  if (
+    controller.vimOwns(action) &&
+    vimEditor !== null &&
+    ev.target instanceof Node &&
+    vimHost.contains(ev.target)
+  ) {
+    return;
+  }
   ev.preventDefault();
   if (ev.repeat && !isRepeatable(action)) return;
   void controller.shortcut(action);

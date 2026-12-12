@@ -115,6 +115,8 @@ pub mod reason {
     pub const LET_VALUE: &str = "let の値は '…' か \"…\" で書いてください";
     pub const SET_EMPTY: &str = "set の項目がありません";
     pub const SET_BAD_VALUE: &str = "set の値が読めません";
+    pub const UNMAP_DEFAULT: &str =
+        "外せるのは、この vimrc で前の行に同じモードで割り当てたキーだけです（Vim の既定のキーは外せません）";
     pub const CASE_ALWAYS: &str =
         "検索はいつも ignorecase・smartcase の動きで、noignorecase・nosmartcase は効きません";
 }
@@ -456,6 +458,8 @@ fn set_item(item: &str) -> Result<(&'static str, OptionValue), String> {
 pub fn parse(text: &str) -> VimrcResult {
     let mut r = VimrcResult::empty();
     let mut skipped: Vec<Skipped> = Vec::new();
+    // この vimrc で足した割り当て（足した順）。unmap で外せるのはこれだけ（Vim の既定のキーは外さない）
+    let mut user_maps: Vec<(String, Option<VimContext>)> = Vec::new();
     let mut leader = DEFAULT_LEADER.to_string();
     let mut local_leader = DEFAULT_LEADER.to_string();
     for (line, raw) in logical_lines(text) {
@@ -515,11 +519,13 @@ pub fn parse(text: &str) -> VimrcResult {
                             &leader_keys(&local_leader),
                         ))
                     };
+                    let lhs = fix(lhs);
+                    user_maps.push((lhs.clone(), context));
                     r.mappings.push(Mapping {
                         line,
                         kind: MapKind::Map,
                         context,
-                        lhs: fix(lhs),
+                        lhs,
                         rhs: fix(rhs),
                         noremap,
                     });
@@ -538,11 +544,22 @@ pub fn parse(text: &str) -> VimrcResult {
                     }
                     let lhs = replace_ci(lhs, "<leader>", &leader_keys(&leader));
                     let lhs = replace_ci(&lhs, "<localleader>", &leader_keys(&local_leader));
+                    let lhs = unescape_bar(&lhs);
+                    // 外せるのは、この vimrc で同じモードに足したもの（いちばん新しいもの）だけ。
+                    // Vim の既定のキーを外すと @replit/codemirror-vim の表が崩れるので、読まない
+                    let Some(i) = user_maps
+                        .iter()
+                        .rposition(|(k, c)| *k == lhs && *c == context)
+                    else {
+                        skip(reason::UNMAP_DEFAULT);
+                        continue;
+                    };
+                    user_maps.remove(i);
                     r.mappings.push(Mapping {
                         line,
                         kind: MapKind::Unmap,
                         context,
-                        lhs: unescape_bar(&lhs),
+                        lhs,
                         rhs: String::new(),
                         noremap: false,
                     });
@@ -552,6 +569,10 @@ pub fn parse(text: &str) -> VimrcResult {
                         skip(reason::NO_MODE);
                         continue;
                     };
+                    match context {
+                        None => user_maps.clear(),
+                        Some(c) => user_maps.retain(|(_, uc)| *uc != Some(c)),
+                    }
                     r.mappings.push(Mapping {
                         line,
                         kind: MapKind::Mapclear,
@@ -666,7 +687,7 @@ mod tests {
     #[test]
     fn abbreviations_are_read() {
         let r = parse(
-            "nn x dd\nno y yy\nino jj <Esc>\nvn v V\nxn q Q\nnm a b\nmapc\nnun x\nvu v\niu jj",
+            "nn x dd\nno y yy\nino jj <Esc>\nvn v V\nxn q Q\nnm a b\nnun x\nvu v\niu jj\nmapc",
         );
         assert!(r.skipped.is_empty(), "{:?}", r.skipped);
         assert_eq!(r.mappings.len(), 10);
@@ -717,12 +738,14 @@ mod tests {
 
     #[test]
     fn unmap_and_mapclear() {
+        // 外せるのは、この vimrc で前に同じモードで足したものだけ（Vim の既定のキーは外さない）
         let r = parse(
-            "unmap <C-a>\nnunmap <silent> <leader>x\niunmap jk\nmapclear\nimapclear\nsunmap x",
+            "nnoremap <leader>x y\nmap <C-a> b\ninoremap jk <Esc>\nunmap <C-a>\nnunmap <silent> <leader>x\niunmap jk\nunmap <C-a>\nmapclear\nimapclear\nsunmap x\nnunmap j\nnmap q w\nvmap q w\nnmapclear\nnunmap q\nvunmap q",
         );
         let got: Vec<_> = r
             .mappings
             .iter()
+            .filter(|m| m.kind != MapKind::Map)
             .map(|m| (m.kind, m.context, m.lhs.as_str()))
             .collect();
         use VimContext::*;
@@ -734,10 +757,24 @@ mod tests {
                 (MapKind::Unmap, Some(Insert), "jk"),
                 (MapKind::Mapclear, None, ""),
                 (MapKind::Mapclear, Some(Insert), ""),
+                (MapKind::Mapclear, Some(Normal), ""),
+                (MapKind::Unmap, Some(Visual), "q"),
             ]
         );
-        assert_eq!(r.skipped.len(), 1);
-        assert_eq!(r.skipped[0].reason, reason::NO_MODE);
+        let skipped: Vec<_> = r
+            .skipped
+            .iter()
+            .map(|s| (s.line, s.reason.as_str()))
+            .collect();
+        assert_eq!(
+            skipped,
+            [
+                (7, reason::UNMAP_DEFAULT),
+                (10, reason::NO_MODE),
+                (11, reason::UNMAP_DEFAULT),
+                (15, reason::UNMAP_DEFAULT),
+            ]
+        );
     }
 
     #[test]

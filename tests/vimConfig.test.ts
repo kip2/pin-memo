@@ -187,6 +187,7 @@ describe('挿入以外のモードで入力を捨てる（F-022）', () => {
     expect(block(false, ['input.type'])).toBe(true);
     expect(block(false, ['input.paste'])).toBe(true);
     expect(block(false, ['input.drop'])).toBe(true);
+    expect(block(false, ['move.drop'])).toBe(true);
     expect(block(false, ['delete.backward'])).toBe(true);
     expect(block(false, ['delete.cut'])).toBe(true);
     expect(block(false, ['input.type.compose'], true)).toBe(true);

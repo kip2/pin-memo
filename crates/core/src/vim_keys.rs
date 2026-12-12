@@ -127,7 +127,7 @@ pub fn vim_name(hk: &Hotkey) -> String {
 }
 
 /// Vim が使うキーの一覧（vimrc の割り当てを足し引きしたあと）。
-/// `(1 打目, モード)` の組。unmap は `@replit/codemirror-vim` と同じく、キーとモードがちょうど合うものを外す。
+/// `(1 打目, モード)` の組。unmap は vimrc で足した割り当て（キーとモードがちょうど合う、いちばん新しいもの）を外す。
 pub fn used_keys(vimrc: Option<&VimrcResult>) -> Vec<(String, Option<VimContext>)> {
     let t = table();
     let fixed: Vec<(String, Option<VimContext>)> =
@@ -142,9 +142,10 @@ pub fn used_keys(vimrc: Option<&VimrcResult>) -> Vec<(String, Option<VimContext>
         match m.kind {
             MapKind::Map => entries.push((m.lhs.clone(), m.context, true)),
             MapKind::Unmap => {
+                // 外すのは足した割り当てのうちいちばん新しいもの（vimrc.rs が既定のキーの unmap は飛ばす）
                 if let Some(i) = entries
                     .iter()
-                    .position(|(k, c, _)| *k == m.lhs && *c == m.context)
+                    .rposition(|(k, c, user)| *user && *k == m.lhs && *c == m.context)
                 {
                     entries.remove(i);
                 }
@@ -293,24 +294,34 @@ mod tests {
             .map(|c| c.action)
             .collect();
         assert_eq!(ids, ["fontLarger", "insertDate", "hideMemo"]);
-        // <C-r> の既定（モードなし）を外しても、挿入モードの <C-r><register> が残るのでぶつかる
-        let r = vimrc::parse("unmap <C-r>");
-        assert_eq!(conflicts(&s.shortcuts, Some(&r)).len(), 2);
-        // 両方を外すと、文字を大きくするキーはぶつからない
+        // Vim の既定のキーは vimrc で外せない（読まずに飛ばす）ので、ぶつかったまま
         let r = vimrc::parse("unmap <C-r>\niunmap <C-r><register>");
+        assert_eq!(r.skipped.len(), 2);
+        assert_eq!(conflicts(&s.shortcuts, Some(&r)).len(), 2);
+        // 足した割り当てを外すと、そのキーはぶつからない
+        let r = vimrc::parse("inoremap <C-A-d> <Esc>\niunmap <C-A-d>");
         let ids: Vec<_> = conflicts(&s.shortcuts, Some(&r))
             .into_iter()
             .map(|c| c.action)
             .collect();
-        assert_eq!(ids, ["hideMemo"]);
-        // モードが違う unmap では外れない（codemirror-vim と同じ）
-        let r = vimrc::parse("nunmap <C-r>");
-        assert_eq!(conflicts(&s.shortcuts, Some(&r)).len(), 2);
+        assert_eq!(ids, ["fontLarger", "hideMemo"]);
         // Esc は外せない
         let r = vimrc::parse("unmap <Esc>\niunmap <Esc>");
         assert!(conflicts(&s.shortcuts, Some(&r))
             .iter()
             .any(|c| c.action == "hideMemo"));
+    }
+
+    #[test]
+    fn unmap_removes_the_newest_user_map_not_the_default() {
+        // codemirror-vim と同じく、unmap は足した割り当てを外し、既定の <C-n> は残る
+        let mut s = crate::settings::Settings::default();
+        s.assign_shortcut(Target::Memo(Action::InsertDate), "Ctrl+N")
+            .unwrap();
+        let r = vimrc::parse("map <C-n> x\nunmap <C-n>\nmapclear");
+        assert!(conflicts(&s.shortcuts, Some(&r))
+            .iter()
+            .any(|c| c.action == "insertDate"));
     }
 
     #[test]

@@ -203,7 +203,7 @@ export function editorSettings(result: VimrcResult | null): VimEditorSettings {
  * 挿入以外のモードでは本文を contenteditable にしないので、ふつうは文字が入ってこない。これは
  * その外から来る変更（切り替えの間に届いた入力など）を止める関所（詳細設計 9.5）。
  * - 捨てるのは、ブラウザの入力から来た変更だけ: 打った文字（input.type）、貼り付け（input.paste）、
- *   ドロップ（input.drop）、削除・切り取り（delete.*）、IME の変換中の文字（composing の間の input.type.compose）。
+ *   ドロップ（input.drop・本文の中での移動 move.drop）、削除・切り取り（delete.*）、IME の変換中の文字（composing の間の input.type.compose）。
  * - Vim のコマンドの変更（x・p など。@replit/codemirror-vim は input.type.compose を付ける）、
  *   元に戻す・やり直し、pin-memo が入れる文字（日付など。allowed）は通す。
  */
@@ -220,6 +220,7 @@ export function blocksChange(state: {
       e === 'input.type' ||
       e.startsWith('input.paste') ||
       e.startsWith('input.drop') ||
+      e.startsWith('move') ||
       e.startsWith('delete') ||
       (state.composing && e.startsWith('input.type.compose')),
   );

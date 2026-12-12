@@ -306,4 +306,77 @@ describe('Vim モードの本文', () => {
     h.editor.applyConfig(cfg({}));
     expect(Vim.getOption('textwidth', getCM(h.view) as never)).toBe(80);
   });
+
+  it('vimrc の unmap は足した割り当てだけを外し、モードつきの mapclear はそのモードだけを外す', () => {
+    const h = harness('abcdef');
+    const m = (
+      line: number,
+      kind: 'map' | 'unmap' | 'mapclear',
+      context: 'normal' | 'visual' | 'insert' | null,
+      lhs = '',
+      rhs = '',
+    ) => ({ line, kind, context, lhs, rhs, noremap: true });
+    h.editor.applyConfig(
+      cfg({
+        mappings: [
+          m(1, 'map', 'normal', 'Q', 'x'),
+          m(2, 'map', 'normal', 'Z', 'x'),
+          m(3, 'unmap', 'normal', 'Q'),
+          m(4, 'map', 'insert', 'jk', '<Esc>'),
+          m(5, 'mapclear', 'insert'),
+        ],
+      }),
+    );
+    h.keys('Q');
+    expect(h.editor.getText()).toBe('abcdef');
+    h.keys('Z');
+    expect(h.editor.getText()).toBe('bcdef');
+    h.keys('i', 'j', 'k');
+    expect(h.modes.at(-1)).toBe('INSERT');
+  });
+
+  it('使っている間に打った :unmap も、足した割り当てだけを外す（既定のキーは残る）', () => {
+    const h = harness('abc def');
+    h.editor.applyConfig(
+      cfg({
+        mappings: [{ line: 1, kind: 'map', context: null, lhs: 'Q', rhs: 'x', noremap: true }],
+      }),
+    );
+    Vim.handleEx(getCM(h.view) as never, 'unmap Q');
+    Vim.handleEx(getCM(h.view) as never, 'unmap w');
+    h.keys('Q');
+    expect(h.editor.getText()).toBe('abc def');
+    h.keys('w', 'x');
+    expect(h.editor.getText()).toBe('abc ef');
+  });
+
+  it('textwidth の 0・1 は既定にする', () => {
+    const h = harness('abc');
+    h.editor.applyConfig(cfg({ options: [{ line: 1, name: 'textwidth', value: 0 }] }));
+    expect(Vim.getOption('textwidth', getCM(h.view) as never)).toBe(80);
+  });
+
+  it('クリップボードの CRLF（Windows）を LF にそろえ、行ごとのヤンクは行ごとに貼る', async () => {
+    let os = '';
+    const clipboard = {
+      writeText: vi.fn(async (t: string) => {
+        os = t.replace(/\n/g, '\r\n');
+      }),
+      readText: vi.fn(async () => os),
+    };
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+    try {
+      const h = harness('abc\ndef');
+      h.editor.applyConfig(cfg({ options: [{ line: 1, name: 'clipboard', value: 'unnamed' }] }));
+      await h.flush();
+      h.keys('y', 'y');
+      await h.flush();
+      window.dispatchEvent(new Event('focus'));
+      await h.flush();
+      h.keys('p');
+      expect(h.editor.getText()).toBe('abc\nabc\ndef');
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
 });

@@ -51,19 +51,35 @@ let applied: { lhs: string; ctx: string | undefined }[] = [];
 const DEFAULT_TEXTWIDTH = 80;
 
 /**
- * 足した割り当てを外す（ctx が undefined なら全部、そうでなければそのモードのものだけ）。
- * Vim.mapclear は使わない: unmap で既定のキーを外したあとに呼ぶと、外す範囲を数え違えて
- * 既定のキーまで消してしまうため（@replit/codemirror-vim の作り）。
- * Vim.unmap は先頭から探すので、あとから足した割り当て（先頭に入る）が先に外れる。
+ * vimrc の mapclear（モードを指定したもの）: そのモードに足した割り当てだけを外す。
+ * Vim.mapclear(ctx) は使わない（モードなしの割り当てを挿入モードにまで写してしまうため）。
+ * Vim.unmap は先頭（あとから足したもの）から探すので、新しい順に外す。
  */
-function clearApplied(ctx: string | undefined, all: boolean) {
+function clearContext(ctx: string) {
   const keep: typeof applied = [];
   for (const a of [...applied].reverse()) {
-    if (all || a.ctx === ctx) Vim.unmap(a.lhs, a.ctx as string);
+    if (a.ctx === ctx) Vim.unmap(a.lhs, ctx);
     else keep.unshift(a);
   }
   applied = keep;
 }
+
+/** 足した割り当てを全部外す。Vim の既定のキーは外さない（unmap しない）ので、Vim.mapclear で正しく外れる */
+function clearAll() {
+  Vim.mapclear();
+  applied = [];
+}
+
+// 使っている間に打った :unmap も、足した割り当てだけを外す（既定のキーを外すと
+// @replit/codemirror-vim の表が崩れ、mapclear が既定のキーまで消すため）
+Vim.defineEx('unmap', 'unm', (_cm: unknown, params: { args?: string[] }) => {
+  const lhs = params.args?.[0];
+  if (lhs === undefined) return;
+  const i = applied.map((a) => a.lhs === lhs && a.ctx === undefined).lastIndexOf(true);
+  if (i < 0) return;
+  Vim.unmap(lhs, undefined as unknown as string);
+  applied.splice(i, 1);
+});
 
 // ---- OS のクリップボード（set clipboard=unnamed / unnamedplus のときだけ。Q-036 の決定 6） ----
 interface RegisterLike {
@@ -96,9 +112,12 @@ const clip = {
   patched: false,
 };
 
+/** Windows は OS のクリップボードの改行を CRLF にするので、比べる・貼る前に LF にそろえる */
+const lf = (t: string) => t.replace(/\r\n/g, '\n');
+
 function writeClipboard(text: string, linewise: boolean) {
-  clip.text = text;
-  clip.written = text;
+  clip.text = lf(text);
+  clip.written = lf(text);
   clip.linewise = linewise;
   void navigator.clipboard?.writeText(text).catch(() => undefined);
 }
@@ -109,7 +128,8 @@ function refreshClipboard() {
   void navigator.clipboard
     ?.readText()
     .then((t) => {
-      if (t !== clip.written) clip.text = t;
+      const n = lf(t);
+      if (n !== clip.written) clip.text = n;
     })
     .catch(() => undefined);
 }
@@ -312,8 +332,9 @@ export function createVimEditor(opts: VimEditorOptions): VimEditor {
       view.destroy();
     },
     applyConfig(cfg) {
-      // 前の vimrc の割り当てを外してから、書いた順に流す（読めない割り当ては飛ばす）
-      clearApplied(undefined, true);
+      // 前の vimrc の割り当てを外してから、書いた順に流す（読めない割り当ては飛ばす）。
+      // unmap は vimrc で足したものだけ（core が既定のキーの unmap を飛ばす）
+      clearAll();
       for (const c of vimCalls(cfg.result)) {
         try {
           // モードが無いもの（undefined）は map と同じく、ノーマル・ビジュアル・オペレーター待ち
@@ -323,12 +344,15 @@ export function createVimEditor(opts: VimEditorOptions): VimEditor {
             else Vim.noremap(c.lhs, c.rhs, ctx);
             applied.push({ lhs: c.lhs, ctx: c.ctx });
           } else if (c.fn === 'unmap') {
-            const i = applied.findIndex((a) => a.lhs === c.lhs && a.ctx === c.ctx);
-            Vim.unmap(c.lhs, ctx);
-            if (i >= 0) applied.splice(i, 1);
+            const i = applied.map((a) => a.lhs === c.lhs && a.ctx === c.ctx).lastIndexOf(true);
+            if (i >= 0) {
+              Vim.unmap(c.lhs, ctx);
+              applied.splice(i, 1);
+            }
+          } else if (c.ctx === undefined) {
+            clearAll();
           } else {
-            // vimrc の mapclear は、vimrc で足した割り当てだけを外す
-            clearApplied(c.ctx, c.ctx === undefined);
+            clearContext(c.ctx);
           }
         } catch {
           // Vim が受け付けない割り当て（core で読めても、Vim の側で弾かれるもの）は飛ばす
@@ -342,8 +366,9 @@ export function createVimEditor(opts: VimEditorOptions): VimEditor {
         ]),
       });
       // 書かれていなければ既定に戻す（前の vimrc の値を残さない）
-      // textwidth はこの本文ごとの値（cm に当てる）。0・1 は @replit/codemirror-vim が受け付けない
-      if (cm) Vim.setOption('textwidth', es.textwidth ?? DEFAULT_TEXTWIDTH, cm as never);
+      // textwidth はこの本文ごとの値（cm に当てる）。0・1 は @replit/codemirror-vim が受け付けないので既定にする
+      const tw = es.textwidth !== null && es.textwidth >= 2 ? es.textwidth : DEFAULT_TEXTWIDTH;
+      if (cm) Vim.setOption('textwidth', tw, cm as never);
       setClipboard(es.clipboard);
     },
   };

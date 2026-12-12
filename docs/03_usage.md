@@ -87,7 +87,7 @@ gh pr create --base develop --fill
   - 自動保存・日付と時刻の入力（ノーマルモードでもカーソルの位置に入る）・文字の色・テーマ・文字の大きさ・透明度・全画面は今までどおり効く。
   - vimrc: 既定は設定フォルダの `vimrc`（Windows は `%APPDATA%\com.pinmemo.app\vimrc`。`settings.json` の隣）。無ければ何も割り当てない。設定画面の「ファイルを選ぶ…」で手元の `_vimrc` などを指せる（「既定に戻す」で戻る）。書き換えたら「読み直す」を押す（ファイルの変化は見張らない）。256 KB まで。
   - 読む行: `map`・`noremap`・`nmap`・`nnoremap`・`vmap`・`vnoremap`・`xmap`・`xnoremap`・`omap`・`onoremap`・`imap`・`inoremap`・`map!`・`noremap!`（略し方も）、`unmap` 系・`mapclear` 系、`let mapleader`・`let maplocalleader`、`set` の `tabstop`・`shiftwidth`・`expandtab`・`textwidth`・`clipboard`・`ignorecase`・`smartcase`。`set clipboard=unnamed`（か `unnamedplus`）があるときだけ、ヤンク・削除・`p` が OS のクリップボードとつながる。
-  - 読めない行（プラグイン・関数・`autocmd`・`if`・知らない `set` の項目・`<expr>` の割り当て・`|` で続けたコマンド・`cmap` など）は飛ばす。ステータスバーに「vimrc: N 行を飛ばしました」と出て、設定画面に何行目をなぜ飛ばしたかの一覧が出る。検索はいつも ignorecase・smartcase の動きで、`noignorecase` は効かない。`unmap` で外した Vim の既定のキーは、その行を消して読み直しても、起動し直すまで戻らない。キーの書き方は大文字・小文字と修飾キーの順も Vim のとおりに書く（`<C-a>`・`<C-S-L>`・`<A-x>`。`<M-x>` は Win キーの意味）。違う書き方の割り当ては、押しても効かない。
+  - 読めない行（プラグイン・関数・`autocmd`・`if`・知らない `set` の項目・`<expr>` の割り当て・`|` で続けたコマンド・`cmap` など）は飛ばす。ステータスバーに「vimrc: N 行を飛ばしました」と出て、設定画面に何行目をなぜ飛ばしたかの一覧が出る。検索はいつも ignorecase・smartcase の動きで、`noignorecase` は効かない。`unmap` 系で外せるのは、その vimrc で前の行に割り当てたキーだけで、Vim の既定のキーは外せない（その行は飛ばす）。キーの書き方は大文字・小文字と修飾キーの順も Vim のとおりに書く（`<C-a>`・`<C-S-L>`・`<A-x>`。`<M-x>` は Win キーの意味）。違う書き方の割り当ては、押しても効かない。
   - キーのぶつかり: Vim が使うキー（既定のキーと vimrc の割り当て）とメモの中のキーが重なると、Vim が優先される（そのキーではメモの操作をしない）。ステータスバーに赤い字で「ぶつかり: Esc（メモを隠す）」のように出て（マウスを乗せると全部と直し方）、設定画面の Vim モードの欄とショートカットキーのウィンドウの行にも赤く出る。キーは自動では変わらないので、ショートカットキーのウィンドウでメモのキーを変えるか、vimrc で Vim の側を外す。Vim を優先しないキー（Ctrl+= など、Vim が使わないもの）は今までどおり効く。
 - 終了: トレイの右クリック →「終了」。メモウィンドウに閉じるボタンはない。
 - 2 つ目を起動しようとすると、今のメモが手前に出る（メモが 2 枚にならない）。
