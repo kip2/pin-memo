@@ -184,27 +184,59 @@ jobs:
       - name: tauri-driver を入れる
         shell: bash
         run: cargo install tauri-driver --version "$TAURI_DRIVER_VERSION" --locked
-      # msedgedriver はランナーのイメージに入っているもの（EDGEWEBDRIVER）を使う。
-      # 外から取得すると版に合わせた SHA-256 で固定できないため。Edge と版が食い違えば止める。
-      - name: msedgedriver を PATH に足す（入っている Edge と同じ版か確かめる）
+      # アプリを動かすのは Edge ではなく WebView2 Runtime なので、msedgedriver は WebView2 の版に合わせる
+      # （ランナーのイメージの更新で、Edge と WebView2 の版がずれることがある。Q-039）。
+      # イメージの msedgedriver（EDGEWEBDRIVER）のメジャー版が合えば、それを使う。合わなければ、
+      # WebView2 と同じ版を Microsoft の配布元から取る。版が変わるので SHA-256 では固定できない。
+      # 代わりに、実行する前に Microsoft の署名を確かめる。
+      - name: WebView2 の版に合う msedgedriver を用意する
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not $env:EDGEWEBDRIVER) { throw 'EDGEWEBDRIVER が設定されていない（ランナーのイメージに msedgedriver がない）' }
-          $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
-          if (-not (Test-Path -LiteralPath $driver)) { throw "msedgedriver がない: $driver" }
-          $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-          $edgeVersion = (Get-Item -LiteralPath $edge).VersionInfo.ProductVersion
           # 出力の例: "Microsoft Edge WebDriver 131.0.2903.112 (...)"
-          $driverOut = (& $driver --version | Out-String).Trim()
-          if ($driverOut -notmatch '(\d+\.\d+\.\d+\.\d+)') { throw "msedgedriver の版が読めない: $driverOut" }
-          $driverVersion = $Matches[1]
-          Write-Host "Edge $edgeVersion / msedgedriver $driverVersion"
-          if ($edgeVersion.Split('.')[0] -ne $driverVersion.Split('.')[0]) {
-            throw "Edge と msedgedriver の版が合わない（Edge $edgeVersion、msedgedriver $driverVersion）"
+          function Get-DriverVersion([string]$path) {
+            $out = (& $path --version | Out-String).Trim()
+            if ($out -notmatch '(\d+\.\d+\.\d+\.\d+)') { throw "msedgedriver の版が読めない: $out" }
+            $Matches[1]
           }
-          Add-Content -Path $env:GITHUB_PATH -Value $env:EDGEWEBDRIVER
+          # WebView2 Runtime の版（EdgeUpdate の登録。機械全体、ユーザーごとの順に見る）
+          $webview = @(
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+            'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          ) | Where-Object { Test-Path $_ } | ForEach-Object { (Get-ItemProperty $_).pv } |
+            Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' -and $_ -ne '0.0.0.0' } | Select-Object -First 1
+          if (-not $webview) { throw 'WebView2 Runtime の版が読めない' }
+          $major = $webview.Split('.')[0]
+
+          $driver = $null
+          if ($env:EDGEWEBDRIVER) {
+            $bundled = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
+            if (Test-Path -LiteralPath $bundled) {
+              $bundledVersion = Get-DriverVersion $bundled
+              Write-Host "WebView2 $webview / イメージの msedgedriver $bundledVersion"
+              if ($bundledVersion.Split('.')[0] -eq $major) { $driver = $bundled }
+            }
+          }
+          if (-not $driver) {
+            $dir = Join-Path $env:RUNNER_TEMP 'msedgedriver'
+            $zip = Join-Path $env:RUNNER_TEMP 'edgedriver_win64.zip'
+            $url = "https://msedgedriver.microsoft.com/$webview/edgedriver_win64.zip"
+            Write-Host "WebView2 と同じ版の msedgedriver を取る: $url"
+            Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+            $driver = Join-Path $dir 'msedgedriver.exe'
+            $sig = Get-AuthenticodeSignature -LiteralPath $driver
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+              throw "msedgedriver の署名を確かめられない: $($sig.Status) $($sig.SignerCertificate.Subject)"
+            }
+            $version = Get-DriverVersion $driver
+            Write-Host "取った msedgedriver: $version（署名: $($sig.SignerCertificate.Subject)）"
+            if ($version.Split('.')[0] -ne $major) {
+              throw "WebView2 と msedgedriver の版が合わない（WebView2 $webview、msedgedriver $version）"
+            }
+          }
+          Add-Content -Path $env:GITHUB_ENV -Value "MSEDGEDRIVER=$driver"
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -249,26 +281,18 @@ jobs:
           Write-Host '--- stdout ---'; Get-Content e2e\.artifacts\smoke-stdout.txt
           Write-Host '--- stderr ---'; Get-Content e2e\.artifacts\smoke-stderr.txt
           if (-not $alive) { throw "アプリが 10 秒以内に終わった（終了コード $($p.ExitCode)）" }
-      # msedgedriver の詳しい記録を e2e/.artifacts/ に残す（tauri-driver の --native-driver で包む）。
-      # WebView2 の版は Edge と別に更新されるので、切り分けのために出しておく
-      - name: msedgedriver の記録の用意と WebView2 の版（Windows）
+      # msedgedriver の詳しい記録を e2e/.artifacts/ に残す（tauri-driver の --native-driver で包む）
+      - name: msedgedriver の記録の用意（Windows）
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path e2e\.artifacts | Out-Null
           $log = Join-Path (Resolve-Path e2e\.artifacts) 'msedgedriver.log'
-          $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
+          $driver = $env:MSEDGEDRIVER
           $wrapper = Join-Path (Resolve-Path e2e\.artifacts) 'msedgedriver-verbose.cmd'
           Set-Content -Path $wrapper -Encoding ascii -Value "@`"$driver`" --verbose `"--log-path=$log`" %*"
           Add-Content -Path $env:GITHUB_ENV -Value "TAURI_NATIVE_DRIVER=$wrapper"
-          $keys = @(
-            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-            'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          )
-          foreach ($k in $keys) {
-            if (Test-Path $k) { Write-Host "WebView2 Runtime: $((Get-ItemProperty $k).pv)（$k）" }
-          }
       - name: E2E（Windows）
         if: runner.os == 'Windows'
         run: pnpm test:e2e
