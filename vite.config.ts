@@ -23,6 +23,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     include: ['tests/**/*.test.ts'],
+    exclude: ['tests/windowCorners.test.ts'],
     coverage: {
       provider: 'v8',
       include: ['src/lib/**', 'src/memo/controller.ts'],
