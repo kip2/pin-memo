@@ -124,9 +124,9 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 
 ## 5. ブランチ運用
 
-`main` と `develop` には直接変更せず、`develop` から作業ブランチ（`feature/〜`、`fix/〜`、`docs/〜`）を切って、`develop` への PR で取り込む。PR のレビューとマージの流れは [CLAUDE.md](../CLAUDE.md) 2 章と [03_usage.md](03_usage.md) 2 章。
+`main` と `develop` には直接変更せず、`develop` から作業ブランチ（`feature/〜`、`fix/〜`、`docs/〜`）を切って、`develop` への PR で取り込む。`develop` への PR は、マージの関門を全部通り、レビューの「直すべき」が 0 なら Claude がマージしてよい。CI・安全設定・`.github/merge-gate.json` の `protect` の場所を変える PR、テストが減った PR などと、`main` への PR は、人がマージする。PR のレビューとマージの流れは [CLAUDE.md](../CLAUDE.md) 2 章と [03_usage.md](03_usage.md) 2 章。
 
-並行する作業が 2 つ以上あるときは、まとめ用ブランチ `batch/<名前>` を develop から切り、各作業の PR を batch へ向ける。CI が通り、レビューで直すべき指摘がない PR は Claude が batch へマージしてよい。最後に `batch/<名前>` → `develop` の PR を 1 つ作り、それを人がマージする（詳しくは [CLAUDE.md](../CLAUDE.md) の「まとめ用ブランチ」）。
+並行する作業が 2 つ以上あるときは、まとめ用ブランチ `batch/<名前>` を develop から切り、各作業の PR を batch へ向ける。CI が通り、レビューで直すべき指摘がない PR は Claude が batch へマージしてよい。最後に `batch/<名前>` → `develop` の PR を 1 つ作る。この PR のマージは、上の `develop` への PR と同じ決まりに従う（詳しくは [CLAUDE.md](../CLAUDE.md) の「まとめ用ブランチ」）。
 
 ```bash
 git switch -c batch/<名前> origin/develop
