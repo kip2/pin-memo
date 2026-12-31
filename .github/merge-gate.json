@@ -45,7 +45,11 @@
     "docs/05_safety.md",
     "CLAUDE.local.md",
     "postcss.config.",
-    ".postcssrc"
+    ".postcssrc",
+    "package.json",
+    "pnpm-lock.yaml",
+    "Cargo.lock",
+    "docs/02_design/basic_design.md"
   ],
   "stages": {
     "unit": {

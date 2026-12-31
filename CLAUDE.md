@@ -45,14 +45,13 @@ Claude Code はこのファイルを毎セッション読み込む。以下は *
    - 下の 3 に当たらない（フックでは確かめないので、Claude が確かめる）。
 2. **ユーザーがマージするもの**（関門のほかの条件を満たしていても、安全フックが止める）:
    - CI・安全設定・この `CLAUDE.md`・テストや点検の設定を変える PR（`.github/`・`.claude/`・`.githooks/`・`vite.config.ts`・`biome.json`・`tsconfig.json` など）
-   - `.github/merge-gate.json` の `protect` に書いた場所を変える PR（`Cargo.toml`・`deny.toml`・`spec/`・アプリの権限と CSP の設定・CI とリリースが使うスクリプトなど）
-   - テストか形式検証の仕様のファイルを消す PR、`package.json` の `scripts` かテスト・点検の欄を変える PR、シンボリックリンクを足す・変える PR
+   - `.github/merge-gate.json` の `protect` に書いた場所を変える PR（`Cargo.toml`・`deny.toml`・`spec/`・アプリの権限と CSP の設定・CI とリリースが使うスクリプトなど）。依存を足す・差し替える PR と `package.json` のほかの欄（`scripts`・`postcss` など）を変える PR（`package.json`・`pnpm-lock.yaml`・`Cargo.lock`。依存は 3 章の事前確認にも当たる）、レビューと関門の決まりがある基本設計（`docs/02_design/basic_design.md`）を変える PR も、これに当たる
+   - テストか形式検証の仕様のファイルを消す PR、シンボリックリンクを足す・変える PR
    - 画面のテストか網羅率が減った PR、減っていないと確かめられない PR（`results-kept` が飛ばされる）
    - `hold` のラベルが付いた PR
 3. **フックは止めないが、ユーザーに任せるもの**（Claude が差分を見て確かめる）:
    - Rust のテストと E2E（`e2e/`）を消す・飛ばす（`#[ignore]`・`skip` など）・緩める PR（`results-kept` は画面のテスト（Vitest）しか測らない）
    - 画面のテストの確かめる中身を抜く・緩める PR（テストの名前も通る行も変わらず、`results-kept` に出ない）
-   - 依存を足す・差し替える PR（`package.json`・`pnpm-lock.yaml`・`Cargo.lock`。3 章の事前確認に当たるため）、`package.json` に `postcss` の欄を足す PR（組み立てで動く）
    - 上の 2 の場所と、大文字と小文字だけが違うパスを足す PR（フックは区別するが、Windows の組み立てでは同じ場所として効きうる）、下のフォルダに `.gitignore`・`.ignore` を足す・変える PR（lint の対象が外れる）
    - `hold` のラベルが付いた PR を中に入れた `batch/〜` からの PR
 4. マージは `gh pr merge <番号> --squash --match-head-commit <確かめたときの先頭のコミットの SHA>` の形で、単独のコマンドで行う（`--squash` の代わりに `--merge` でもよい。`--admin`・`--auto` は使わない）。
