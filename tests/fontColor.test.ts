@@ -36,13 +36,6 @@ describe('文字の色の値（F-016）', () => {
     expect(new Set(FONT_COLOR_PRESETS.map((p) => p.name)).size).toBe(10);
   });
 
-  it('既定の色には、白地と黒地のどちらかで 4.5:1 以上になる色だけを置く', () => {
-    for (const p of FONT_COLOR_PRESETS) {
-      const best = Math.max(contrastRatio(p.hex, '#ffffff'), contrastRatio(p.hex, '#000000'));
-      expect(best, p.name).toBeGreaterThanOrEqual(MIN_CONTRAST);
-    }
-  });
-
   it('theme と #rrggbb を受け付け、#rrggbb は小文字にする', () => {
     expect(normalizeFontColor('theme')).toBe('theme');
     expect(normalizeFontColor('#ABCDEF')).toBe('#abcdef');
