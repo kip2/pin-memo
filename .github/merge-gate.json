@@ -31,7 +31,8 @@
   },
   "results": {
     "jobs": ["results-kept"],
-    "run": "pnpm install --frozen-lockfile && pnpm vitest run --reporter=junit --outputFile=\"$OUT/tests.xml\" --coverage --coverage.reporter=lcov --coverage.reportsDirectory=\"$OUT\"",
+    "run": "pnpm install --frozen-lockfile && cov=\"$(mktemp -d)\" && pnpm vitest run --reporter=junit --outputFile=\"$OUT/tests.xml\" --coverage --coverage.reporter=lcov --coverage.reportsDirectory=\"$cov\" && cp \"$cov/lcov.info\" \"$OUT/lcov.info\"",
+    "run_note": "Vitest は、始めに reportsDirectory の中身を全部消す。手元で measure に渡したフォルダの中身を消さないよう、一時フォルダに出してから lcov.info だけを写す",
     "coverage": true,
     "slack_lines": 0,
     "not_measured": "Rust（crates/core・src-tauri）は比べない。結果を JUnit と LCOV で出すには cargo-nextest などの道具の追加が要り、組み立ても 2 回になる。Rust のテストの成否は test-rust、core の行カバレッジの下限は coverage で見る（docs/qa/Q-038.md）"

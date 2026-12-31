@@ -79,7 +79,7 @@ bash scripts/gen-third-party-licenses.sh --check      # 最新かを確かめる
 
 - `ci.yml`（develop・main・まとめ用ブランチ `batch/〜` への PR と、develop・main への push）: `lint`、`test-rust`（Linux・Windows）、`test-frontend`、`coverage`、`e2e`（Linux・Windows）、`audit`（cargo-deny、`pnpm audit --prod`、`THIRD_PARTY_LICENSES.md` が最新か）、`secrets`（gitleaks で全履歴）、`tla`、`build-windows`（インストーラーを作って成果物に残す）、`docs`（Q&A の一覧 `docs/04_qa_log.md` が `docs/qa/` と合っているか。`bash scripts/gen-qa-index.sh --check`）。すべての結果を `ci-ok` にまとめる。
   - PR では、ほかに `results-base`・`results-head`・`results-compare`・`results-kept` が動き、画面のテストの結果を向き先の版と比べる。テストか網羅率が減ると `results-kept` が飛ばされる（CI は成功のまま）。何が減ったかは、`results-compare` のまとめに出る（[基本設計 8.7](02_design/basic_design.md)）。
-  - 手元で測れるかを確かめるには `bash .github/ci/results.sh measure <リポジトリの外のフォルダ>`。フォルダの `status` が `ok` なら測れている。
+  - 手元で測れるかを確かめるには `bash .github/ci/results.sh measure <リポジトリの外の新しいフォルダの絶対パス>`（中の `tests.xml`・`lcov.info`・`root`・`status` は上書きする）。フォルダの `status` が `ok` なら測れている。
   - CI の仕事の名前を変えたら、`.github/merge-gate.json` の `stages` も直す。
 - `mutation.yml`（週 1 回と手動）: cargo-mutants（core）と StrykerJS。結果を成果物に残す。
 - `release.yml`（タグ `v*` の push）: タグと版・`THIRD_PARTY_LICENSES.md` が最新かの検査（`verify`）、Windows のインストーラーと `SHA256SUMS.txt` の組み立て（`build-windows`）、GitHub Release への公開（`release`）。手順は [03_usage.md](03_usage.md) 8 章。
