@@ -212,7 +212,7 @@ flowchart LR
 | test-rust | Windows、Linux | ユニット・結合・プロパティベース・モデルベース | テストの失敗 |
 | test-frontend | Linux | Vitest（ユニット・プロパティベース・モデルベース） | テストの失敗 |
 | coverage | Linux | cargo-llvm-cov（core）、Vitest の v8 カバレッジ | 行のカバレッジが下限（初めは 80%）を下回る |
-| e2e | Windows、Linux | アプリを組み立てて、WebdriverIO ＋ tauri-driver で 7.4 を流す。Linux は xvfb の上で動かす | 場面の失敗 |
+| e2e | Windows、Linux | アプリを組み立てて、WebdriverIO ＋ tauri-driver で 7.4 を流す。Linux は xvfb の上で動かす。Windows の msedgedriver は WebView2 の版に合わせる（8.3。Q-039） | 場面の失敗 |
 | audit | Linux | cargo-deny（脆弱性・ライセンス・取得元）、`pnpm audit --prod`、`THIRD_PARTY_LICENSES.md` が依存と合っているか（cargo-about。Q-033） | 既知の脆弱性がある・許可していないライセンスがある・ライセンスの一覧が古い |
 | secrets | Linux | gitleaks（全履歴） | 秘密情報らしきものがある |
 | tla | Linux | TLC で `spec/` の仕様を調べる（tla2tools.jar は版を固定し、チェックサムを確かめて取得） | 不変条件・性質が破れる |
@@ -233,6 +233,7 @@ flowchart LR
 - `pull_request` で動かす（`pull_request_target` は使わない）。
 - 外部の Action は、コミットの SHA で固定し、横に版を書く。checkout は `persist-credentials: false` にする。
 - タグ名などの外から来る値は `env:` で渡し、`run:` に `${{ }}` で直接埋め込まない。
+- 外から取るバイナリは、版と SHA-256 を固定する。例外は e2e（Windows）の msedgedriver だけ。ランナーの WebView2 Runtime と版をそろえる必要があり、版を固定できないので、Microsoft の配布元から取り、実行する前に Microsoft の署名（Authenticode）を確かめる。ランナーのイメージにある msedgedriver のメジャー版が合えば、それを使い、外からは取らない（Q-039）。
 - キャッシュは Rust と pnpm の分だけ。results-base と results-head では使わない（8.7）。
 
 ### 8.4 必須のチェックを有効にする順番
