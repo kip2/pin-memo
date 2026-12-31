@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "protect_note": "先頭の空の文字列は、全部のファイルに当たる。develop 向けの PR は、いつもユーザーがマージする（CLAUDE.md 2 章）ため。関門を通った PR を Claude にマージさせると決めたら、この 1 つだけを消し、CLAUDE.md も直す（docs/qa/Q-038.md）",
+  "protect": [
+    "",
+    "Cargo.toml",
+    "crates/core/Cargo.toml",
+    "src-tauri/Cargo.toml",
+    ".cargo/",
+    "rust-toolchain",
+    "clippy.toml",
+    ".clippy.toml",
+    "rustfmt.toml",
+    ".rustfmt.toml",
+    "deny.toml",
+    "about.toml",
+    "e2e/wdio.conf.ts",
+    "spec/",
+    "scripts/tlc.sh",
+    "scripts/gen-qa-index.sh",
+    "scripts/gen-third-party-licenses.sh"
+  ],
+  "stages": {
+    "unit": {
+      "jobs": ["test-frontend", "test-rust (ubuntu-24.04)", "test-rust (windows-2025)", "coverage"]
+    },
+    "integration": { "jobs": ["e2e (ubuntu-24.04)", "e2e (windows-2025)"] },
+    "formal": { "jobs": ["tla"] },
+    "static": { "jobs": ["lint", "audit", "docs", "build-windows"] },
+    "secrets": { "jobs": ["secrets"] }
+  },
+  "results": {
+    "jobs": ["results-kept"],
+    "run": "pnpm install --frozen-lockfile && pnpm vitest run --reporter=junit --outputFile=\"$OUT/tests.xml\" --coverage --coverage.reporter=lcov --coverage.reportsDirectory=\"$OUT\"",
+    "coverage": true,
+    "slack_lines": 0,
+    "not_measured": "Rust（crates/core・src-tauri）は比べない。結果を JUnit と LCOV で出すには cargo-nextest などの道具の追加が要り、組み立ても 2 回になる。Rust のテストの成否は test-rust、core の行カバレッジの下限は coverage で見る（docs/qa/Q-038.md）"
+  }
+}
