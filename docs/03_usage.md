@@ -26,7 +26,7 @@ git push -u origin feature/<内容>
 gh pr create --base develop --fill
 ```
 
-- `develop` への PR は、マージの関門（テスト・レビュー・CI）を全部通り、レビューの「直すべき」が 0 なら、Claude がマージする（[基本設計 8.5・8.7](02_design/basic_design.md)）。
+- `develop` への PR は、マージの関門（テスト・レビュー・CI）を全部通り、レビューの「直すべき」が 0 なら、Claude がマージする（基本設計 [8.5](02_design/basic_08_5_review.md)・[8.7](02_design/basic_08_7_merge_gate.md)）。
 - 次の PR は Claude がマージしないので、レビュー役のコメントと CI（ci-ok）の両方がそろってから、GitHub の画面で自分がマージする。
   - `main` への PR（リリース）
   - CI・安全設定・テストや点検の設定・`.github/merge-gate.json` の `protect` の場所を変える PR、テストを消す・緩める PR、依存を足す PR など（全部の一覧は [CLAUDE.md](../CLAUDE.md) 2 章）
@@ -276,7 +276,7 @@ scripts/tlc.sh            # spec/AutoSave.tla を spec/AutoSave.cfg で調べる
 
 ## 8. リリースの出し方（Windows のインストーラー）
 
-タグ `v*` を push すると、GitHub Actions の `Release`（`.github/workflows/release.yml`）が Windows のインストーラーを作り、GitHub Release に載せる（[基本設計 8.6](02_design/basic_design.md)）。タグを作って push するのは自分（Claude はしない）。
+タグ `v*` を push すると、GitHub Actions の `Release`（`.github/workflows/release.yml`）が Windows のインストーラーを作り、GitHub Release に載せる（[基本設計 8.6](02_design/basic_08_6_release.md)）。タグを作って push するのは自分（Claude はしない）。
 
 ### 8.1 タグの決まり
 

@@ -30,9 +30,9 @@ Claude Code はこのファイルを毎セッション読み込む。以下は *
 - `develop` から `main` へも PR で取り込む。
 - これらは安全フックと git のフック（`.githooks/`）でも強制されている。
 - push と PR 作成の前に、安全フックが GitHub 側のブランチ保護を確かめる。止められたら、表示された内容（足りない設定、または確認できない理由）をそのままユーザーに伝え、指示を待つ。
-- 次の 2 つは、フックでは強制しない運用の決まり（流れと見る観点は [基本設計 8.5](docs/02_design/basic_design.md)）。
+- 次の 2 つは、フックでは強制しない運用の決まり（流れと見る観点は [基本設計 8.5](docs/02_design/basic_08_5_review.md)）。
   - PR を作ったら、まとめ役（本体のセッション）が Orca のレビュー役のワーカーを立てる。レビュー役は差分を読むだけで、PR にコメントを 1 つ出す。承認（approve）もマージもしない。
-  - マージは、だれが行うときも、レビューのコメントと CI の両方がそろってからにする。`results-compare` が終わってから `results-kept` を見て、飛ばされていたら、`results-compare` のまとめを見てから決める（テストか網羅率が減っても、`ci-ok` は成功のまま。[基本設計 8.7](docs/02_design/basic_design.md)）。develop 向けで飛ばされていたら、Claude はマージせず、ユーザーがまとめを見て決める。batch/〜 向けは、下の「まとめ用ブランチ」の条件で Claude が決める。
+  - マージは、だれが行うときも、レビューのコメントと CI の両方がそろってからにする。`results-compare` が終わってから `results-kept` を見て、飛ばされていたら、`results-compare` のまとめを見てから決める（テストか網羅率が減っても、`ci-ok` は成功のまま。[基本設計 8.7](docs/02_design/basic_08_7_merge_gate.md)）。develop 向けで飛ばされていたら、Claude はマージせず、ユーザーがまとめを見て決める。batch/〜 向けは、下の「まとめ用ブランチ」の条件で Claude が決める。
 
 ### develop 向けの PR のマージ
 
@@ -45,7 +45,7 @@ Claude Code はこのファイルを毎セッション読み込む。以下は *
    - 下の 3 に当たらない（フックでは確かめないので、Claude が確かめる）。
 2. **ユーザーがマージするもの**（関門のほかの条件を満たしていても、安全フックが止める）:
    - CI・安全設定・この `CLAUDE.md`・テストや点検の設定を変える PR（`.github/`・`.claude/`・`.githooks/`・`vite.config.ts`・`biome.json`・`tsconfig.json` など）
-   - `.github/merge-gate.json` の `protect` に書いた場所を変える PR（`Cargo.toml`・`deny.toml`・`spec/`・アプリの権限と CSP の設定・CI とリリースが使うスクリプトなど）。依存を足す・差し替える PR と `package.json` のほかの欄（`scripts`・`postcss` など）を変える PR（`package.json`・`pnpm-lock.yaml`・`Cargo.lock`。依存は 3 章の事前確認にも当たる）、レビューと関門の決まりがある基本設計（`docs/02_design/basic_design.md`）を変える PR も、これに当たる
+   - `.github/merge-gate.json` の `protect` に書いた場所を変える PR（`Cargo.toml`・`deny.toml`・`spec/`・アプリの権限と CSP の設定・CI とリリースが使うスクリプトなど）。依存を足す・差し替える PR と `package.json` のほかの欄（`scripts`・`postcss` など）を変える PR（`package.json`・`pnpm-lock.yaml`・`Cargo.lock`。依存は 3 章の事前確認にも当たる）、レビューと関門の決まりがある基本設計（`docs/02_design/basic_design.md` と、章・節ごとの `docs/02_design/basic_〜.md`）を変える PR も、これに当たる
    - テストか形式検証の仕様のファイルを消す PR、シンボリックリンクを足す・変える PR
    - 画面のテストか網羅率が減った PR、減っていないと確かめられない PR（`results-kept` が飛ばされる）
    - `hold` のラベルが付いた PR
