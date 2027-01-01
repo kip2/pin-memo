@@ -43,9 +43,11 @@ Claude Code はこのファイルを毎セッション読み込む。以下は *
    - 2 つのレビュー役の結果のコメントは、本当に流したレビューから道具で作ったもの。手で書かない（フックは、形と中身の条件だけを見る）。
    - 上の Orca のレビュー役のコメントで「直すべき」指摘が 0。マージする先頭のコミットを見たコメントに限る。push し直したら、CI とレビューをやり直す（フックでは確かめないので、Claude が確かめる）。
    - 下の 3 に当たらない（フックでは確かめないので、Claude が確かめる）。
+   - 設計書（`docs/02_design/`。下の 2 に書いた 8.5・8.7 を除く）と Q&A の記録（`docs/04_qa_log.md`・`docs/qa/`）を変えることは、ユーザーに回す理由にしない。上の条件を満たし、下の 2 に当たらなければ、Claude がマージしてよい（[Q-045](docs/qa/Q-045.md)）。
+   - マージの決まりが設計書や Q&A の記録と食い違ったら、この `CLAUDE.md` に従う。
 2. **ユーザーがマージするもの**（関門のほかの条件を満たしていても、安全フックが止める）:
    - CI・安全設定・この `CLAUDE.md`・テストや点検の設定を変える PR（`.github/`・`.claude/`・`.githooks/`・`vite.config.ts`・`biome.json`・`tsconfig.json` など）
-   - `.github/merge-gate.json` の `protect` に書いた場所を変える PR（`Cargo.toml`・`deny.toml`・`spec/`・アプリの権限と CSP の設定・CI とリリースが使うスクリプトなど）。依存を足す・差し替える PR と `package.json` のほかの欄（`scripts`・`postcss` など）を変える PR（`package.json`・`pnpm-lock.yaml`・`Cargo.lock`。依存は 3 章の事前確認にも当たる）、レビューと関門の決まりがある基本設計（`docs/02_design/basic_design.md` と、章・節ごとの `docs/02_design/basic_〜.md`）を変える PR も、これに当たる
+   - `.github/merge-gate.json` の `protect` に書いた場所を変える PR（`Cargo.toml`・`deny.toml`・`spec/`・アプリの権限と CSP の設定・CI とリリースが使うスクリプトなど）。依存を足す・差し替える PR と `package.json` のほかの欄（`scripts`・`postcss` など）を変える PR（`package.json`・`pnpm-lock.yaml`・`Cargo.lock`。依存は 3 章の事前確認にも当たる）、関門とレビューの決まりを書いた基本設計 8.5・8.7（`docs/02_design/basic_08_5_review.md`・`docs/02_design/basic_08_7_merge_gate.md`）を変える PR も、これに当たる
    - テストか形式検証の仕様のファイルを消す PR、シンボリックリンクを足す・変える PR
    - 画面のテストか網羅率が減った PR、減っていないと確かめられない PR（`results-kept` が飛ばされる）
    - `hold` のラベルが付いた PR
