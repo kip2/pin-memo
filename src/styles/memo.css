@@ -6,6 +6,8 @@
   --bar: rgba(242, 242, 242, 1);
   --bar-fg: #000000;
   --accent: #1a56db;
+  /* 赤い知らせ（Vim のキーのぶつかり。Q-036）。themes.ts の dangerColor がバーとの比 4.5:1 以上にする */
+  --danger: #b3261e;
   --border: #999999;
   --border-focus: #8eabed;
   --border-width: 1px;
@@ -292,5 +294,72 @@ body {
   .memo,
   .status__gear {
     transition: none;
+  }
+}
+
+/* ---- Vim モード（実験。Q-036） ---- */
+
+/* 本文（CodeMirror）。textarea と同じく、バーとステータスバーの間で伸び縮みする */
+.memo__vim {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.memo__vim[hidden],
+.memo__text[hidden] {
+  display: none;
+}
+
+.memo__vim .cm-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* モード（NORMAL など）。等幅の小さな札 */
+.status__vim {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bar-fg) 12%, transparent);
+  font: 600 10px / 1.3 var(--mono-family);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* キーのぶつかり（赤。F-023）と vimrc の知らせ。幅が足りなければ「…」で省略する */
+.status__conflict,
+.status__vimrc {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status__conflict {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.status__vimrc {
+  opacity: 0.85;
+}
+
+.status__vim[hidden],
+.status__conflict[hidden],
+.status__vimrc[hidden] {
+  display: none;
+}
+
+/* 狭いとき（Vim モード）: 文字数を隠し、ぶつかりの知らせは少なくとも頭だけ見せる */
+.status__conflict {
+  min-width: 2.6em;
+}
+
+@media (max-width: 300px) {
+  .status--vim .status__count {
+    display: none;
   }
 }

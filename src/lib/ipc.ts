@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { Settings } from './settings';
+import type { VimConfig } from './vimConfig';
 
 export const COMMANDS = {
   loadMemo: 'load_memo',
@@ -24,6 +25,10 @@ export const COMMANDS = {
   setShortcut: 'set_shortcut',
   resetShortcuts: 'reset_shortcuts',
   settingsReady: 'settings_ready',
+  vimConfig: 'vim_config',
+  reloadVimrc: 'reload_vimrc',
+  chooseVimrc: 'choose_vimrc',
+  resetVimrcPath: 'reset_vimrc_path',
 } as const;
 
 /** キーで一歩変える設定（Q-030） */
@@ -74,6 +79,8 @@ export interface BackendEvents {
   'perf-ping': null;
   /** 「常に最前面」が切り替わった（Q-028。メモのキー・トレイのどちらからでも届く） */
   'always-on-top-changed': boolean;
+  /** Vim モードの状態が変わった（入れた・切った・vimrc を読み直した・メモのキーが変わった。Q-036） */
+  'vim-config-changed': VimConfig;
 }
 
 export type Unlisten = () => void;
@@ -112,6 +119,14 @@ export interface Backend {
   settingsReady(): Promise<void>;
   /** アプリの版（tauri.conf.json の version。ステータスバーに出す。Q-027） */
   appVersion(): Promise<string>;
+  /** Vim モードの状態（Q-036）。切っているときは vimrc を読まない */
+  vimConfig(): Promise<VimConfig>;
+  /** vimrc を読み直す（vim-config-changed でも届く） */
+  reloadVimrc(): Promise<VimConfig>;
+  /** ファイルを選んで vimrc の場所を変える。やめたら null */
+  chooseVimrc(): Promise<VimConfig | null>;
+  /** vimrc の場所を既定（設定フォルダの vimrc）に戻す */
+  resetVimrcPath(): Promise<VimConfig>;
   on<E extends keyof BackendEvents>(
     event: E,
     handler: (payload: BackendEvents[E]) => void | Promise<void>,
@@ -145,6 +160,10 @@ export function tauriBackend(): Backend {
     resetShortcuts: (target) => invoke<ShortcutResult>(COMMANDS.resetShortcuts, { target }),
     settingsReady: () => invoke<void>(COMMANDS.settingsReady),
     appVersion: () => getVersion(),
+    vimConfig: () => invoke<VimConfig>(COMMANDS.vimConfig),
+    reloadVimrc: () => invoke<VimConfig>(COMMANDS.reloadVimrc),
+    chooseVimrc: () => invoke<VimConfig | null>(COMMANDS.chooseVimrc),
+    resetVimrcPath: () => invoke<VimConfig>(COMMANDS.resetVimrcPath),
     on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
   };
 }

@@ -22,6 +22,8 @@ export interface FormValues {
   fontColor: string;
   opacity: string;
   autostart: boolean;
+  /** Vim モード（Q-036） */
+  vimMode: boolean;
 }
 
 export type FormField = keyof FormValues;
@@ -46,6 +48,7 @@ export function toFormValues(s: Settings): FormValues {
     fontColor: s.fontColor,
     opacity: String(s.opacity),
     autostart: s.autostart,
+    vimMode: s.vimMode,
   };
 }
 
@@ -121,6 +124,7 @@ export function parseForm(values: FormValues, base: Settings): ParseResult {
       fontColor,
       opacity: opacity as number,
       autostart: values.autostart,
+      vimMode: values.vimMode,
       windowSize: { ...base.windowSize },
     },
   };

@@ -9,6 +9,7 @@ use pin_memo_core::settings::{
 use pin_memo_core::shortcuts::{Action, Shortcuts, Target};
 use pin_memo_core::storage::{read_memo, write_memo};
 use pin_memo_core::theme::{self, resolve_scheme, Availability, Scheme};
+use pin_memo_core::{vim_keys, vimrc};
 use proptest::prelude::*;
 
 // ---- 生成器 ----
@@ -132,7 +133,12 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
         FONT_SIZE_RANGE,
         arb_font_family(),
         OPACITY_RANGE,
-        (any::<bool>(), any::<bool>()),
+        (
+            any::<bool>(),
+            any::<bool>(),
+            any::<bool>(),
+            proptest::option::of("[a-z]{1,8}"),
+        ),
         (WIDTH_RANGE, HEIGHT_RANGE, arb_font_color()),
     )
         .prop_map(
@@ -144,7 +150,7 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
                 font_size,
                 font_family,
                 opacity,
-                (autostart, always_on_top),
+                (autostart, always_on_top, vim_mode, vimrc),
                 (w, h, font_color),
             )| {
                 Settings {
@@ -164,6 +170,9 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
                         height: h,
                     },
                     shortcuts,
+                    vim_mode,
+                    vimrc_path: vimrc
+                        .map(|f| std::env::temp_dir().join(f).to_string_lossy().into_owned()),
                     ..Settings::default()
                 }
             },
@@ -574,6 +583,79 @@ proptest! {
         if light != dark {
             prop_assert!(r.fixed);
             prop_assert_eq!(r.scheme, if dark { Scheme::Dark } else { Scheme::Light });
+        }
+    }
+}
+
+// ---- vimrc（Vim モード。F-021・F-023。Q-036） ----
+
+/// vimrc らしい行（読める行・読めない行・壊れた行を混ぜる）。
+fn vimrc_line() -> impl Strategy<Value = String> {
+    prop_oneof![
+        Just(String::new()),
+        Just("\" comment".to_string()),
+        "[a-z]{0,10}( [a-z<>\\-]{0,8}){0,3}",
+        (
+            "(n|v|x|i|o|s|c)?(nore)?map!? ",
+            "[a-zA-Z<>\\-]{0,8}",
+            " [a-zA-Z<>:|\\\\]{0,8}"
+        )
+            .prop_map(|(a, b, c)| format!("{a}{b}{c}")),
+        "set( (no)?[a-z]{1,10}(=[0-9a-z,]{0,6})?){0,3}",
+        "let (g:)?map(local)?leader = (\"[^\"]{0,3}\"|'[^']{0,3}'|[a-z,]{0,3})",
+        "\\\\ ?[a-z ]{0,6}",
+        ".{0,30}",
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(200))]
+
+    /// どんな入力でも落ちず、読まずに通す行のほかは、どの行も「読んだ」か「飛ばした」に入る。
+    #[test]
+    fn vimrc_parse_accounts_for_every_line(lines in proptest::collection::vec(vimrc_line(), 0..20)) {
+        let text = lines.join("\n");
+        let r = vimrc::parse(&text);
+        let mut seen: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+        seen.extend(r.mappings.iter().map(|m| m.line));
+        seen.extend(r.options.iter().map(|o| o.line));
+        seen.extend(r.skipped.iter().map(|s| s.line));
+        for (i, raw) in text.lines().enumerate() {
+            let t = raw.trim();
+            let continuation = t.starts_with('\\') && i > 0;
+            // mapleader の let は読んでも一覧に出ない（読めなければ飛ばした行に出る）
+            let leader = t.starts_with("let ") && t.contains("leader");
+            if t.is_empty() || t.starts_with('"') || continuation || leader {
+                continue;
+            }
+            prop_assert!(seen.contains(&(i + 1)), "{} 行目が数えられていない: {:?}", i + 1, raw);
+        }
+        for s in &r.skipped {
+            prop_assert!(s.text.chars().count() <= vimrc::SKIPPED_TEXT_MAX);
+        }
+        // 読んだ割り当てには <Leader> が残らない
+        for m in &r.mappings {
+            prop_assert!(!m.lhs.to_ascii_lowercase().contains("<leader>"));
+        }
+    }
+
+    /// ぶつかりは、メモのキーのうち「なし」でないものだけで、メモの一覧の順に並ぶ。
+    #[test]
+    fn vim_conflicts_are_a_subset_of_memo_keys(
+        sc in allowed_hotkey_apart_from_defaults().prop_flat_map(|h| arb_shortcuts(h.to_string())),
+        lines in proptest::collection::vec(vimrc_line(), 0..10),
+    ) {
+        let r = vimrc::parse(&lines.join("\n"));
+        let c = vim_keys::conflicts(&sc, Some(&r));
+        let order: Vec<_> = Action::ALL.iter().map(|a| a.id()).collect();
+        let mut last = None;
+        for x in &c {
+            let a = Action::from_id(&x.action).expect("知らない操作");
+            prop_assert_eq!(sc.get(a), x.keys.as_str());
+            prop_assert!(!x.keys.is_empty());
+            let pos = order.iter().position(|id| *id == x.action);
+            prop_assert!(pos > last);
+            last = pos;
         }
     }
 }

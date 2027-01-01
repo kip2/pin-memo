@@ -24,6 +24,10 @@ export interface Settings {
   windowSize: WindowSize;
   /** メモの中で効くキー（F-018・F-019。Q-030。変えるのはショートカットキーのウィンドウだけ） */
   shortcuts: ShortcutMap;
+  /** Vim モード（実験。F-020。Q-036）。既定は切る */
+  vimMode: boolean;
+  /** vimrc のファイル（絶対パス）。null は設定フォルダの vimrc（F-021。変えるのは「ファイルを選ぶ…」だけ） */
+  vimrcPath: string | null;
 }
 
 export const FONT_SIZE_MIN = 10;
@@ -46,6 +50,8 @@ export const DEFAULT_SETTINGS: Settings = {
   alwaysOnTop: true,
   windowSize: { width: 320, height: 240 },
   shortcuts: DEFAULT_SHORTCUTS,
+  vimMode: false,
+  vimrcPath: null,
 };
 
 /** CSS の font-family に入れる値。"system" は OS の標準フォント。 */

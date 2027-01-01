@@ -86,8 +86,18 @@ describe('メモの画面の組み立て（Q-027）', () => {
     const doc = memoDom();
     const memo = doc.querySelector('.memo');
     const kids = [...(memo?.children ?? [])].map((e) => e.className);
-    expect(kids).toEqual(['bar', 'memo__text', 'status']);
-    for (const id of ['save-state', 'notice', 'char-count', 'app-version']) {
+    // Vim モードの本文（Q-036）は textarea の隣に置き、入れたときだけ出す
+    expect(kids).toEqual(['bar', 'memo__text', 'memo__vim', 'status']);
+    expect(doc.getElementById('memo-vim')?.hasAttribute('hidden')).toBe(true);
+    for (const id of [
+      'vim-mode',
+      'save-state',
+      'vim-conflict',
+      'vim-vimrc',
+      'notice',
+      'char-count',
+      'app-version',
+    ]) {
       expect(doc.getElementById(id)?.closest('footer.status'), id).not.toBeNull();
       expect(doc.getElementById(id)?.hasAttribute('data-tauri-drag-region'), id).toBe(true);
     }
@@ -99,12 +109,19 @@ describe('メモの画面の組み立て（Q-027）', () => {
     const doc = memoDom();
     const notice = doc.getElementById('notice');
     expect(notice?.hasAttribute('hidden')).toBe(false);
-    // 保存の状態 → 知らせ → 文字数 → 版 の順に並べる
+    // （Vim のモード）→ 保存の状態 →（ぶつかり・vimrc の知らせ）→ 知らせ → 文字数 → 版 の順に並べる。
+    // Vim の 3 つは Vim モードを切っているときは出さない（Q-036）
     const ids = [...(doc.querySelector('footer.status')?.children ?? [])].map((e) => e.id);
+    for (const id of ['vim-mode', 'vim-conflict', 'vim-vimrc']) {
+      expect(doc.getElementById(id)?.hasAttribute('hidden'), id).toBe(true);
+    }
     expect(ids).toEqual([
       'open-settings',
       'always-on-top',
+      'vim-mode',
       'save-state',
+      'vim-conflict',
+      'vim-vimrc',
       'notice',
       'char-count',
       'app-version',
@@ -172,6 +189,8 @@ function statusView(): StatusView {
     applyStyle: () => {},
     setReadOnly: () => {},
     insertText: () => {},
+    setVimConfig: () => {},
+    setVimNotices: () => {},
     setSaveState: (s) => void v.states.push(s),
     setCharCount: (n) => {
       v.count = n;

@@ -77,6 +77,9 @@ describe('settingsForm（F-013）', () => {
       autostart: false,
       alwaysOnTop: true,
       windowSize: { width: 320, height: 240 },
+      // Vim モード（Q-036）は既定で切る。vimrc は設定フォルダの既定の場所
+      vimMode: false,
+      vimrcPath: null,
       // core の shortcuts::Action::default_keys と同じ（Q-030）
       shortcuts: {
         alwaysOnTop: 'Ctrl+Alt+T',
@@ -148,6 +151,7 @@ describe('settingsForm（F-013）', () => {
       ),
       opacity: fc.integer({ min: 30, max: 100 }).map(String),
       autostart: fc.boolean(),
+      vimMode: fc.boolean(),
     });
     fc.assert(
       fc.property(values, (v) => {
@@ -158,6 +162,7 @@ describe('settingsForm（F-013）', () => {
           expect(r.ok.opacity).toBe(Number(v.opacity));
           expect(r.ok.theme).toBe(v.theme);
           expect(r.ok.autostart).toBe(v.autostart);
+          expect(r.ok.vimMode).toBe(v.vimMode);
           expect(r.ok.fontColor).toBe(v.fontColor.toLowerCase());
           expect(r.ok.saveDir).toBe(base.saveDir);
         }

@@ -10,4 +10,6 @@ pub mod settings;
 pub mod shortcuts;
 pub mod storage;
 pub mod theme;
+pub mod vim_keys;
+pub mod vimrc;
 pub mod visibility;

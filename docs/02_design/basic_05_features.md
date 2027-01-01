@@ -21,3 +21,7 @@
 | F-017 | メモの中の F11（画面がキーを見てコマンドを呼ぶ）で、Tauri の `set_fullscreen` を切り替える。全画面の間は大きさの記憶（F-007）に書かない。全画面かどうかは覚えない（Q-028） |
 | F-018 | 画面（`src/memo/main.ts`）が `keydown` を見て、設定の `shortcuts` の表（`src/lib/shortcutKeys.ts` で解釈）と合わせる。合えば `preventDefault` して動く。文字の大きさ・透明度・表示モードはコマンド `step_setting` を呼び、core（`settings::apply_step`）が鍵の中で今の値から計算して保存し、`settings-changed` で知らせる。日付・時刻は画面が `insertText` で本文に入れる（元に戻せる）。設定を開く・隠すは今のコマンド（`open_settings`・`hide_memo`）。判定は物理キー（`code`）で、記号のキーは出た文字（`key`）でも合わせる（Q-030） |
 | F-019 | 別のウィンドウ（`shortcuts.html`、ラベル `shortcuts`、1 つだけ）。設定ウィンドウと同じく隠したまま作り、最初の描画のあとで見せる。キーの検証・ぶつかりの判定・既定に戻すは core（`shortcuts.rs`）で、画面はコマンド `set_shortcut`・`reset_shortcuts` を呼んで結果（エラー・ぶつかった操作）を出すだけ。表示・非表示のキーもここで変える（保存は今の `hotkey`）。`settings.json` の `shortcuts` は寛容に読む（Q-030） |
+| F-020（実験） | 設定の `vimMode` が真のときだけ、本文の textarea を隠して CodeMirror 6 の入力欄（`@replit/codemirror-vim` 入り）に替える。CodeMirror の JS は別のかたまり（チャンク）にし、Vim モードを入れたときに初めて読み込む（`import()`）。切っているときは今と同じ（12 章） |
+| F-021（実験） | vimrc のファイルを接続層が読み、core（`vimrc.rs`）が行ごとに解釈して「割り当ての一覧」と「飛ばした行の一覧（行番号・理由）」を返す。画面はその一覧を Vim の API（`Vim.map` など）に流すだけ（詳細設計 9.3〜9.4） |
+| F-022（実験） | 挿入以外のモードでは本文を contenteditable にしない（IME も働かない）。それでも届いたブラウザの入力からの変更は、関所（`transactionFilter`）で捨てる（詳細設計 9.5） |
+| F-023（実験） | core（`vim_keys.rs`）が、Vim の既定のキーの表と vimrc の割り当てから「Vim が使うキー」を作り、メモの中のキーの表（`shortcuts`）とぶつかるものを返す。メモの画面はぶつかったキーをメモの操作に回さず、ステータスバーに赤く出す。設定画面とショートカットキーのウィンドウは同じ結果を一覧に出す（詳細設計 9.6） |

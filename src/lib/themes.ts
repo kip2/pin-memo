@@ -116,6 +116,24 @@ export function focusBorderColor(p: Palette): string {
   return mixHex(p.bg, p.accent, FOCUS_BORDER_MIX);
 }
 
+/** 赤い知らせのもとの色（Q-036）。ライト・ダークでそれぞれ見やすい赤から始める */
+export const DANGER_BASE = { light: '#d32f2f', dark: '#ff6b6b' } as const;
+/** 赤い知らせとバーの、文字が読めるコントラスト比 */
+export const DANGER_MIN_CONTRAST = 4.5;
+
+/**
+ * ステータスバーの赤い知らせの色（Vim のキーのぶつかり。F-023・Q-036）。バーの色との比が 4.5:1 に
+ * 届くまで、赤をバーの文字の色の方へ寄せる（赤みは残る。届かなければバーの文字の色）。
+ */
+export function dangerColor(p: Palette): string {
+  const base = relativeLuminance(p.bar) > 0.18 ? DANGER_BASE.light : DANGER_BASE.dark;
+  for (let i = 0; i <= 20; i++) {
+    const c = mixHex(base, p.barFg, i / 20);
+    if (contrastRatio(c, p.bar) >= DANGER_MIN_CONTRAST) return c;
+  }
+  return p.barFg;
+}
+
 function rgba(hex: string, alpha: number): string {
   const [r, g, b] = parseHex(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
@@ -154,5 +172,6 @@ export function themeVars(
     '--accent': p.accent,
     '--border': borderColor(p),
     '--border-focus': focusBorderColor(p),
+    '--danger': dangerColor(p),
   };
 }

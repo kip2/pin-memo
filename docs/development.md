@@ -52,6 +52,7 @@ bash scripts/gen-third-party-licenses.sh --check      # 最新かを確かめる
 - npm の側は `pnpm licenses list --prod --json` と、各パッケージの LICENSE ファイルから作る。パッケージの `external/` に同梱された別のプログラム（`@tauri-apps/api` の tslib）の先頭の著作権表示も載せる。同じパッケージが複数の版で入っていれば版ごとに 1 件にする。LICENSE のファイル名は大文字・小文字を問わない（LICENSE・License.md など）。LICENSE か同梱のプログラムの表示が見つからなければ失敗する。
 - 並びと文字の扱いを手元と CI でそろえるため、スクリプトは `LC_ALL=C` で動く。行末の空白と空行の連続はそろえる（ライセンスの本文の中の空行の連続も 1 つになる）。
 - **依存（`Cargo.lock`・`pnpm-lock.yaml`）を変えたら、作り直してコミットする。** 古いままだと CI の `audit` が落ち、タグを打っても `release.yml` の `verify` で止まる。
+- Vim モード（実験。Q-036）の `@replit/codemirror-vim` の版を上げたら、リポジトリの直下の `vim_keys.json`（Vim の既定のキーの表。core がメモのキーとのぶつかりを調べるのに使う）も合わせる。食い違うと `tests/vimKeys.test.ts` が落ちる。npm の依存の版は固定し、公開から 2 週間以上たったものを選ぶ。
 - cargo-about は版 0.9.3 に固定する（版が違うと出力が変わりうるため。スクリプトが版を確かめる）。手元に入れるなら `cargo install --locked cargo-about@0.9.3`、または CI と同じく公式のリリースのバイナリ（`cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz`）を SHA-256 を確かめて使う。手元に無ければ、CI の `audit` の結果で確かめてもよい。
 - サンドボックスの中で cargo や pnpm が書き込みに失敗するときの対処は [03_usage.md](03_usage.md) 4 章。
 - アプリは秘密情報を使わないので、`.env` は要らない。

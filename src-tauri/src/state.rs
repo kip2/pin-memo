@@ -38,6 +38,8 @@ pub struct AppState {
     pub shortcuts_reveal: Mutex<crate::window::WindowReveal>,
     /// 設定・ショートカットキーのウィンドウを開く処理を 1 本ずつにする（速い 2 回押しで 2 つ作らない）
     pub window_open: Mutex<()>,
+    /// 最後に読んだ vimrc（Vim モード。Q-036）
+    pub vim: Mutex<crate::vim::VimCache>,
 }
 
 /// 保存の間引き。変えるたびに世代を進め、最後の世代のスレッドだけが書く。

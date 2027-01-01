@@ -5,6 +5,7 @@ import { type ShortcutResult, tauriBackend } from '../lib/ipc';
 import { MEMO_SHORTCUTS, VISIBILITY_ID, VISIBILITY_LABEL } from '../lib/memoShortcuts';
 import { DEFAULT_HOTKEY, DEFAULT_SETTINGS, type Settings } from '../lib/settings';
 import { CAPTURE_HINT, CAPTURE_PROMPT, captureStep } from '../lib/shortcutCapture';
+import { type VimConfig, vimOwnedActions } from '../lib/vimConfig';
 import { startHiddenWindow } from '../lib/windowStartup';
 
 const backend = tauriBackend();
@@ -31,6 +32,8 @@ interface Row {
   reset: HTMLButtonElement;
   hint: HTMLParagraphElement;
   error: HTMLParagraphElement;
+  /** Vim モードで Vim のキーとぶつかっているときの印（Q-036） */
+  vim: HTMLParagraphElement;
 }
 
 function makeRow(id: string, label: string, defaultKeys: string, extra: HTMLElement[] = []): Row {
@@ -57,6 +60,11 @@ function makeRow(id: string, label: string, defaultKeys: string, extra: HTMLElem
   const hint = el('p', { className: 'field__note', id: `hint-${id}`, hidden: true }, CAPTURE_HINT);
   const error = el('p', { className: 'field__error', id: `error-${id}`, hidden: true });
   error.setAttribute('role', 'alert');
+  const vim = el(
+    'p',
+    { className: 'field__error shortcut__vim', id: `vim-${id}`, hidden: true },
+    'Vim のキーと重なっています（Vim モードでは Vim が優先されます）',
+  );
   const row = el(
     'div',
     { className: 'field shortcut' },
@@ -65,9 +73,10 @@ function makeRow(id: string, label: string, defaultKeys: string, extra: HTMLElem
     hint,
     ...extra,
     error,
+    vim,
   );
   row.dataset.target = id;
-  return { id, label, defaultKeys, row, keys, change, reset, hint, error };
+  return { id, label, defaultKeys, row, keys, change, reset, hint, error, vim };
 }
 
 function group(title: string, ...rows: HTMLElement[]) {
@@ -123,6 +132,19 @@ function showKeys(r: Row, k = keysOf(current, r.id)) {
 function render(s: Settings) {
   current = s;
   for (const r of rows) if (r !== capturing) showKeys(r);
+}
+
+/** vim-config-changed を受けたか（起動のときに取った古い状態で上書きしないため） */
+let vimEventSeen = false;
+
+/** Vim モードで Vim のキーとぶつかっている行に印を付ける（F-023。切っていれば外す） */
+function renderVim(cfg: VimConfig) {
+  const owned = vimOwnedActions(cfg) as ReadonlySet<string>;
+  for (const r of rows) {
+    const on = owned.has(r.id);
+    r.vim.hidden = !on;
+    r.row.classList.toggle('shortcut--vim', on);
+  }
 }
 
 function clearMarks() {
@@ -263,10 +285,20 @@ void startHiddenWindow({
     await Promise.all([
       backend.on('settings-changed', render),
       backend.on('hotkey-status', (s) => showHotkeyRegistered(s.registered)),
+      backend.on('vim-config-changed', (cfg) => {
+        vimEventSeen = true;
+        renderVim(cfg);
+      }),
     ]);
-    const [settings, hk] = await Promise.all([backend.getSettings(), backend.hotkeyStatus()]);
+    const [settings, hk, vim] = await Promise.all([
+      backend.getSettings(),
+      backend.hotkeyStatus(),
+      backend.vimConfig(),
+    ]);
     render(settings);
     showHotkeyRegistered(hk.registered);
+    // 取っている間に知らせが届いていれば、そちらが新しい
+    if (!vimEventSeen) renderVim(vim);
   },
   reveal() {
     void document.body.offsetHeight;
