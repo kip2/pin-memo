@@ -108,7 +108,7 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 |---|---|
 | [README.md](../README.md) | 使う人向けの説明（機能・インストール・使い方） |
 | [01_requirements.md](01_requirements.md) | 要件定義（何を作るか・なぜ作るか） |
-| [02_design/basic_design.md](02_design/basic_design.md) | 基本設計（全体構成・技術選定）の目次。本文は同じフォルダの `basic_〜.md` に、章・節ごとに分けてある（ファイル名は必ず小文字の `basic_` で始める） |
+| [02_design/basic_design.md](02_design/basic_design.md) | 基本設計（全体構成・技術選定）の目次。本文は同じフォルダの `basic_〜.md` に、章・節ごとに分けてある（目次から引きやすいように、ファイル名は必ず小文字の `basic_` で始める） |
 | [02_design/detailed_design.md](02_design/detailed_design.md) | 詳細設計（モジュール・データ・処理の流れ） |
 | [03_usage.md](03_usage.md) | 使い方（セットアップ・起動・テストの流し方・運用） |
 | [04_qa_log.md](04_qa_log.md) | Q&A ログの一覧（`scripts/gen-qa-index.sh` で作る。手で編集しない） |
