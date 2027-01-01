@@ -49,7 +49,7 @@
     "package.json",
     "pnpm-lock.yaml",
     "Cargo.lock",
-    "docs/02_design/basic_design.md"
+    "docs/02_design/basic_"
   ],
   "stages": {
     "unit": {
