@@ -469,12 +469,12 @@ sequenceDiagram
 | E2E | 組み立てたアプリ | `e2e/`（WebdriverIO + tauri-driver、feature `e2e`）。設定は `e2e/wdio.conf.ts`、場面は `e2e/specs/memo.e2e.ts`。失敗したときの画面は `e2e/.artifacts/` |
 | 形式検証 | 自動保存 | `spec/AutoSave.tla`、`scripts/tlc.sh` |
 | ベンチマーク | core の書き込み・自動保存 | `crates/core/tests/bench.rs`（`#[ignore]`。8.4） |
-| Vim モード（実験） | `vimrc.rs`・`vim_keys.rs`、`src/lib/vimStatus.ts` など、E2E の Vim モードの場面 | 9 章と [基本設計 12.4](basic_design.md)。CodeMirror につなぐ `src/memo/vimEditor.ts` は E2E で確かめ、カバレッジと Stryker の対象にしない |
+| Vim モード（実験） | `vimrc.rs`・`vim_keys.rs`、`src/lib/vimStatus.ts` など、E2E の Vim モードの場面 | 9 章と [基本設計 12.4](basic_12_vim.md)。CodeMirror につなぐ `src/memo/vimEditor.ts` は E2E で確かめ、カバレッジと Stryker の対象にしない |
 | ミューテーション | core と `src/lib/`・`src/memo/controller.ts` | cargo-mutants、StrykerJS（`stryker.config.json`、`mutation.yml`）。スコアでは落とさない |
 
 ## 8. 性能とメモリ
 
-方針は [基本設計 11 章](basic_design.md)、経緯は [Q-014](../qa/Q-014.md)。数値の目標は、実機で計ってから決める（要件の未決事項 2）。
+方針は [基本設計 11 章](basic_11_performance.md)、経緯は [Q-014](../qa/Q-014.md)。数値の目標は、実機で計ってから決める（要件の未決事項 2）。
 
 ### 8.1 入れた削り方
 
@@ -548,7 +548,7 @@ cargo test --release -p pin-memo-core --test bench -- --ignored --nocapture
 
 ## 9. Vim モード（実験。F-020〜F-023）
 
-方針と方式の比較は [基本設計 12 章](basic_design.md)、経緯と決定は [Q-036](../qa/Q-036.md)。方式 A（Vim モードのときだけ CodeMirror 6 と `@replit/codemirror-vim`）で実装した。
+方針と方式の比較は [基本設計 12 章](basic_12_vim.md)、経緯と決定は [Q-036](../qa/Q-036.md)。方式 A（Vim モードのときだけ CodeMirror 6 と `@replit/codemirror-vim`）で実装した。
 
 ### 9.1 足した依存
 
