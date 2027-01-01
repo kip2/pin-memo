@@ -48,8 +48,7 @@
     ".postcssrc",
     "package.json",
     "pnpm-lock.yaml",
-    "Cargo.lock",
-    "docs/02_design/basic_"
+    "Cargo.lock"
   ],
   "stages": {
     "unit": {
