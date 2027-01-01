@@ -443,13 +443,28 @@ describe('pin-memo', () => {
     );
     // 既定は「なし」（Q-037）。キーを割り当てる
     await switchToTitle(SHORTCUTS_TITLE);
+    const assignHideMemo = async () => {
+      await $('#change-hideMemo').click();
+      await chord([KEY.ctrl, KEY.alt], 'h');
+      await waitForDisk(
+        (d) => d.settings.shortcuts.hideMemo === 'Ctrl+Alt+H',
+        '「メモを隠す」のキーが設定に書かれない',
+      );
+    };
     await expect($('#keys-hideMemo')).toHaveText('なし');
-    await $('#change-hideMemo').click();
-    await chord([KEY.ctrl, KEY.alt], 'h');
+    await expect($('#reset-hideMemo')).toHaveAttribute('title', '既定: なし');
+    await expect($('#reset-hideMemo')).toBeDisabled();
+    await assignHideMemo();
+    // 行の「既定に戻す」で「なし」に戻る
+    await expect($('#reset-hideMemo')).toBeEnabled();
+    await $('#reset-hideMemo').click();
     await waitForDisk(
-      (d) => d.settings.shortcuts.hideMemo === 'Ctrl+Alt+H',
-      '「メモを隠す」のキーが設定に書かれない',
+      (d) => d.settings.shortcuts.hideMemo === '',
+      '「既定に戻す」で「なし」が設定に書かれない',
     );
+    await expect($('#keys-hideMemo')).toHaveText('なし');
+    await expect($('#reset-hideMemo')).toBeDisabled();
+    await assignHideMemo();
     await switchToTitle(MEMO_TITLE);
     await $('#memo-text').click();
     // Esc では隠れない

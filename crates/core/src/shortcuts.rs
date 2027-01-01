@@ -334,13 +334,13 @@ mod tests {
             if a.default_keys().is_empty() {
                 // 既定が「なし」の操作（Q-037）
                 assert_eq!(a, Action::HideMemo);
-                continue;
+            } else {
+                assert_eq!(
+                    hotkey::normalize_memo(a.default_keys()).as_deref(),
+                    Ok(a.default_keys()),
+                    "{a:?}"
+                );
             }
-            assert_eq!(
-                hotkey::normalize_memo(a.default_keys()).as_deref(),
-                Ok(a.default_keys()),
-                "{a:?}"
-            );
             assert_eq!(Action::from_id(a.id()), Some(a));
             assert_eq!(Target::from_id(a.id()), Some(Target::Memo(a)));
             assert!(!a.label().is_empty());
