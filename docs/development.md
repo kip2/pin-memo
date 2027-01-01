@@ -78,6 +78,9 @@ bash scripts/gen-third-party-licenses.sh --check      # 最新かを確かめる
 ### 3.1 CI（GitHub Actions）
 
 - `ci.yml`（develop・main・まとめ用ブランチ `batch/〜` への PR と、develop・main への push）: `lint`、`test-rust`（Linux・Windows）、`test-frontend`、`coverage`、`e2e`（Linux・Windows）、`audit`（cargo-deny、`pnpm audit --prod`、`THIRD_PARTY_LICENSES.md` が最新か）、`secrets`（gitleaks で全履歴）、`tla`、`build-windows`（インストーラーを作って成果物に残す）、`docs`（Q&A の一覧 `docs/04_qa_log.md` が `docs/qa/` と合っているか。`bash scripts/gen-qa-index.sh --check`）。すべての結果を `ci-ok` にまとめる。
+  - PR では、ほかに `results-base`・`results-head`・`results-compare`・`results-kept` が動き、画面のテストの結果を向き先の版と比べる。テストか網羅率が減ると `results-kept` が飛ばされる（CI は成功のまま）。何が減ったかは、`results-compare` のまとめに出る（[基本設計 8.7](02_design/basic_08_7_merge_gate.md)）。
+  - 手元で測れるかを確かめるには `bash .github/ci/results.sh measure <リポジトリの外の新しいフォルダ>`（相対パスは、流した場所から数える。中の `tests.xml`・`lcov.info`・`root`・`status` は上書きする）。フォルダの `status` が `ok` なら測れている。
+  - CI の仕事の名前を変えたら、`.github/merge-gate.json` の `stages` も直す。
 - `mutation.yml`（週 1 回と手動）: cargo-mutants（core）と StrykerJS。結果を成果物に残す。
 - `release.yml`（タグ `v*` の push）: タグと版・`THIRD_PARTY_LICENSES.md` が最新かの検査（`verify`）、Windows のインストーラーと `SHA256SUMS.txt` の組み立て（`build-windows`）、GitHub Release への公開（`release`）。手順は [03_usage.md](03_usage.md) 8 章。
 
@@ -105,7 +108,7 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 |---|---|
 | [README.md](../README.md) | 使う人向けの説明（機能・インストール・使い方） |
 | [01_requirements.md](01_requirements.md) | 要件定義（何を作るか・なぜ作るか） |
-| [02_design/basic_design.md](02_design/basic_design.md) | 基本設計（全体構成・技術選定） |
+| [02_design/basic_design.md](02_design/basic_design.md) | 基本設計（全体構成・技術選定）の目次。本文は同じフォルダの `basic_〜.md` に、章・節ごとに分けてある |
 | [02_design/detailed_design.md](02_design/detailed_design.md) | 詳細設計（モジュール・データ・処理の流れ） |
 | [03_usage.md](03_usage.md) | 使い方（セットアップ・起動・テストの流し方・運用） |
 | [04_qa_log.md](04_qa_log.md) | Q&A ログの一覧（`scripts/gen-qa-index.sh` で作る。手で編集しない） |
@@ -121,9 +124,9 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 
 ## 5. ブランチ運用
 
-`main` と `develop` には直接変更せず、`develop` から作業ブランチ（`feature/〜`、`fix/〜`、`docs/〜`）を切って、`develop` への PR で取り込む。PR のレビューとマージの流れは [CLAUDE.md](../CLAUDE.md) 2 章と [03_usage.md](03_usage.md) 2 章。
+`main` と `develop` には直接変更せず、`develop` から作業ブランチ（`feature/〜`、`fix/〜`、`docs/〜`）を切って、`develop` への PR で取り込む。`develop` への PR は、マージの関門を全部通り、レビューの「直すべき」が 0 なら Claude がマージしてよい。CI・安全設定・`.github/merge-gate.json` の `protect` の場所を変える PR、テストが減った PR などと、`main` への PR は、人がマージする。PR のレビューとマージの流れは [CLAUDE.md](../CLAUDE.md) 2 章と [03_usage.md](03_usage.md) 2 章。
 
-並行する作業が 2 つ以上あるときは、まとめ用ブランチ `batch/<名前>` を develop から切り、各作業の PR を batch へ向ける。CI が通り、レビューで直すべき指摘がない PR は Claude が batch へマージしてよい。最後に `batch/<名前>` → `develop` の PR を 1 つ作り、それを人がマージする（詳しくは [CLAUDE.md](../CLAUDE.md) の「まとめ用ブランチ」）。
+並行する作業が 2 つ以上あるときは、まとめ用ブランチ `batch/<名前>` を develop から切り、各作業の PR を batch へ向ける。CI が通り、レビューで直すべき指摘がない PR は Claude が batch へマージしてよい。最後に `batch/<名前>` → `develop` の PR を 1 つ作る。この PR のマージは、上の `develop` への PR と同じ決まりに従う（詳しくは [CLAUDE.md](../CLAUDE.md) の「まとめ用ブランチ」）。
 
 ```bash
 git switch -c batch/<名前> origin/develop
@@ -138,7 +141,7 @@ gh pr create --base batch/<名前> --fill
 
 | 記録 | 書く場所 | まとめ方 |
 |---|---|---|
-| Q&A ログ | `docs/qa/Q-XXX.md`（1 件 1 ファイル） | `bash scripts/gen-qa-index.sh` で一覧 `docs/04_qa_log.md` を作り直してコミットする。CI（`ci.yml` の `docs`）が `--check` で一覧が最新かを確かめる |
+| Q&A ログ | `docs/qa/Q-XXX.md`（1 件 1 ファイル） | `bash scripts/gen-qa-index.sh` で一覧 `docs/04_qa_log.md` を作り直してコミットする。CI（`ci.yml` の `docs`）が `--check` で一覧が最新かを確かめる。一覧は `.gitattributes` で `merge=union` にしてあり、手元の merge では両方の行が残ってぶつからない。並びがずれたり行が重なったりしうるので、取り込んだあともスクリプトで作り直す |
 | 変更履歴 | `changes/<ブランチ名の / を - にしたもの>.md`（PR ごとに 1 ファイル） | リリースのときに `bash scripts/collect-changes.sh <版>` で `CHANGELOG.md` へまとめる（かけらは消える）。`--preview` で未リリースの変更を見られる。まとめる前のタグ（rc など）でも、Release の本文は `scripts/release-notes.sh` が `changes/` から作る |
 
 ## 6. Claude Code の起動方法（安全モード）

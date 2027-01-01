@@ -5,6 +5,7 @@
 # - pull_request で動かす（pull_request_target は使わない）。
 # - 外部の Action はコミットの SHA で固定し、横に版を書く。
 # - キャッシュは Rust（Swatinem/rust-cache）と pnpm（actions/setup-node の cache: pnpm）だけ。
+#   results-base・results-head では使わない（PR の側が書いたものを、向き先の側が読まないようにするため）。
 #
 # ci-ok を develop / main の ruleset の必須のチェックにする（基本設計 8.4。設定はユーザーが行う）。
 name: CI
@@ -184,27 +185,59 @@ jobs:
       - name: tauri-driver を入れる
         shell: bash
         run: cargo install tauri-driver --version "$TAURI_DRIVER_VERSION" --locked
-      # msedgedriver はランナーのイメージに入っているもの（EDGEWEBDRIVER）を使う。
-      # 外から取得すると版に合わせた SHA-256 で固定できないため。Edge と版が食い違えば止める。
-      - name: msedgedriver を PATH に足す（入っている Edge と同じ版か確かめる）
+      # アプリを動かすのは Edge ではなく WebView2 Runtime なので、msedgedriver は WebView2 の版に合わせる
+      # （ランナーのイメージの更新で、Edge と WebView2 の版がずれることがある。Q-039）。
+      # イメージの msedgedriver（EDGEWEBDRIVER）のメジャー版が合えば、それを使う。合わなければ、
+      # WebView2 と同じ版を Microsoft の配布元から取る。版が変わるので SHA-256 では固定できない。
+      # 代わりに、実行する前に Microsoft の署名を確かめる。
+      - name: WebView2 の版に合う msedgedriver を用意する
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not $env:EDGEWEBDRIVER) { throw 'EDGEWEBDRIVER が設定されていない（ランナーのイメージに msedgedriver がない）' }
-          $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
-          if (-not (Test-Path -LiteralPath $driver)) { throw "msedgedriver がない: $driver" }
-          $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-          $edgeVersion = (Get-Item -LiteralPath $edge).VersionInfo.ProductVersion
           # 出力の例: "Microsoft Edge WebDriver 131.0.2903.112 (...)"
-          $driverOut = (& $driver --version | Out-String).Trim()
-          if ($driverOut -notmatch '(\d+\.\d+\.\d+\.\d+)') { throw "msedgedriver の版が読めない: $driverOut" }
-          $driverVersion = $Matches[1]
-          Write-Host "Edge $edgeVersion / msedgedriver $driverVersion"
-          if ($edgeVersion.Split('.')[0] -ne $driverVersion.Split('.')[0]) {
-            throw "Edge と msedgedriver の版が合わない（Edge $edgeVersion、msedgedriver $driverVersion）"
+          function Get-DriverVersion([string]$path) {
+            $out = (& $path --version | Out-String).Trim()
+            if ($out -notmatch '(\d+\.\d+\.\d+\.\d+)') { throw "msedgedriver の版が読めない: $out" }
+            $Matches[1]
           }
-          Add-Content -Path $env:GITHUB_PATH -Value $env:EDGEWEBDRIVER
+          # WebView2 Runtime の版（EdgeUpdate の登録。機械全体、ユーザーごとの順に見る）
+          $webview = @(
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+            'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          ) | Where-Object { Test-Path $_ } | ForEach-Object { (Get-ItemProperty $_).pv } |
+            Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' -and $_ -ne '0.0.0.0' } | Select-Object -First 1
+          if (-not $webview) { throw 'WebView2 Runtime の版が読めない' }
+          $major = $webview.Split('.')[0]
+
+          $driver = $null
+          if ($env:EDGEWEBDRIVER) {
+            $bundled = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
+            if (Test-Path -LiteralPath $bundled) {
+              $bundledVersion = Get-DriverVersion $bundled
+              Write-Host "WebView2 $webview / イメージの msedgedriver $bundledVersion"
+              if ($bundledVersion.Split('.')[0] -eq $major) { $driver = $bundled }
+            }
+          }
+          if (-not $driver) {
+            $dir = Join-Path $env:RUNNER_TEMP 'msedgedriver'
+            $zip = Join-Path $env:RUNNER_TEMP 'edgedriver_win64.zip'
+            $url = "https://msedgedriver.microsoft.com/$webview/edgedriver_win64.zip"
+            Write-Host "WebView2 と同じ版の msedgedriver を取る: $url"
+            Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+            $driver = Join-Path $dir 'msedgedriver.exe'
+            $sig = Get-AuthenticodeSignature -LiteralPath $driver
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+              throw "msedgedriver の署名を確かめられない: $($sig.Status) $($sig.SignerCertificate.Subject)"
+            }
+            $version = Get-DriverVersion $driver
+            Write-Host "取った msedgedriver: $version（署名: $($sig.SignerCertificate.Subject)）"
+            if ($version.Split('.')[0] -ne $major) {
+              throw "WebView2 と msedgedriver の版が合わない（WebView2 $webview、msedgedriver $version）"
+            }
+          }
+          Add-Content -Path $env:GITHUB_ENV -Value "MSEDGEDRIVER=$driver"
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -249,26 +282,18 @@ jobs:
           Write-Host '--- stdout ---'; Get-Content e2e\.artifacts\smoke-stdout.txt
           Write-Host '--- stderr ---'; Get-Content e2e\.artifacts\smoke-stderr.txt
           if (-not $alive) { throw "アプリが 10 秒以内に終わった（終了コード $($p.ExitCode)）" }
-      # msedgedriver の詳しい記録を e2e/.artifacts/ に残す（tauri-driver の --native-driver で包む）。
-      # WebView2 の版は Edge と別に更新されるので、切り分けのために出しておく
-      - name: msedgedriver の記録の用意と WebView2 の版（Windows）
+      # msedgedriver の詳しい記録を e2e/.artifacts/ に残す（tauri-driver の --native-driver で包む）
+      - name: msedgedriver の記録の用意（Windows）
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path e2e\.artifacts | Out-Null
           $log = Join-Path (Resolve-Path e2e\.artifacts) 'msedgedriver.log'
-          $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
+          $driver = $env:MSEDGEDRIVER
           $wrapper = Join-Path (Resolve-Path e2e\.artifacts) 'msedgedriver-verbose.cmd'
           Set-Content -Path $wrapper -Encoding ascii -Value "@`"$driver`" --verbose `"--log-path=$log`" %*"
           Add-Content -Path $env:GITHUB_ENV -Value "TAURI_NATIVE_DRIVER=$wrapper"
-          $keys = @(
-            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-            'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          )
-          foreach ($k in $keys) {
-            if (Test-Path $k) { Write-Host "WebView2 Runtime: $((Get-ItemProperty $k).pv)（$k）" }
-          }
       - name: E2E（Windows）
         if: runner.os == 'Windows'
         run: pnpm test:e2e
@@ -440,3 +465,114 @@ jobs:
             exit 1
           fi
           echo "すべて成功"
+
+  # ---- テストの結果を、向き先の版と比べる（PR のときだけ。設定の書き方は .github/ci/results.sh の先頭） ----
+  # テストか網羅率が減ったら、results-kept が飛ばされる。CI は成功のままで、安全フックが「ユーザーが見る PR」と判断する。
+  # 向き先と PR は別の機械で測る。向き先の側では、キャッシュ（actions/cache、setup-* の cache）を使わない（PR の側が書いたものを読むことがある）。
+  # Node と pnpm は、ほかの仕事と同じ版を両方に入れる。測るのは画面のテスト（Vitest）だけ（理由は .github/merge-gate.json の not_measured）。
+  # 減ったときに飛ばされる results-kept があるので、この 4 つは ci-ok の needs に入れない（基本設計 8.7）。
+  results-base:
+    name: results-base
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # 合わせたコミットと、その親（1 つ目が向き先）
+          persist-credentials: false
+      - name: 向き先の版にする
+        run: git rev-parse -q --verify HEAD^2 && git checkout -q --detach HEAD^1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: 測る
+        # 測る手順を入れる PR では、向き先にまだない。何も残さず、比べるときにユーザーへ回す
+        run: if [ -f .github/ci/results.sh ]; then bash .github/ci/results.sh measure "$OUT"; else echo "向き先に、測る手順がまだない"; fi
+        env:
+          OUT: ${{ runner.temp }}/results
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-base
+          path: |
+            ${{ runner.temp }}/results/status
+            ${{ runner.temp }}/results/root
+            ${{ runner.temp }}/results/tests.xml
+            ${{ runner.temp }}/results/lcov.info
+          if-no-files-found: warn
+          retention-days: 1
+
+  results-head:
+    name: results-head
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: 測る
+        run: bash .github/ci/results.sh measure "$OUT"
+        env:
+          OUT: ${{ runner.temp }}/results
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-head
+          path: |
+            ${{ runner.temp }}/results/status
+            ${{ runner.temp }}/results/root
+            ${{ runner.temp }}/results/tests.xml
+            ${{ runner.temp }}/results/lcov.info
+          if-no-files-found: warn
+          retention-days: 1
+
+  results-compare:
+    name: results-compare
+    if: github.event_name == 'pull_request'
+    needs: [results-base, results-head]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      kept: ${{ steps.compare.outputs.kept }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: 向き先の版にする # 比べる道具と設定は、PR のものを使わない
+        run: git rev-parse -q --verify HEAD^2 && git checkout -q --detach HEAD^1
+      # 結果がなければ「確かめられない」として、ユーザーへ回す
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: results-base
+          path: ${{ runner.temp }}/results/base
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: results-head
+          path: ${{ runner.temp }}/results/head
+      - name: 比べる
+        id: compare
+        run: if [ -f .github/ci/results.sh ]; then bash .github/ci/results.sh compare "$BASE" "$HEAD"; else echo "向き先に、測る手順がまだない"; fi
+        env:
+          BASE: ${{ runner.temp }}/results/base
+          HEAD: ${{ runner.temp }}/results/head
+
+  # 印だけのジョブ。安全フックは、これが成功しているかを見る（merge-gate.json の results の jobs）
+  results-kept:
+    name: results-kept
+    if: github.event_name == 'pull_request' && needs.results-compare.outputs.kept == 'true'
+    needs: [results-compare]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 減っていない
+        run: echo "テストと網羅率は、向き先より減っていない"
