@@ -45,7 +45,7 @@ Claude Code はこのファイルを毎セッション読み込む。以下は *
    - 下の 3 に当たらない（フックでは確かめないので、Claude が確かめる）。
 2. **ユーザーがマージするもの**（関門のほかの条件を満たしていても、安全フックが止める）:
    - CI・安全設定・この `CLAUDE.md`・テストや点検の設定を変える PR（`.github/`・`.claude/`・`.githooks/`・`vite.config.ts`・`biome.json`・`tsconfig.json` など）
-   - `.github/merge-gate.json` の `protect` に書いた場所を変える PR（`Cargo.toml`・`deny.toml`・`spec/`・アプリの権限と CSP の設定・CI とリリースが使うスクリプトなど）。依存を足す・差し替える PR と `package.json` のほかの欄（`scripts`・`postcss` など）を変える PR（`package.json`・`pnpm-lock.yaml`・`Cargo.lock`。依存は 3 章の事前確認にも当たる）、レビューと関門の決まりがある基本設計（`docs/02_design/basic_design.md` と、章・節ごとの `docs/02_design/basic_〜.md`）を変える PR も、これに当たる
+   - `.github/merge-gate.json` の `protect` に書いた場所を変える PR（`Cargo.toml`・`deny.toml`・`spec/`・アプリの権限と CSP の設定・CI とリリースが使うスクリプトなど）。依存を足す・差し替える PR と `package.json` のほかの欄（`scripts`・`postcss` など）を変える PR（`package.json`・`pnpm-lock.yaml`・`Cargo.lock`。依存は 3 章の事前確認にも当たる）も、これに当たる。設計書（`docs/02_design/`）と Q&A の記録（`docs/04_qa_log.md`・`docs/qa/`）だけを変える PR は、条件を満たせば Claude がマージしてよい（[Q-045](docs/qa/Q-045.md)）。マージの決まりが基本設計と食い違ったら、この `CLAUDE.md` に従う
    - テストか形式検証の仕様のファイルを消す PR、シンボリックリンクを足す・変える PR
    - 画面のテストか網羅率が減った PR、減っていないと確かめられない PR（`results-kept` が飛ばされる）
    - `hold` のラベルが付いた PR
