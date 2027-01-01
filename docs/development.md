@@ -108,7 +108,7 @@ node scripts/screenshots.mjs --skip-build             # ビルドを飛ばして
 |---|---|
 | [README.md](../README.md) | 使う人向けの説明（機能・インストール・使い方） |
 | [01_requirements.md](01_requirements.md) | 要件定義（何を作るか・なぜ作るか） |
-| [02_design/basic_design.md](02_design/basic_design.md) | 基本設計（全体構成・技術選定）の目次。本文は同じフォルダの `basic_〜.md` に、章・節ごとに分けてある |
+| [02_design/basic_design.md](02_design/basic_design.md) | 基本設計（全体構成・技術選定）の目次。本文は同じフォルダの `basic_〜.md` に、章・節ごとに分けてある（ファイル名は必ず小文字の `basic_` で始める） |
 | [02_design/detailed_design.md](02_design/detailed_design.md) | 詳細設計（モジュール・データ・処理の流れ） |
 | [03_usage.md](03_usage.md) | 使い方（セットアップ・起動・テストの流し方・運用） |
 | [04_qa_log.md](04_qa_log.md) | Q&A ログの一覧（`scripts/gen-qa-index.sh` で作る。手で編集しない） |
@@ -141,7 +141,7 @@ gh pr create --base batch/<名前> --fill
 
 | 記録 | 書く場所 | まとめ方 |
 |---|---|---|
-| Q&A ログ | `docs/qa/Q-XXX.md`（1 件 1 ファイル） | `bash scripts/gen-qa-index.sh` で一覧 `docs/04_qa_log.md` を作り直してコミットする。CI（`ci.yml` の `docs`）が `--check` で一覧が最新かを確かめる。一覧は `.gitattributes` で `merge=union` にしてあり、手元の merge では両方の行が残ってぶつからない。並びがずれたり行が重なったりしうるので、取り込んだあともスクリプトで作り直す |
+| Q&A ログ | `docs/qa/Q-XXX.md`（1 件 1 ファイル） | `bash scripts/gen-qa-index.sh` で一覧 `docs/04_qa_log.md` を作り直してコミットする。CI（`ci.yml` の `docs`）が `--check` で一覧が最新かを確かめる。一覧は `.gitattributes` で `merge=union` にしてあり、手元の merge では両方の行が残ってぶつからない。並びがずれたり、行が重なったり、消した行や直す前の件名の行が戻ったりしうるので、取り込んだら、ぶつからなくてもスクリプトで作り直す |
 | 変更履歴 | `changes/<ブランチ名の / を - にしたもの>.md`（PR ごとに 1 ファイル） | リリースのときに `bash scripts/collect-changes.sh <版>` で `CHANGELOG.md` へまとめる（かけらは消える）。`--preview` で未リリースの変更を見られる。まとめる前のタグ（rc など）でも、Release の本文は `scripts/release-notes.sh` が `changes/` から作る |
 
 ## 6. Claude Code の起動方法（安全モード）

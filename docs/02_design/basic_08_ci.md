@@ -1,5 +1,7 @@
 ## 8. CI（GitHub Actions）
 
+8.5〜8.7 は別のファイルにある: [8.5 PR のレビュー](basic_08_5_review.md)、[8.6 リリース](basic_08_6_release.md)、[8.7 テストの結果の比べとマージの関門](basic_08_7_merge_gate.md)。
+
 ### 8.1 ワークフロー
 
 | ファイル | いつ動くか | 中身 |
