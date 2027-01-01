@@ -22,7 +22,7 @@ export type ShortcutMap = Record<MemoShortcut, string>;
 
 export interface MemoShortcutDef {
   action: MemoShortcut;
-  /** 既定のキー（hotkeyLabel で表示する形。Super・Ctrl・Alt・Shift の順） */
+  /** 既定のキー（hotkeyLabel で表示する形。Super・Ctrl・Alt・Shift の順。空の文字列は「なし」） */
   defaultKeys: string;
   /** 一覧に出す名前 */
   label: string;
@@ -45,7 +45,8 @@ export const MEMO_SHORTCUTS: readonly MemoShortcutDef[] = [
   { action: 'insertDate', defaultKeys: 'Ctrl+;', label: '今日の日付を入れる' },
   { action: 'insertTime', defaultKeys: 'Ctrl+Shift+;', label: '今の時刻を入れる' },
   { action: 'openSettings', defaultKeys: 'Ctrl+,', label: '設定を開く' },
-  { action: 'hideMemo', defaultKeys: 'Esc', label: 'メモを隠す' },
+  // 既定はなし（Q-037。Esc は Vim モードなどとぶつかるため外した）
+  { action: 'hideMemo', defaultKeys: '', label: 'メモを隠す' },
 ];
 
 export const DEFAULT_SHORTCUTS: ShortcutMap = Object.fromEntries(

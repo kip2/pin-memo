@@ -49,11 +49,9 @@ function makeRow(id: string, label: string, defaultKeys: string, extra: HTMLElem
     { type: 'button', className: 'btn btn--quiet', id: `reset-${id}` },
     '既定に戻す',
   ) as HTMLButtonElement;
-  reset.title = `既定: ${hotkeyLabel(defaultKeys, platform)}`;
-  reset.setAttribute(
-    'aria-label',
-    `「${label}」を既定のキー（${hotkeyLabel(defaultKeys, platform)}）に戻す`,
-  );
+  const defaultLabel = defaultKeys === '' ? 'なし' : hotkeyLabel(defaultKeys, platform);
+  reset.title = `既定: ${defaultLabel}`;
+  reset.setAttribute('aria-label', `「${label}」を既定のキー（${defaultLabel}）に戻す`);
   const hint = el('p', { className: 'field__note', id: `hint-${id}`, hidden: true }, CAPTURE_HINT);
   const error = el('p', { className: 'field__error', id: `error-${id}`, hidden: true });
   error.setAttribute('role', 'alert');

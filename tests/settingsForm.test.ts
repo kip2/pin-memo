@@ -90,7 +90,7 @@ describe('settingsForm（F-013）', () => {
         insertDate: 'Ctrl+;',
         insertTime: 'Ctrl+Shift+;',
         openSettings: 'Ctrl+,',
-        hideMemo: 'Esc',
+        hideMemo: '',
       },
     });
   });

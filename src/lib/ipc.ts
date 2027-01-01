@@ -100,7 +100,7 @@ export interface Backend {
   openShortcuts(): Promise<void>;
   /** ショートカットキーのウィンドウの最初の描画が終わった（隠して作ったウィンドウを見せる） */
   shortcutsReady(): Promise<void>;
-  /** メモを隠す（Esc） */
+  /** メモを隠す（メモの中のキー「メモを隠す」。既定はなし。Q-037） */
   hideMemo(): Promise<boolean>;
   /** 文字の大きさ・透明度・表示モードを一歩変える。osDark は OS がダークか */
   stepSetting(action: StepAction, osDark: boolean): Promise<Settings>;
