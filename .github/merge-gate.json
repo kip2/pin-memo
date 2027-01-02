@@ -43,6 +43,7 @@
     ".gitignore",
     ".ignore",
     "docs/05_safety.md",
+    "docs/02_design/basic_06_security.md",
     "docs/02_design/basic_08_5_review.md",
     "docs/02_design/basic_08_7_merge_gate.md",
     "CLAUDE.local.md",
